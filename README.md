@@ -140,8 +140,8 @@ MCQ and the back is filled in as `Answer: 1) Jupiter`. `q`/`a` are accepted as a
 
 ## What's new in 1.19.2
 
-- **AI Avatar aur in-app Browser hata diye gaye**: launcher pehle jaisa
-  simple ho gaya — na avatar, na browser, na internet permission.
+- **Launcher aur simple ho gaya**: internet permission hat gayi, launcher
+  pehle jaisa halka ho gaya.
 
 ## What's new in 1.18.0
 

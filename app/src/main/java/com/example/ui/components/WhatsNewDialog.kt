@@ -57,5 +57,5 @@ fun WhatsNewDialog(
 }
 
 private val WHAT_S_NEW_1_19_2 = listOf(
-    "AI Avatar aur in-app Browser hata diye gaye hain — launcher pehle jaisa simple ho gaya."
+    "Launcher aur simple ho gaya hai."
 )
