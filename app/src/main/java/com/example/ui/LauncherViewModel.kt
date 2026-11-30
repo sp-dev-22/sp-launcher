@@ -15,6 +15,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import com.example.data.model.AlertItem
+import com.example.data.model.AiBanner
+import com.example.data.model.AiMessage
+import com.example.data.model.CountdownItem
 import com.example.data.model.AppGroup
 import com.example.data.model.AppInfo
 import com.example.data.model.ContactEntry
@@ -31,6 +34,7 @@ import com.example.data.model.ComedyMovie
 import com.example.data.model.ComedyMovies
 import com.example.data.model.allClassRefs
 import com.example.data.repository.AppRepository
+import com.example.data.repository.AiClient
 import com.example.data.repository.AssistantRepository
 import com.example.data.repository.LauncherPreferences
 import com.example.data.model.SubjectPlanSettings
@@ -39,12 +43,16 @@ import com.example.data.model.StudyPopupSettings
 import com.example.service.AlertReminderScheduler
 import com.example.service.AutoBackupScheduler
 import com.example.service.BadgeListenerService
+import com.example.service.BannerNotifier
 import com.example.service.TaskReminderScheduler
 import com.example.service.TodayReminderScheduler
 import com.example.service.isBadgeListenerEnabled
 import com.example.service.StudyPopupScheduler
 import com.example.service.StudyReminderScheduler
 import com.example.util.AppLock
+import com.example.util.AiAction
+import com.example.util.AiActions
+import com.example.util.AiPrompts
 import com.example.util.AutoBackup
 import com.example.util.BackupSupport
 import com.example.util.CardFileParser
@@ -1613,6 +1621,252 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         undoTimerJob?.cancel()
         lastUndo = null
         _undoMessage.value = null
+    }
+
+    // ---------------------------------------------------------------------
+    // v1.21.0: countdowns, banners and the AI chat
+    // ---------------------------------------------------------------------
+
+    val countdowns: StateFlow<List<CountdownItem>> = preferences.countdowns
+    val aiBanners: StateFlow<List<AiBanner>> = preferences.aiBanners
+    val aiMessages: StateFlow<List<AiMessage>> = preferences.aiMessages
+    val aiEnabled: StateFlow<Boolean> = preferences.aiEnabled
+    val aiApiKey: StateFlow<String> = preferences.aiApiKey
+    val aiModel: StateFlow<String> = preferences.aiModel
+    val bannerNotifications: StateFlow<Boolean> = preferences.bannerNotifications
+
+    /** The banner Home shows — only the one the user (or the AI) made active. */
+    val activeBanner: StateFlow<AiBanner?> =
+        combine(preferences.aiBanners, preferences.activeBannerId) { banners, id ->
+            banners.firstOrNull { it.id == id }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    private val _showCountdowns = MutableStateFlow(false)
+    val showCountdowns: StateFlow<Boolean> = _showCountdowns.asStateFlow()
+
+    fun setShowCountdowns(show: Boolean) {
+        _showCountdowns.value = show
+    }
+
+    private val _showBanners = MutableStateFlow(false)
+    val showBanners: StateFlow<Boolean> = _showBanners.asStateFlow()
+
+    fun setShowBanners(show: Boolean) {
+        _showBanners.value = show
+    }
+
+    private val _showAiChat = MutableStateFlow(false)
+    val showAiChat: StateFlow<Boolean> = _showAiChat.asStateFlow()
+
+    fun setShowAiChat(show: Boolean) {
+        _showAiChat.value = show
+    }
+
+    private val _showAiSettings = MutableStateFlow(false)
+    val showAiSettings: StateFlow<Boolean> = _showAiSettings.asStateFlow()
+
+    fun setShowAiSettings(show: Boolean) {
+        _showAiSettings.value = show
+    }
+
+    // ---- Countdowns ----
+
+    fun addCountdown(item: CountdownItem) = preferences.addCountdown(item)
+
+    fun updateCountdown(item: CountdownItem) = preferences.updateCountdown(item)
+
+    fun deleteCountdown(id: String) {
+        val removed = preferences.countdowns.value.firstOrNull { it.id == id } ?: return
+        preferences.deleteCountdown(id)
+        offerUndo("Countdown deleted") { preferences.addCountdown(removed) }
+    }
+
+    // ---- Banners ----
+
+    fun addBanner(title: String, body: String, colorKey: String, byAi: Boolean = false) {
+        val trimmed = title.trim()
+        if (trimmed.isEmpty()) return
+        val banner = AiBanner(
+            title = trimmed,
+            body = body.trim(),
+            colorKey = colorKey,
+            createdByAi = byAi
+        )
+        preferences.addBanner(banner, makeActive = true)
+        if (preferences.bannerNotifications.value) BannerNotifier.show(getApplication(), banner)
+    }
+
+    fun deleteBanner(id: String) = preferences.deleteBanner(id)
+
+    fun setActiveBanner(id: String) = preferences.setActiveBanner(id)
+
+    /** The X on the Home banner: it leaves Home but stays in the banner list. */
+    fun dismissActiveBanner() = preferences.setActiveBanner("")
+
+    fun notifyBanner(banner: AiBanner) = BannerNotifier.show(getApplication(), banner)
+
+    // ---- AI settings ----
+
+    fun setAiEnabled(enabled: Boolean) = preferences.setAiEnabled(enabled)
+
+    fun setAiApiKey(key: String) = preferences.setAiApiKey(key)
+
+    fun setAiModel(model: String) = preferences.setAiModel(model)
+
+    fun setBannerNotifications(enabled: Boolean) = preferences.setBannerNotifications(enabled)
+
+    // ---- The chat itself ----
+
+    private val _aiSending = MutableStateFlow(false)
+    val aiSending: StateFlow<Boolean> = _aiSending.asStateFlow()
+
+    private val _aiError = MutableStateFlow<String?>(null)
+    val aiError: StateFlow<String?> = _aiError.asStateFlow()
+
+    fun clearAiError() {
+        _aiError.value = null
+    }
+
+    private val _aiTestResult = MutableStateFlow<String?>(null)
+    val aiTestResult: StateFlow<String?> = _aiTestResult.asStateFlow()
+
+    fun clearAiTestResult() {
+        _aiTestResult.value = null
+    }
+
+    fun clearAiChat() {
+        preferences.clearAiMessages()
+        _aiError.value = null
+    }
+
+    /** One request to Gemini with a throwaway conversation, so a key can be checked. */
+    fun testAiConnection() {
+        val key = preferences.aiApiKey.value
+        if (key.isBlank()) {
+            _aiTestResult.value = "Add a key first."
+            return
+        }
+        _aiTestResult.value = "Testing…"
+        viewModelScope.launch {
+            val result = AiClient.send(
+                apiKey = key,
+                model = preferences.aiModel.value,
+                systemPrompt = "Reply with the single word OK.",
+                history = listOf(AiMessage(fromUser = true, text = "Say OK"))
+            )
+            _aiTestResult.value = when (result) {
+                is AiClient.AiResult.Ok -> "Connected. Gemini said: ${result.text.take(80)}"
+                is AiClient.AiResult.Error -> result.message
+            }
+        }
+    }
+
+    /**
+     * Sends one chat turn: the user's message goes in, Gemini answers, and any
+     * actions in the reply (countdowns, banners, cards) are applied here — never
+     * by the UI — so the chat, Home and the other screens can never disagree.
+     */
+    fun sendAiMessage(raw: String) {
+        val text = raw.trim()
+        if (text.isEmpty() || _aiSending.value) return
+        if (!preferences.aiEnabled.value) {
+            _aiError.value = "AI is off. Turn it on in Settings > AI Assistant."
+            return
+        }
+        if (preferences.aiApiKey.value.isBlank()) {
+            _aiError.value = "Add your Gemini API key in Settings > AI Assistant."
+            return
+        }
+
+        preferences.addAiMessage(AiMessage(fromUser = true, text = text))
+        _aiSending.value = true
+        _aiError.value = null
+
+        viewModelScope.launch {
+            val result = AiClient.send(
+                apiKey = preferences.aiApiKey.value,
+                model = preferences.aiModel.value,
+                systemPrompt = AiPrompts.system(countdowns = preferences.countdowns.value),
+                history = preferences.aiMessages.value
+            )
+            when (result) {
+                is AiClient.AiResult.Ok -> {
+                    val parsed = AiActions.parse(result.text)
+                    val note = applyAiActions(parsed.actions)
+                    preferences.addAiMessage(
+                        AiMessage(
+                            fromUser = false,
+                            text = parsed.text.ifBlank { "Done." },
+                            actionsNote = note
+                        )
+                    )
+                }
+                is AiClient.AiResult.Error -> _aiError.value = result.message
+            }
+            _aiSending.value = false
+        }
+    }
+
+    /**
+     * Applies the actions a reply asked for. Returns a one-line summary for the
+     * chat bubble, or null when the reply changed nothing.
+     */
+    private fun applyAiActions(actions: List<AiAction>): String? {
+        if (actions.isEmpty()) return null
+        val parts = mutableListOf<String>()
+        var countdowns = 0
+        var banners = 0
+        var cards = 0
+
+        for (action in actions) {
+            when (action) {
+                is AiAction.AddCountdown -> {
+                    preferences.addCountdown(
+                        CountdownItem(
+                            title = action.title,
+                            targetMillis = action.targetMillis,
+                            note = action.note,
+                            createdByAi = true
+                        )
+                    )
+                    countdowns++
+                }
+
+                is AiAction.AddBanner -> {
+                    val banner = AiBanner(
+                        title = action.title,
+                        body = action.body,
+                        colorKey = action.colorKey,
+                        createdByAi = true
+                    )
+                    preferences.addBanner(banner, makeActive = true)
+                    if (preferences.bannerNotifications.value) {
+                        BannerNotifier.show(getApplication(), banner)
+                    }
+                    banners++
+                }
+
+                is AiAction.AddCards -> {
+                    val fresh = action.cards.map {
+                        FlashcardItem(front = it.front, back = it.back, deck = action.deck)
+                    }
+                    if (fresh.isNotEmpty()) {
+                        preferences.saveFlashcardBank(preferences.flashcardBank.value + fresh)
+                        cards += fresh.size
+                    }
+                }
+            }
+        }
+
+        if (countdowns > 0) {
+            parts.add("$countdowns countdown${if (countdowns == 1) "" else "s"}")
+        }
+        if (banners > 0) {
+            parts.add("$banners banner${if (banners == 1) "" else "s"}")
+        }
+        if (cards > 0) parts.add("$cards card${if (cards == 1) "" else "s"}")
+        if (parts.isEmpty()) return null
+        return "Added " + parts.joinToString(", ")
     }
 
     // ---------------------------------------------------------------------

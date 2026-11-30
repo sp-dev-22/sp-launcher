@@ -3,7 +3,11 @@ package com.example.data.repository
 import android.content.Context
 import android.content.SharedPreferences
 import com.example.data.model.AlertItem
+import com.example.data.model.AiBanner
+import com.example.data.model.AiBannerColors
+import com.example.data.model.AiMessage
 import com.example.data.model.AppGroup
+import com.example.data.model.CountdownItem
 import com.example.data.model.FavoriteSlots
 import com.example.data.model.FlashcardItem
 import com.example.data.model.StudyPopupSettings
@@ -190,6 +194,35 @@ class LauncherPreferences(context: Context) {
 
     private val _goals = MutableStateFlow(loadGoals())
     val goals: StateFlow<List<GoalItem>> = _goals.asStateFlow()
+
+    // ---- v1.21.0: countdowns, banners and the AI chat ----
+
+    private val _countdowns = MutableStateFlow(loadCountdowns())
+    val countdowns: StateFlow<List<CountdownItem>> = _countdowns.asStateFlow()
+
+    private val _aiBanners = MutableStateFlow(loadBanners())
+    val aiBanners: StateFlow<List<AiBanner>> = _aiBanners.asStateFlow()
+
+    /** The banner the Home card shows. Empty means "no banner on Home". */
+    private val _activeBannerId = MutableStateFlow(prefs.getString(KEY_ACTIVE_BANNER, "") ?: "")
+    val activeBannerId: StateFlow<String> = _activeBannerId.asStateFlow()
+
+    private val _aiMessages = MutableStateFlow(loadAiMessages())
+    val aiMessages: StateFlow<List<AiMessage>> = _aiMessages.asStateFlow()
+
+    private val _aiEnabled = MutableStateFlow(prefs.getBoolean(KEY_AI_ENABLED, false))
+    val aiEnabled: StateFlow<Boolean> = _aiEnabled.asStateFlow()
+
+    private val _aiApiKey = MutableStateFlow(prefs.getString(KEY_AI_API_KEY, "") ?: "")
+    val aiApiKey: StateFlow<String> = _aiApiKey.asStateFlow()
+
+    private val _aiModel = MutableStateFlow(
+        prefs.getString(KEY_AI_MODEL, AiClient.DEFAULT_MODEL) ?: AiClient.DEFAULT_MODEL
+    )
+    val aiModel: StateFlow<String> = _aiModel.asStateFlow()
+
+    private val _bannerNotifications = MutableStateFlow(prefs.getBoolean(KEY_BANNER_NOTIFY, true))
+    val bannerNotifications: StateFlow<Boolean> = _bannerNotifications.asStateFlow()
 
     // Calendar events the user cleared. Keyed by "<kind>:<id>:<dayStartMillis>" so a cleared
     // item stays hidden on that day only, and reappears if its date is moved.
@@ -448,6 +481,198 @@ class LauncherPreferences(context: Context) {
         val at = index.coerceIn(0, current.size)
         current.add(at, goal)
         saveGoals(current)
+    }
+
+    // ---- Countdowns (v1.21.0) ----
+
+    fun saveCountdowns(list: List<CountdownItem>) {
+        val array = JSONArray()
+        for (item in list) {
+            array.put(
+                JSONObject().apply {
+                    put("id", item.id)
+                    put("title", item.title)
+                    put("targetMillis", item.targetMillis)
+                    put("note", item.note)
+                    put("colorIndex", item.colorIndex)
+                    put("createdByAi", item.createdByAi)
+                    put("createdAtMillis", item.createdAtMillis)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_COUNTDOWNS, array.toString()).apply()
+        _countdowns.value = list
+    }
+
+    fun addCountdown(item: CountdownItem) {
+        saveCountdowns(_countdowns.value + item)
+    }
+
+    fun updateCountdown(item: CountdownItem) {
+        saveCountdowns(_countdowns.value.map { if (it.id == item.id) item else it })
+    }
+
+    fun deleteCountdown(id: String) {
+        saveCountdowns(_countdowns.value.filterNot { it.id == id })
+    }
+
+    private fun loadCountdowns(): List<CountdownItem> {
+        val raw = prefs.getString(KEY_COUNTDOWNS, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            val list = mutableListOf<CountdownItem>()
+            for (i in 0 until array.length()) {
+                val o = array.getJSONObject(i)
+                val title = o.optString("title", "")
+                if (title.isBlank()) continue
+                list.add(
+                    CountdownItem(
+                        id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+                        title = title,
+                        targetMillis = o.optLong("targetMillis", 0L),
+                        note = o.optString("note", ""),
+                        colorIndex = o.optInt("colorIndex", 0),
+                        createdByAi = o.optBoolean("createdByAi", false),
+                        createdAtMillis = o.optLong("createdAtMillis", 0L)
+                    )
+                )
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    // ---- Banners (v1.21.0) ----
+
+    fun saveBanners(list: List<AiBanner>) {
+        val array = JSONArray()
+        for (banner in list) {
+            array.put(
+                JSONObject().apply {
+                    put("id", banner.id)
+                    put("title", banner.title)
+                    put("body", banner.body)
+                    put("colorKey", banner.colorKey)
+                    put("createdByAi", banner.createdByAi)
+                    put("createdAtMillis", banner.createdAtMillis)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_BANNERS, array.toString()).apply()
+        _aiBanners.value = list
+    }
+
+    fun addBanner(banner: AiBanner, makeActive: Boolean = true) {
+        saveBanners(listOf(banner) + _aiBanners.value)
+        if (makeActive) setActiveBanner(banner.id)
+    }
+
+    fun deleteBanner(id: String) {
+        saveBanners(_aiBanners.value.filterNot { it.id == id })
+        if (_activeBannerId.value == id) setActiveBanner("")
+    }
+
+    fun setActiveBanner(id: String) {
+        prefs.edit().putString(KEY_ACTIVE_BANNER, id).apply()
+        _activeBannerId.value = id
+    }
+
+    private fun loadBanners(): List<AiBanner> {
+        val raw = prefs.getString(KEY_BANNERS, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            val list = mutableListOf<AiBanner>()
+            for (i in 0 until array.length()) {
+                val o = array.getJSONObject(i)
+                val title = o.optString("title", "")
+                if (title.isBlank()) continue
+                list.add(
+                    AiBanner(
+                        id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+                        title = title,
+                        body = o.optString("body", ""),
+                        colorKey = AiBannerColors.fromKey(o.optString("colorKey")),
+                        createdByAi = o.optBoolean("createdByAi", false),
+                        createdAtMillis = o.optLong("createdAtMillis", 0L)
+                    )
+                )
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    // ---- AI chat and its settings (v1.21.0) ----
+
+    fun addAiMessage(message: AiMessage) {
+        val updated = (_aiMessages.value + message).takeLast(MAX_AI_MESSAGES)
+        val array = JSONArray()
+        for (m in updated) {
+            array.put(
+                JSONObject().apply {
+                    put("id", m.id)
+                    put("fromUser", m.fromUser)
+                    put("text", m.text)
+                    put("atMillis", m.atMillis)
+                    m.actionsNote?.let { put("actionsNote", it) }
+                }
+            )
+        }
+        prefs.edit().putString(KEY_AI_CHAT, array.toString()).apply()
+        _aiMessages.value = updated
+    }
+
+    fun clearAiMessages() {
+        prefs.edit().putString(KEY_AI_CHAT, "[]").apply()
+        _aiMessages.value = emptyList()
+    }
+
+    private fun loadAiMessages(): List<AiMessage> {
+        val raw = prefs.getString(KEY_AI_CHAT, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            val list = mutableListOf<AiMessage>()
+            for (i in 0 until array.length()) {
+                val o = array.getJSONObject(i)
+                val text = o.optString("text", "")
+                if (text.isBlank()) continue
+                list.add(
+                    AiMessage(
+                        id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+                        fromUser = o.optBoolean("fromUser", false),
+                        text = text,
+                        atMillis = o.optLong("atMillis", 0L),
+                        actionsNote = o.optString("actionsNote", "").ifBlank { null }
+                    )
+                )
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun setAiEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AI_ENABLED, enabled).apply()
+        _aiEnabled.value = enabled
+    }
+
+    fun setAiApiKey(key: String) {
+        prefs.edit().putString(KEY_AI_API_KEY, key.trim()).apply()
+        _aiApiKey.value = key.trim()
+    }
+
+    fun setAiModel(model: String) {
+        val cleaned = AiClient.normaliseModel(model)
+        prefs.edit().putString(KEY_AI_MODEL, cleaned).apply()
+        _aiModel.value = cleaned
+    }
+
+    fun setBannerNotifications(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_BANNER_NOTIFY, enabled).apply()
+        _bannerNotifications.value = enabled
     }
 
     // ---- Calendar: cleared events ----
@@ -1831,6 +2056,16 @@ class LauncherPreferences(context: Context) {
         _focusTaskId.value = prefs.getString(KEY_FOCUS_TASK, null)
         _focusEndsAtMillis.value = prefs.getLong(KEY_FOCUS_END, 0L)
         _focusMinutes.value = prefs.getInt(KEY_FOCUS_MINUTES, 0)
+        // v1.21.0: countdowns, banners and the AI chat travel in a backup too.
+        _countdowns.value = loadCountdowns()
+        _aiBanners.value = loadBanners()
+        _activeBannerId.value = prefs.getString(KEY_ACTIVE_BANNER, "") ?: ""
+        _aiMessages.value = loadAiMessages()
+        _aiEnabled.value = prefs.getBoolean(KEY_AI_ENABLED, false)
+        _aiApiKey.value = prefs.getString(KEY_AI_API_KEY, "") ?: ""
+        _aiModel.value = prefs.getString(KEY_AI_MODEL, AiClient.DEFAULT_MODEL)
+            ?: AiClient.DEFAULT_MODEL
+        _bannerNotifications.value = prefs.getBoolean(KEY_BANNER_NOTIFY, true)
         _studyCourses.value = loadStudyCourses()
         _timeTable.value = loadTimeTable()
         _flashcardBank.value = loadFlashcardBank()
@@ -1883,6 +2118,22 @@ class LauncherPreferences(context: Context) {
         private const val KEY_FOCUS_TASK = "today_focus_task"
         private const val KEY_FOCUS_END = "today_focus_end"
         private const val KEY_FOCUS_MINUTES = "today_focus_minutes"
+
+        // v1.21.0: countdowns, banners, the AI chat and its settings. The API key
+        // is the user's own and never leaves the phone except in a request to
+        // Gemini — and it is written into a backup only because a backup is the
+        // user's own file.
+        private const val KEY_COUNTDOWNS = "countdowns_data"
+        private const val KEY_BANNERS = "ai_banners_data"
+        private const val KEY_ACTIVE_BANNER = "ai_active_banner_id"
+        private const val KEY_AI_CHAT = "ai_chat_history"
+        private const val KEY_AI_ENABLED = "ai_enabled"
+        private const val KEY_AI_API_KEY = "ai_api_key"
+        private const val KEY_AI_MODEL = "ai_model"
+        private const val KEY_BANNER_NOTIFY = "ai_banner_notify"
+
+        /** How much of the conversation is kept. Older turns fall off the top. */
+        const val MAX_AI_MESSAGES = 200
 
         /** A day holds at most three picks — enough to be doable, few enough to finish. */
         const val MAX_TODAY_PICKS = 3

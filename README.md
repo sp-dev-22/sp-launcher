@@ -4,11 +4,13 @@ A lightweight, student-focused Android launcher built with Kotlin and Jetpack Co
 
 SP Launcher replaces your home screen with a simple three-page layout — Settings on the
 left, Home in the center, App Drawer on the right — and keeps study close at hand: a study
-planner, goals tracker, flashcard reminders and a fast built-in assistant, all designed to
-stay smooth on low-RAM phones.
+planner, goals tracker, flashcard reminders, exam countdowns, banners and an optional AI
+assistant, all designed to stay smooth on low-RAM phones.
 
-**Private by design.** SP Launcher has no analytics, no ads, no account and
-no internet access at all — nothing ever leaves your phone.
+**Private by design.** SP Launcher has no analytics, no ads and no account. It has exactly
+one door to the internet — the optional **AI chat**, which uses your own Gemini API key and
+stays off until you switch it on. With AI off, the app makes no network request at all:
+nothing ever leaves your phone.
 
 ## Screenshots
 
@@ -32,6 +34,22 @@ no internet access at all — nothing ever leaves your phone.
   local list — never the same film twice in a week. The streak grows when a whole
   day is done and keeps its best record when one is missed. Two gentle reminders
   (morning and evening) keep it on track. Fully offline, no new permissions.
+- **Countdowns** — an exam, a result, an interview: give it a name and a date and Home
+  shows "12 din baaki" beside it. Any number of countdowns, the nearest three on the Home
+  card, finished ones kept at the bottom of the list, greyed out. Dates are typed as
+  dd/mm/yyyy (or dd-mm-yyyy, or yyyy-mm-dd) with four quick chips for the usual gaps.
+- **Banners** — short messages that can live on Home, in the banner list, or arrive as a
+  notification. The AI chat writes them; you can write your own too, in one of six
+  colours. The X on the Home card only takes the banner off Home — it stays in the list.
+- **AI Chat (optional, off by default)** — a Gemini chat inside the launcher for study
+  plans, doubts and motivation. You bring your own API key (Settings > AI Assistant), pick
+  a model from the presets or type any model name, and test the connection in one tap.
+  Ask it in Hindi, Hinglish or English. The conversation is stored on the phone.
+- **AI setup for the app** — the same chat can *build* things: say "RRB exam ka countdown
+  banao", "ek motivation banner banao" or "GK ke 5 flashcards banao" and the launcher
+  creates the countdown, the banner (Home card + list + notification) or the cards in a new
+  Study Popups deck. Nothing is applied without asking, and every value is validated
+  before it is stored.
 - **Home** — a clock with date, the Alerts widget (custom tags + optional reminders), a
   tasks checklist, a Goals widget you can tick from the home screen, a Study Manager status
   card (progress + what is due in the next 7 days), an optional **search bar** above the
@@ -143,6 +161,23 @@ Each file is JSON — either a plain list, or an object with a `cards` list:
 
 `front` is required. Give `back` for the answer, or `options` + `correct` (1-based) for an
 MCQ and the back is filled in as `Answer: 1) Jupiter`. `q`/`a` are accepted as aliases.
+
+## What's new in 1.21.0
+
+- **Countdowns**: exam, result ya interview ki date daalo — Home par "12 din baaki"
+  dikhta hai. Jitne chaaho countdowns, sab ek list me, sabse nazdeek wala upar.
+- **Banners**: AI se ya khud banner banao — Home card par, banner list me, aur chaho to
+  notification banner ki tarah. Home ka X sirf Home se hatata hai, list me rehta hai.
+- **AI Chat**: apni Gemini API key daalo (Settings > AI Assistant) aur padhai, plan,
+  doubts — sab ek jagah. Model ka naam preset se chuno ya khud likho, aur "Test
+  connection" se key turant check karo. AI **off by default** hai.
+- **AI setup, sab ek saath**: chat me hi likho "ek countdown banao" ya "5 flashcards
+  banao" — app khud bana deta hai: countdown Home par, banner Home + list + notification
+  me, cards Study Popups me naye deck ke roop me.
+- **Internet sirf AI ke liye**: pehli baar app me INTERNET permission hai, par sirf chat
+  ke liye. AI off ho to koi request nahi jaati; key aur poori chat sirf phone me rehti
+  hai. Backup me sab kuch pehle jaisa hi chalta hai.
+- **Naya permission koi nahi**: notification ke liye wahi purana permission kaafi hai.
 
 ## What's new in 1.19.4
 
@@ -282,6 +317,10 @@ MCQ and the back is filled in as `Answer: 1) Jupiter`. `q`/`a` are accepted as a
 
 ## Notes
 
+- The AI chat is the only feature that uses the network. It needs an INTERNET permission
+  (added in 1.21.0), a Gemini API key of your own and the AI switch turned on; with any of
+  those missing, the app is as offline as it was before. Your key and the chat history are
+  stored in the app's own preferences, on the phone.
 - Reminders and card notifications use `AlarmManager.setAndAllowWhileIdle`, so no
   exact-alarm permission is needed.
 - On aggressive battery-saving phones, allow the app to auto-start and set battery usage

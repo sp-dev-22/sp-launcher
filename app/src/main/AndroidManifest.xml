@@ -5,6 +5,12 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesCondition" />
 
+    <!-- AI chat (v1.21.0): the only network use in the whole app, and it is off
+         by default. With AI switched off nothing is ever sent, and even when it
+         is on only a chat message goes out, to Google's Gemini API with the
+         user's own key. The key and the conversation stay on the phone. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <!-- Required on Android 11+ (API 30+) to launch the system uninstall dialog for an app. -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 

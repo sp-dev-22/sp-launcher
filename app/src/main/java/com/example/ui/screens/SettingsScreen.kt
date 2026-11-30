@@ -16,7 +16,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Flag
@@ -68,6 +70,11 @@ fun SettingsScreen(
     onOpenBackupRestore: () -> Unit,
     onOpenSupport: () -> Unit,
     onSetDefaultLauncher: () -> Unit,
+    // v1.21.0: countdowns, banners and the AI chat
+    onOpenCountdowns: () -> Unit = {},
+    onOpenBanners: () -> Unit = {},
+    onOpenAiChat: () -> Unit = {},
+    onOpenAiSettings: () -> Unit = {},
     backupWarning: String? = null,
     badgesEnabled: Boolean = false,
     onOpenBadgeSettings: () -> Unit = {},
@@ -230,6 +237,25 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
+                // AI Assistant (v1.21.0): Gemini key, model name, on/off. Off by
+                // default, so an install that never opens this stays offline.
+                SettingsItemRow(
+                    title = "AI Assistant",
+                    subtitle = "Gemini key, model and on/off — off by default",
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    },
+                    onClick = onOpenAiSettings,
+                    testTag = "settings_ai"
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
                 // Backup & Restore (warning replaces the subtitle when auto-backup is
                 // on but its folder is missing or unusable — v1.13 hint)
                 SettingsItemRow(
@@ -383,6 +409,60 @@ fun SettingsScreen(
                     },
                     onClick = onOpenGoals,
                     testTag = "settings_goals"
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // AI Chat (v1.21.0)
+                SettingsItemRow(
+                    title = "AI Chat",
+                    subtitle = "Gemini se padhai, plan aur banners — jab chaho",
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.Chat,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    },
+                    onClick = onOpenAiChat,
+                    testTag = "settings_ai_chat"
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Countdowns (v1.21.0)
+                SettingsItemRow(
+                    title = "Countdowns",
+                    subtitle = "Exam, result, interview — kitne din baaki",
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.Timer,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    },
+                    onClick = onOpenCountdowns,
+                    testTag = "settings_countdowns"
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Banners (v1.21.0)
+                SettingsItemRow(
+                    title = "Banners",
+                    subtitle = "AI ke banaye banners — Home par lagao ya notification bhejo",
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.NotificationsActive,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    },
+                    onClick = onOpenBanners,
+                    testTag = "settings_banners"
                 )
 
             }

@@ -38,9 +38,13 @@ import com.example.ui.components.WidgetsManagementSheet
 import com.example.ui.screens.AlertsScreen
 import com.example.ui.screens.AppLockScreen
 import com.example.ui.screens.AutoAnimationsScreen
+import com.example.ui.screens.AiChatScreen
+import com.example.ui.screens.AiSettingsScreen
 import com.example.ui.screens.BackupRestoreScreen
+import com.example.ui.screens.BannersScreen
 import com.example.ui.screens.CalendarScreen
 import com.example.ui.screens.CardsScreen
+import com.example.ui.screens.CountdownsScreen
 import com.example.ui.screens.DrawerScreen
 import com.example.ui.screens.GoalsScreen
 import com.example.ui.screens.HiddenAppsScreen
@@ -135,6 +139,13 @@ fun MainScreen(
     val showPractice by viewModel.showPractice.collectAsState()
     val showStudyPopups by viewModel.showStudyPopups.collectAsState()
     val showCards by viewModel.showCards.collectAsState()
+    // v1.21.0: countdowns, banners and the AI chat.
+    val countdowns by viewModel.countdowns.collectAsState()
+    val activeBanner by viewModel.activeBanner.collectAsState()
+    val showCountdowns by viewModel.showCountdowns.collectAsState()
+    val showBanners by viewModel.showBanners.collectAsState()
+    val showAiChat by viewModel.showAiChat.collectAsState()
+    val showAiSettings by viewModel.showAiSettings.collectAsState()
     val studyProgress by viewModel.studyProgress.collectAsState()
     val autoNight by viewModel.autoNightMode.collectAsState()
     val nightStart by viewModel.nightStartMinutes.collectAsState()
@@ -178,6 +189,7 @@ fun MainScreen(
         showTimeTable || showStudyPopups || showCards || showCalendar || showGoals ||
         showAlertsScreen || showTasksScreen || showSupport || showSearch ||
         showHiddenApps || showPractice || showAppLock || showAutoAnimations ||
+        showCountdowns || showBanners || showAiChat || showAiSettings ||
         unlockedReward != null
 
     val currentTheme = LauncherTheme.fromKey(themeKey)
@@ -194,10 +206,15 @@ fun MainScreen(
             showBackupRestore || showTimeTable || showStudyPopups || showCards || showCalendar ||
             showGoals || showAlertsScreen || showTasksScreen || showSupport || showSearch ||
             showHiddenApps || showPractice || showAutoAnimations || showAppLock ||
+            showCountdowns || showBanners || showAiChat || showAiSettings ||
             unlockedReward != null
     ) {
         when {
             unlockedReward != null -> viewModel.dismissReward()
+            showAiSettings -> viewModel.setShowAiSettings(false)
+            showAiChat -> viewModel.setShowAiChat(false)
+            showBanners -> viewModel.setShowBanners(false)
+            showCountdowns -> viewModel.setShowCountdowns(false)
             showAutoAnimations -> viewModel.setShowAutoAnimations(false)
             showAppLock -> viewModel.setShowAppLock(false)
             showPractice -> viewModel.setShowPractice(false)
@@ -254,6 +271,10 @@ fun MainScreen(
                             onOpenFavorites = { viewModel.setShowAddFavoritesScreen(true) },
                             onOpenBackupRestore = { viewModel.setShowBackupRestore(true) },
                             onOpenSupport = { viewModel.setShowSupport(true) },
+                            onOpenCountdowns = { viewModel.setShowCountdowns(true) },
+                            onOpenBanners = { viewModel.setShowBanners(true) },
+                            onOpenAiChat = { viewModel.setShowAiChat(true) },
+                            onOpenAiSettings = { viewModel.setShowAiSettings(true) },
                             onSetDefaultLauncher = onSetDefaultLauncher,
                             backupWarning = backupWarning,
                             badgesEnabled = badgeListenerEnabled,
@@ -316,6 +337,12 @@ fun MainScreen(
                                 viewModel.startFocus(taskId, minutes)
                             },
                             onStopFocus = { viewModel.stopFocus() },
+                            // v1.21.0: the banner and the countdowns
+                            activeBanner = activeBanner,
+                            onDismissBanner = { viewModel.dismissActiveBanner() },
+                            onOpenBanners = { viewModel.setShowBanners(true) },
+                            countdowns = countdowns,
+                            onOpenCountdowns = { viewModel.setShowCountdowns(true) },
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -503,6 +530,38 @@ fun MainScreen(
             // Fullscreen Support (tips + links)
             if (showSupport) {
                 SupportScreen(onBack = { viewModel.setShowSupport(false) })
+            }
+
+            // v1.21.0: countdowns, banners, the AI chat and its setup. Settings is
+            // drawn above the chat, because it opens from the chat's gear.
+            if (showCountdowns) {
+                CountdownsScreen(
+                    viewModel = viewModel,
+                    onBack = { viewModel.setShowCountdowns(false) }
+                )
+            }
+
+            if (showBanners) {
+                BannersScreen(
+                    viewModel = viewModel,
+                    isDarkTheme = isDarkTheme,
+                    onBack = { viewModel.setShowBanners(false) }
+                )
+            }
+
+            if (showAiChat) {
+                AiChatScreen(
+                    viewModel = viewModel,
+                    onBack = { viewModel.setShowAiChat(false) },
+                    onOpenSettings = { viewModel.setShowAiSettings(true) }
+                )
+            }
+
+            if (showAiSettings) {
+                AiSettingsScreen(
+                    viewModel = viewModel,
+                    onBack = { viewModel.setShowAiSettings(false) }
+                )
             }
 
             // Aaj ka Task (v1.19.4): the reward screen a pure task opens. It sits

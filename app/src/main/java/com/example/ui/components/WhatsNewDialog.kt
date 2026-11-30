@@ -41,7 +41,7 @@ fun WhatsNewDialog(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                WHAT_S_NEW_1_19_4.forEach { line ->
+                WHAT_S_NEW_1_21_0.forEach { line ->
                     Text("- $line", fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -60,11 +60,11 @@ private val WHAT_S_NEW_1_19_2 = listOf(
     "Launcher aur simple ho gaya hai."
 )
 
-private val WHAT_S_NEW_1_19_4 = listOf(
-    "Aaj ka Task: subah 1 se 3 task chuno, din bhar tick karo. Home par ek chhota card — \"Aaj 2/3 pure\".",
-    "Motivation with a reward: task pura karte hi ek best comedy film ka naam unlock hota hai (Bollywood + Hollywood, offline list). Ek hi film ek hafte me dobara nahi aati.",
-    "Focus timer: kisi bhi chune hue task par 15 / 25 / 45 minute ka timer. Khatam hone par ek notification, aur countdown app band karne par bhi sahi rehta hai.",
-    "Streak: roz sab task pure = streak badhta hai. Chhut gaya to streak tootta hai, lekin best record dikhta rehta hai.",
-    "Do halke reminders: subah 08:30 par aaj ke tasks, shaam 19:00 par jo bacha hai — daant nahi, sirf yaad.",
-    "Koi naya permission nahi, internet ki zaroorat nahi — sab kuch offline chalta hai."
+private val WHAT_S_NEW_1_21_0 = listOf(
+    "Countdowns: exam, result, interview ki date daalo — Home par \"12 din baaki\" dikhta hai. Jitne chaaho, sab ek list me.",
+    "Banners: AI se ya khud banner banao — Home card par, banner list me, ya notification banner ki tarah.",
+    "AI Chat: apni Gemini API key daalo (Settings > AI Assistant) aur padhai, plan, doubts — sab ek jagah. AI off by default hai.",
+    "AI setup: chat me hi likho \"ek countdown banao\" ya \"5 flashcards banao\" — app khud bana deta hai: countdown Home par, cards Study Popups me, banner Home par.",
+    "Model ka naam preset se chuno ya khud likho (gemini-2.5-flash / gemini-2.5-pro). \"Test connection\" se key turant check ho jaati hai.",
+    "Internet sirf AI ke liye hai. Jab tak AI on na karo, app bilkul offline rehta hai — key aur chat sirf is phone me."
 )

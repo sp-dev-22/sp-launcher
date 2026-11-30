@@ -33,15 +33,19 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AlertItem
+import com.example.data.model.AiBanner
 import com.example.data.model.AppGroup
 import com.example.data.model.AppInfo
+import com.example.data.model.CountdownItem
 import com.example.data.model.GoalItem
 import com.example.data.model.StudyDueItem
 import com.example.data.model.StudyProgress
 import com.example.data.model.TaskItem
 import com.example.ui.anim.DiwaliAnimationLayer
 import com.example.ui.components.AlertsWidget
+import com.example.ui.components.BannerCard
 import com.example.ui.components.ClockWidget
+import com.example.ui.components.CountdownCard
 import com.example.ui.components.FavoritesBar
 import com.example.ui.components.GoalsWidget
 import com.example.ui.components.LoadingIndicator
@@ -94,6 +98,12 @@ fun HomeScreen(
     onOpenTodayPicker: () -> Unit = {},
     onStartFocus: (String, Int) -> Unit = { _, _ -> },
     onStopFocus: () -> Unit = {},
+    // v1.21.0: the AI banner on Home, and the nearest countdowns.
+    activeBanner: AiBanner? = null,
+    onDismissBanner: () -> Unit = {},
+    onOpenBanners: () -> Unit = {},
+    countdowns: List<CountdownItem> = emptyList(),
+    onOpenCountdowns: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
@@ -132,6 +142,18 @@ fun HomeScreen(
                 )
 
 
+                // v1.21.0: the banner the user (or the AI chat) made active.
+                activeBanner?.let { banner ->
+                    Spacer(modifier = Modifier.height(6.dp))
+                    BannerCard(
+                        banner = banner,
+                        isDarkTheme = isDarkTheme,
+                        onDismiss = onDismissBanner,
+                        onOpenBanners = onOpenBanners,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
                 // Aaj ka Task (v1.19.4): the morning pick, the tick, the streak
                 // and the focus timer — all on one small card, right under the clock.
                 Spacer(modifier = Modifier.height(8.dp))
@@ -147,6 +169,16 @@ fun HomeScreen(
                     onStopFocus = onStopFocus,
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                // v1.21.0: the nearest deadlines, as "12 din baaki".
+                if (countdowns.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    CountdownCard(
+                        items = countdowns,
+                        onOpen = onOpenCountdowns,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
 
                 // Study Manager status — progress + tasks due, in one combined card
                 if (showStudyDue && (studyDueItems.isNotEmpty() || studyProgress.total > 0)) {
