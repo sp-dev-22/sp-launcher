@@ -77,7 +77,7 @@ object AiClient {
                 "generationConfig",
                 JSONObject().apply {
                     put("temperature", 0.7)
-                    put("maxOutputTokens", 1500)
+                    put("maxOutputTokens", 2500)
                 }
             )
         }

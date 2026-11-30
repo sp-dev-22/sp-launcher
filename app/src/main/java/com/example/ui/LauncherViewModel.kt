@@ -15,7 +15,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import com.example.data.model.AlertItem
+import com.example.data.model.AiAttachment
 import com.example.data.model.AiBanner
+import com.example.data.model.AiChatSession
+import com.example.data.model.AiMemoryItem
 import com.example.data.model.AiMessage
 import com.example.data.model.CountdownItem
 import com.example.data.model.AppGroup
@@ -52,7 +55,9 @@ import com.example.service.StudyReminderScheduler
 import com.example.util.AppLock
 import com.example.util.AiAction
 import com.example.util.AiActions
+import com.example.util.AiData
 import com.example.util.AiPrompts
+import com.example.util.ProgressCalc
 import com.example.util.AutoBackup
 import com.example.util.BackupSupport
 import com.example.util.CardFileParser
@@ -1635,11 +1640,35 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val aiModel: StateFlow<String> = preferences.aiModel
     val bannerNotifications: StateFlow<Boolean> = preferences.bannerNotifications
 
-    /** The banner Home shows — only the one the user (or the AI) made active. */
+    /** The banners Home shows (v1.22.0: several, in the stored order). */
+    val homeBanners: StateFlow<List<AiBanner>> =
+        combine(preferences.aiBanners, preferences.homeBannerIds) { banners, ids ->
+            ids.mapNotNull { id -> banners.firstOrNull { it.id == id } }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Backwards-compatible single banner: the first Home banner, if any. */
     val activeBanner: StateFlow<AiBanner?> =
-        combine(preferences.aiBanners, preferences.activeBannerId) { banners, id ->
-            banners.firstOrNull { it.id == id }
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+        homeBanners.map { it.firstOrNull() }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    /**
+     * The 7-day progress week (v1.22.0): today, the three days before and the
+     * three after, for tasks, study tasks, alerts, checklist and study popups.
+     */
+    val weekProgress: StateFlow<List<ProgressCalc.ProgressDay>> =
+        combine(
+            preferences.tasks,
+            preferences.studyCourses,
+            preferences.alerts,
+            preferences.flashcardBank
+        ) { tasks, courses, alerts, cards ->
+            ProgressCalc.computeWeek(
+                tasks = tasks,
+                allClasses = courses.flatMap { it.allClassRefs() }.map { it.clazz },
+                alerts = alerts,
+                cards = cards
+            )
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _showCountdowns = MutableStateFlow(false)
     val showCountdowns: StateFlow<Boolean> = _showCountdowns.asStateFlow()
@@ -1696,12 +1725,28 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         if (preferences.bannerNotifications.value) BannerNotifier.show(getApplication(), banner)
     }
 
-    fun deleteBanner(id: String) = preferences.deleteBanner(id)
+    fun deleteBanner(id: String) {
+        val removed = preferences.aiBanners.value.firstOrNull { it.id == id } ?: return
+        val wasOnHome = id in preferences.homeBannerIds.value
+        preferences.deleteBanner(id)
+        offerUndo("Banner deleted") {
+            preferences.addBanner(removed, makeActive = false)
+            if (wasOnHome) preferences.setHomeBanner(id, true)
+        }
+    }
 
     fun setActiveBanner(id: String) = preferences.setActiveBanner(id)
 
-    /** The X on the Home banner: it leaves Home but stays in the banner list. */
-    fun dismissActiveBanner() = preferences.setActiveBanner("")
+    /** Puts a banner on Home (true) or takes just that one off Home (false). */
+    fun setHomeBanner(id: String, onHome: Boolean) = preferences.setHomeBanner(id, onHome)
+
+    /** The X on one Home banner: it leaves Home but stays in the banner list. */
+    fun dismissHomeBanner(id: String) = preferences.dismissHomeBanner(id)
+
+    /** Backwards-compatible: dismisses the first Home banner. */
+    fun dismissActiveBanner() {
+        homeBanners.value.firstOrNull()?.let { preferences.dismissHomeBanner(it.id) }
+    }
 
     fun notifyBanner(banner: AiBanner) = BannerNotifier.show(getApplication(), banner)
 
@@ -1735,9 +1780,112 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun clearAiChat() {
+        activeSession()?.let { preferences.clearAiSessionMessages(it.id) }
+            ?: preferences.clearAiMessages()
+        _aiError.value = null
+    }
+
+    /** Clears every session's history. */
+    fun clearAllAiChats() {
         preferences.clearAiMessages()
         _aiError.value = null
     }
+
+    // ---- AI sessions (v1.22.0) ----
+
+    val aiSessions: StateFlow<List<AiChatSession>> = preferences.aiSessions
+    val activeAiSessionId: StateFlow<String> = preferences.activeAiSessionId
+    val aiMemory: StateFlow<List<AiMemoryItem>> = preferences.aiMemory
+
+    /**
+     * The session in use. On an old install there are no sessions yet: the one
+     * old conversation becomes the first session, keeping its model and history.
+     */
+    fun activeSession(): AiChatSession? {
+        val sessions = preferences.aiSessions.value
+        if (sessions.isEmpty()) return null
+        val id = preferences.activeAiSessionId.value
+        return sessions.firstOrNull { it.id == id } ?: sessions.firstOrNull()
+    }
+
+    /** The turns of the active session (or, before any session exists, the old chat). */
+    val activeAiMessages: StateFlow<List<AiMessage>> =
+        combine(preferences.aiMessages, preferences.aiSessions, preferences.activeAiSessionId) { messages, sessions, activeId ->
+            if (sessions.isEmpty()) {
+                messages
+            } else {
+                val id = activeId.ifBlank { sessions.first().id }
+                messages.filter { it.sessionId.isBlank() || it.sessionId == id }
+                    .map { if (it.sessionId.isBlank()) it.copy(sessionId = id) else it }
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Creates a session — the user picks its title and its model here. */
+    fun createAiSession(title: String, model: String): AiChatSession {
+        val session = AiChatSession(
+            title = title.trim().ifBlank { "New chat" },
+            model = AiClient.normaliseModel(model.ifBlank { preferences.aiModel.value })
+        )
+        preferences.addAiSession(session)
+        return session
+    }
+
+    fun renameAiSession(id: String, title: String) {
+        val session = preferences.aiSessions.value.firstOrNull { it.id == id } ?: return
+        if (title.isBlank()) return
+        preferences.updateAiSession(session.copy(title = title.trim()))
+    }
+
+    fun setAiSessionModel(id: String, model: String) {
+        val session = preferences.aiSessions.value.firstOrNull { it.id == id } ?: return
+        preferences.updateAiSession(session.copy(model = AiClient.normaliseModel(model)))
+    }
+
+    fun setActiveAiSession(id: String) = preferences.setActiveAiSession(id)
+
+    fun deleteAiSession(id: String) = preferences.deleteAiSession(id)
+
+    /** Which data this session sends to Gemini without being asked. */
+    fun setAiSessionShare(id: String, type: String, on: Boolean) {
+        val session = preferences.aiSessions.value.firstOrNull { it.id == id } ?: return
+        preferences.updateAiSession(session.copy(autoShare = session.autoShare.with(type, on)))
+    }
+
+    /**
+     * Makes sure the old single conversation is not orphaned: when the user
+     * first opens AI chat on v1.22.0, it becomes a session called "Pehli chat"
+     * with the global model, and its turns get that session's id.
+     */
+    fun ensureAiSession() {
+        if (preferences.aiSessions.value.isNotEmpty()) return
+        val session = AiChatSession(
+            title = "Pehli chat",
+            model = preferences.aiModel.value
+        )
+        preferences.saveAiSessions(listOf(session))
+        preferences.setActiveAiSession(session.id)
+        val old = preferences.aiMessages.value
+        if (old.any { it.sessionId.isBlank() }) {
+            // Re-save the old turns under the new session (same text, same order).
+            preferences.clearAiMessages()
+            old.forEach { preferences.addAiMessage(it.copy(sessionId = session.id)) }
+        }
+    }
+
+    // ---- AI memory (v1.22.0) ----
+
+    private val _showAiMemory = MutableStateFlow(false)
+    val showAiMemory: StateFlow<Boolean> = _showAiMemory.asStateFlow()
+
+    fun setShowAiMemory(show: Boolean) {
+        _showAiMemory.value = show
+    }
+
+    fun addAiMemory(text: String) = preferences.addAiMemory(text)
+
+    fun updateAiMemory(item: AiMemoryItem) = preferences.updateAiMemory(item)
+
+    fun deleteAiMemory(id: String) = preferences.deleteAiMemory(id)
 
     /** One request to Gemini with a throwaway conversation, so a key can be checked. */
     fun testAiConnection() {
@@ -1762,13 +1910,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
-     * Sends one chat turn: the user's message goes in, Gemini answers, and any
-     * actions in the reply (countdowns, banners, cards) are applied here — never
-     * by the UI — so the chat, Home and the other screens can never disagree.
+     * Sends one chat turn in the active session: the user's message goes in,
+     * Gemini answers, and any actions in the reply (countdowns, banners, cards,
+     * tasks, alerts, study tasks, goals) are applied here — never by the UI —
+     * so the chat, Home and the other screens can never disagree.
+     *
+     * If the reply only asks for data ([AiActions.AiDataRequest]), the data is
+     * fetched from the phone and sent back in a second, invisible request, and
+     * the model's next reply is the one the user sees. At most one such round.
      */
-    fun sendAiMessage(raw: String) {
+    fun sendAiMessage(raw: String, attachments: List<AiAttachment> = emptyList()) {
         val text = raw.trim()
-        if (text.isEmpty() || _aiSending.value) return
+        if ((text.isEmpty() && attachments.isEmpty()) || _aiSending.value) return
         if (!preferences.aiEnabled.value) {
             _aiError.value = "AI is off. Turn it on in Settings > AI Assistant."
             return
@@ -1777,35 +1930,107 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             _aiError.value = "Add your Gemini API key in Settings > AI Assistant."
             return
         }
+        ensureAiSession()
+        val session = activeSession() ?: return
+        val sessionId = session.id
+        val model = session.model.ifBlank { preferences.aiModel.value }
 
-        preferences.addAiMessage(AiMessage(fromUser = true, text = text))
+        val displayText = text.ifBlank { attachments.joinToString(", ") { "📎 ${it.name}" } }
+        preferences.addAiMessage(
+            AiMessage(fromUser = true, text = displayText, sessionId = sessionId, attachments = attachments)
+        )
         _aiSending.value = true
         _aiError.value = null
 
         viewModelScope.launch {
-            val result = AiClient.send(
-                apiKey = preferences.aiApiKey.value,
-                model = preferences.aiModel.value,
-                systemPrompt = AiPrompts.system(countdowns = preferences.countdowns.value),
-                history = preferences.aiMessages.value
+            val bundle = dataBundle()
+            val systemPrompt = AiPrompts.system(
+                countdowns = preferences.countdowns.value,
+                memory = preferences.aiMemory.value,
+                sharedData = AiData.autoSharedSummary(session.autoShare, bundle)
             )
-            when (result) {
+            val history = sessionHistory(sessionId)
+            val first = AiClient.send(
+                apiKey = preferences.aiApiKey.value,
+                model = model,
+                systemPrompt = systemPrompt,
+                history = history
+            )
+            when (first) {
                 is AiClient.AiResult.Ok -> {
-                    val parsed = AiActions.parse(result.text)
-                    val note = applyAiActions(parsed.actions)
-                    preferences.addAiMessage(
-                        AiMessage(
-                            fromUser = false,
-                            text = parsed.text.ifBlank { "Done." },
-                            actionsNote = note
+                    val parsed = AiActions.parse(first.text)
+                    if (parsed.actions.isEmpty() && parsed.dataRequests.isNotEmpty()) {
+                        // The AI needs data before it can answer: fetch it and ask again.
+                        val dataText = AiData.requestedSummary(
+                            parsed.dataRequests.map { it.type },
+                            bundle
                         )
-                    )
+                        val followUp = history + AiMessage(
+                            fromUser = true,
+                            text = "Here is the data you asked for:\n$dataText\nNow answer the user's message using it.",
+                            sessionId = sessionId
+                        )
+                        when (val second = AiClient.send(
+                            apiKey = preferences.aiApiKey.value,
+                            model = model,
+                            systemPrompt = systemPrompt,
+                            history = followUp
+                        )) {
+                            is AiClient.AiResult.Ok -> storeAiReply(second.text, sessionId)
+                            is AiClient.AiResult.Error -> _aiError.value = second.message
+                        }
+                    } else {
+                        storeAiReply(first.text, sessionId)
+                    }
                 }
-                is AiClient.AiResult.Error -> _aiError.value = result.message
+                is AiClient.AiResult.Error -> _aiError.value = first.message
             }
             _aiSending.value = false
         }
     }
+
+    /** Stores one model reply, applying its actions first. */
+    private fun storeAiReply(reply: String, sessionId: String) {
+        val parsed = AiActions.parse(reply)
+        val note = applyAiActions(parsed.actions)
+        preferences.addAiMessage(
+            AiMessage(
+                fromUser = false,
+                text = parsed.text.ifBlank { "Done." },
+                actionsNote = note,
+                sessionId = sessionId
+            )
+        )
+    }
+
+    /** The session's turns, with attached files folded into the user's text. */
+    private fun sessionHistory(sessionId: String): List<AiMessage> {
+        val turns = preferences.aiMessages.value
+            .filter { it.sessionId.isBlank() || it.sessionId == sessionId }
+        return turns.map { message ->
+            if (!message.fromUser || message.attachments.isEmpty()) {
+                message
+            } else {
+                val files = message.attachments.joinToString("\n\n") { attachment ->
+                    "Attached file \"${attachment.name}\":\n${attachment.text}"
+                }
+                message.copy(text = "${message.text}\n\n$files")
+            }
+        }
+    }
+
+    /** Everything a data summary can be built from, right now. */
+    private fun dataBundle(): AiData.Bundle = AiData.Bundle(
+        tasks = preferences.tasks.value,
+        alerts = preferences.alerts.value,
+        studyClasses = preferences.studyCourses.value.flatMap { it.allClassRefs() },
+        banners = preferences.aiBanners.value,
+        countdowns = preferences.countdowns.value,
+        goals = preferences.goals.value,
+        cards = preferences.flashcardBank.value,
+        todayPicks = todayPickTasks.value,
+        now = System.currentTimeMillis()
+    )
 
     /**
      * Applies the actions a reply asked for. Returns a one-line summary for the
@@ -1817,6 +2042,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         var countdowns = 0
         var banners = 0
         var cards = 0
+        var tasks = 0
+        var alerts = 0
+        var studyTasks = 0
+        var goals = 0
 
         for (action in actions) {
             when (action) {
@@ -1855,6 +2084,55 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                         cards += fresh.size
                     }
                 }
+
+                is AiAction.AddTask -> {
+                    preferences.addTaskItem(
+                        TaskItem(
+                            text = action.text,
+                            dueMillis = action.dueMillis,
+                            reminderMillis = action.reminderMillis,
+                            priority = action.priority
+                        )
+                    )
+                    tasks++
+                    if (action.reminderMillis != null) rescheduleTaskReminders()
+                }
+
+                is AiAction.AddAlert -> {
+                    preferences.addAlert(
+                        AlertItem(
+                            title = action.title,
+                            content = action.content,
+                            category = action.category,
+                            reminderMillis = action.reminderMillis
+                        )
+                    )
+                    alerts++
+                    if (action.reminderMillis != null) rescheduleAlertReminders()
+                }
+
+                is AiAction.AddStudyTask -> {
+                    preferences.addStudyClassByName(
+                        courseName = action.course,
+                        subjectName = action.subject,
+                        topicName = action.topic,
+                        className = action.className,
+                        deadlineMillis = action.deadlineMillis
+                    )
+                    studyTasks++
+                    if (action.deadlineMillis != null) rescheduleStudyReminders()
+                }
+
+                is AiAction.AddGoal -> {
+                    preferences.addGoal(
+                        GoalItem(
+                            title = action.title,
+                            targetValue = action.targetValue,
+                            stepValue = 1.0
+                        )
+                    )
+                    goals++
+                }
             }
         }
 
@@ -1865,6 +2143,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             parts.add("$banners banner${if (banners == 1) "" else "s"}")
         }
         if (cards > 0) parts.add("$cards card${if (cards == 1) "" else "s"}")
+        if (tasks > 0) parts.add("$tasks task${if (tasks == 1) "" else "s"}")
+        if (alerts > 0) parts.add("$alerts alert${if (alerts == 1) "" else "s"}")
+        if (studyTasks > 0) {
+            parts.add("$studyTasks study task${if (studyTasks == 1) "" else "s"}")
+        }
+        if (goals > 0) parts.add("$goals goal${if (goals == 1) "" else "s"}")
         if (parts.isEmpty()) return null
         return "Added " + parts.joinToString(", ")
     }

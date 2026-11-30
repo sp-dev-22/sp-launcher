@@ -3,8 +3,12 @@ package com.example.data.repository
 import android.content.Context
 import android.content.SharedPreferences
 import com.example.data.model.AlertItem
+import com.example.data.model.AiAttachment
 import com.example.data.model.AiBanner
 import com.example.data.model.AiBannerColors
+import com.example.data.model.AiChatSession
+import com.example.data.model.AiAutoShare
+import com.example.data.model.AiMemoryItem
 import com.example.data.model.AiMessage
 import com.example.data.model.AppGroup
 import com.example.data.model.CountdownItem
@@ -207,8 +211,28 @@ class LauncherPreferences(context: Context) {
     private val _activeBannerId = MutableStateFlow(prefs.getString(KEY_ACTIVE_BANNER, "") ?: "")
     val activeBannerId: StateFlow<String> = _activeBannerId.asStateFlow()
 
+    /**
+     * The banners Home shows, in order (v1.22.0). The old single [KEY_ACTIVE_BANNER]
+     * is migrated into this list on first load, so an existing Home banner survives.
+     */
+    private val _homeBannerIds = MutableStateFlow(loadHomeBannerIds())
+    val homeBannerIds: StateFlow<List<String>> = _homeBannerIds.asStateFlow()
+
     private val _aiMessages = MutableStateFlow(loadAiMessages())
     val aiMessages: StateFlow<List<AiMessage>> = _aiMessages.asStateFlow()
+
+    /** AI chat sessions (v1.22.0). Empty on old installs — one default is created lazily. */
+    private val _aiSessions = MutableStateFlow(loadAiSessions())
+    val aiSessions: StateFlow<List<AiChatSession>> = _aiSessions.asStateFlow()
+
+    private val _activeAiSessionId = MutableStateFlow(
+        prefs.getString(KEY_ACTIVE_AI_SESSION, "") ?: ""
+    )
+    val activeAiSessionId: StateFlow<String> = _activeAiSessionId.asStateFlow()
+
+    /** What the AI should remember about the user (v1.22.0), edited in AI Memory. */
+    private val _aiMemory = MutableStateFlow(loadAiMemory())
+    val aiMemory: StateFlow<List<AiMemoryItem>> = _aiMemory.asStateFlow()
 
     private val _aiEnabled = MutableStateFlow(prefs.getBoolean(KEY_AI_ENABLED, false))
     val aiEnabled: StateFlow<Boolean> = _aiEnabled.asStateFlow()
@@ -565,17 +589,57 @@ class LauncherPreferences(context: Context) {
 
     fun addBanner(banner: AiBanner, makeActive: Boolean = true) {
         saveBanners(listOf(banner) + _aiBanners.value)
-        if (makeActive) setActiveBanner(banner.id)
+        if (makeActive) setHomeBanner(banner.id, true)
     }
 
     fun deleteBanner(id: String) {
         saveBanners(_aiBanners.value.filterNot { it.id == id })
         if (_activeBannerId.value == id) setActiveBanner("")
+        setHomeBanner(id, false)
     }
 
     fun setActiveBanner(id: String) {
         prefs.edit().putString(KEY_ACTIVE_BANNER, id).apply()
         _activeBannerId.value = id
+        if (id.isNotBlank()) setHomeBanner(id, true)
+    }
+
+    // ---- Home banners, plural (v1.22.0) ----
+
+    fun saveHomeBannerIds(ids: List<String>) {
+        val array = JSONArray()
+        ids.distinct().forEach { array.put(it) }
+        prefs.edit().putString(KEY_HOME_BANNER_IDS, array.toString()).apply()
+        _homeBannerIds.value = ids.distinct()
+    }
+
+    /** Puts a banner on Home (true) or takes just that one off Home (false). */
+    fun setHomeBanner(id: String, onHome: Boolean) {
+        val current = _homeBannerIds.value.toMutableList()
+        if (onHome) {
+            if (id !in current) current.add(0, id)
+        } else {
+            current.remove(id)
+        }
+        saveHomeBannerIds(current)
+    }
+
+    /** The X on one Home banner: it leaves Home but stays in the banner list. */
+    fun dismissHomeBanner(id: String) = setHomeBanner(id, false)
+
+    private fun loadHomeBannerIds(): List<String> {
+        val raw = prefs.getString(KEY_HOME_BANNER_IDS, null)
+        if (raw != null) {
+            return try {
+                val array = JSONArray(raw)
+                List(array.length()) { array.optString(it, "") }.filter { it.isNotBlank() }
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+        // First run after the v1.22.0 update: keep the one old Home banner.
+        val old = prefs.getString(KEY_ACTIVE_BANNER, "") ?: ""
+        return if (old.isBlank()) emptyList() else listOf(old)
     }
 
     private fun loadBanners(): List<AiBanner> {
@@ -608,6 +672,10 @@ class LauncherPreferences(context: Context) {
 
     fun addAiMessage(message: AiMessage) {
         val updated = (_aiMessages.value + message).takeLast(MAX_AI_MESSAGES)
+        saveAiMessages(updated)
+    }
+
+    private fun saveAiMessages(updated: List<AiMessage>) {
         val array = JSONArray()
         for (m in updated) {
             array.put(
@@ -617,6 +685,19 @@ class LauncherPreferences(context: Context) {
                     put("text", m.text)
                     put("atMillis", m.atMillis)
                     m.actionsNote?.let { put("actionsNote", it) }
+                    if (m.sessionId.isNotBlank()) put("sessionId", m.sessionId)
+                    if (m.attachments.isNotEmpty()) {
+                        val files = JSONArray()
+                        for (a in m.attachments) {
+                            files.put(
+                                JSONObject().apply {
+                                    put("name", a.name)
+                                    put("text", a.text)
+                                }
+                            )
+                        }
+                        put("attachments", files)
+                    }
                 }
             )
         }
@@ -629,6 +710,11 @@ class LauncherPreferences(context: Context) {
         _aiMessages.value = emptyList()
     }
 
+    /** Clears one session's turns, leaving the other chats alone. */
+    fun clearAiSessionMessages(sessionId: String) {
+        saveAiMessages(_aiMessages.value.filterNot { it.sessionId == sessionId })
+    }
+
     private fun loadAiMessages(): List<AiMessage> {
         val raw = prefs.getString(KEY_AI_CHAT, null) ?: return emptyList()
         return try {
@@ -638,13 +724,179 @@ class LauncherPreferences(context: Context) {
                 val o = array.getJSONObject(i)
                 val text = o.optString("text", "")
                 if (text.isBlank()) continue
+                val attachments = mutableListOf<AiAttachment>()
+                val files = o.optJSONArray("attachments")
+                if (files != null) {
+                    for (j in 0 until files.length()) {
+                        val f = files.optJSONObject(j) ?: continue
+                        attachments.add(
+                            AiAttachment(
+                                name = f.optString("name", "file"),
+                                text = f.optString("text", "")
+                            )
+                        )
+                    }
+                }
                 list.add(
                     AiMessage(
                         id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
                         fromUser = o.optBoolean("fromUser", false),
                         text = text,
                         atMillis = o.optLong("atMillis", 0L),
-                        actionsNote = o.optString("actionsNote", "").ifBlank { null }
+                        actionsNote = o.optString("actionsNote", "").ifBlank { null },
+                        sessionId = o.optString("sessionId", ""),
+                        attachments = attachments
+                    )
+                )
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    // ---- AI chat sessions (v1.22.0) ----
+
+    fun saveAiSessions(list: List<AiChatSession>) {
+        val array = JSONArray()
+        for (s in list) {
+            array.put(
+                JSONObject().apply {
+                    put("id", s.id)
+                    put("title", s.title)
+                    put("model", s.model)
+                    put("autoShare", autoShareToJson(s.autoShare))
+                    put("createdAtMillis", s.createdAtMillis)
+                    put("updatedAtMillis", s.updatedAtMillis)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_AI_SESSIONS, array.toString()).apply()
+        _aiSessions.value = list
+    }
+
+    fun addAiSession(session: AiChatSession) {
+        saveAiSessions(_aiSessions.value + session)
+        setActiveAiSession(session.id)
+    }
+
+    fun updateAiSession(session: AiChatSession) {
+        saveAiSessions(
+            _aiSessions.value.map {
+                if (it.id == session.id) session.copy(updatedAtMillis = System.currentTimeMillis())
+                else it
+            }
+        )
+    }
+
+    fun deleteAiSession(id: String) {
+        saveAiSessions(_aiSessions.value.filterNot { it.id == id })
+        clearAiSessionMessages(id)
+        if (_activeAiSessionId.value == id) {
+            setActiveAiSession(_aiSessions.value.firstOrNull()?.id ?: "")
+        }
+    }
+
+    fun setActiveAiSession(id: String) {
+        prefs.edit().putString(KEY_ACTIVE_AI_SESSION, id).apply()
+        _activeAiSessionId.value = id
+    }
+
+    private fun autoShareToJson(share: AiAutoShare): JSONObject = JSONObject().apply {
+        put("countdowns", share.countdowns)
+        put("tasks", share.tasks)
+        put("study", share.study)
+        put("alerts", share.alerts)
+        put("banners", share.banners)
+        put("goals", share.goals)
+        put("popups", share.popups)
+    }
+
+    private fun autoShareFromJson(o: JSONObject?): AiAutoShare {
+        if (o == null) return AiAutoShare()
+        return AiAutoShare(
+            countdowns = o.optBoolean("countdowns", true),
+            tasks = o.optBoolean("tasks", true),
+            study = o.optBoolean("study", true),
+            alerts = o.optBoolean("alerts", false),
+            banners = o.optBoolean("banners", false),
+            goals = o.optBoolean("goals", false),
+            popups = o.optBoolean("popups", false)
+        )
+    }
+
+    private fun loadAiSessions(): List<AiChatSession> {
+        val raw = prefs.getString(KEY_AI_SESSIONS, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            val list = mutableListOf<AiChatSession>()
+            for (i in 0 until array.length()) {
+                val o = array.getJSONObject(i)
+                val title = o.optString("title", "")
+                if (title.isBlank()) continue
+                list.add(
+                    AiChatSession(
+                        id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+                        title = title,
+                        model = o.optString("model", ""),
+                        autoShare = autoShareFromJson(o.optJSONObject("autoShare")),
+                        createdAtMillis = o.optLong("createdAtMillis", 0L),
+                        updatedAtMillis = o.optLong("updatedAtMillis", 0L)
+                    )
+                )
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    // ---- AI memory (v1.22.0) ----
+
+    fun saveAiMemory(list: List<AiMemoryItem>) {
+        val array = JSONArray()
+        for (item in list) {
+            array.put(
+                JSONObject().apply {
+                    put("id", item.id)
+                    put("text", item.text)
+                    put("createdAtMillis", item.createdAtMillis)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_AI_MEMORY, array.toString()).apply()
+        _aiMemory.value = list
+    }
+
+    fun addAiMemory(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        saveAiMemory(_aiMemory.value + AiMemoryItem(text = trimmed))
+    }
+
+    fun updateAiMemory(item: AiMemoryItem) {
+        if (item.text.isBlank()) return
+        saveAiMemory(_aiMemory.value.map { if (it.id == item.id) item else it })
+    }
+
+    fun deleteAiMemory(id: String) {
+        saveAiMemory(_aiMemory.value.filterNot { it.id == id })
+    }
+
+    private fun loadAiMemory(): List<AiMemoryItem> {
+        val raw = prefs.getString(KEY_AI_MEMORY, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            val list = mutableListOf<AiMemoryItem>()
+            for (i in 0 until array.length()) {
+                val o = array.getJSONObject(i)
+                val text = o.optString("text", "")
+                if (text.isBlank()) continue
+                list.add(
+                    AiMemoryItem(
+                        id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+                        text = text,
+                        createdAtMillis = o.optLong("createdAtMillis", 0L)
                     )
                 )
             }
@@ -889,6 +1141,12 @@ class LauncherPreferences(context: Context) {
         val current = _tasks.value.toMutableList()
         current.add(TaskItem(text = text.trim()))
         saveTasks(current)
+    }
+
+    /** Adds a fully-built task (v1.22.0, for the AI chat: due, reminder, priority). */
+    fun addTaskItem(item: TaskItem) {
+        if (item.text.isBlank()) return
+        saveTasks(_tasks.value + item)
     }
 
     fun toggleTask(id: String) {
@@ -1340,6 +1598,50 @@ class LauncherPreferences(context: Context) {
                 })
             })
         })
+    }
+
+    /**
+     * Adds a study class by names, creating any missing course/subject/topic
+     * (v1.22.0, for the AI chat — the AI never knows an id). Matching is by
+     * trimmed, case-insensitive name.
+     */
+    fun addStudyClassByName(
+        courseName: String,
+        subjectName: String,
+        topicName: String,
+        className: String,
+        deadlineMillis: Long? = null
+    ) {
+        if (className.isBlank()) return
+        val course = courseName.trim().ifBlank { "General" }
+        val subject = subjectName.trim().ifBlank { "General" }
+        val topic = topicName.trim().ifBlank { "General" }
+        val clazz = StudyClass(name = className.trim(), deadlineMillis = deadlineMillis)
+        val courses = _studyCourses.value.toMutableList()
+        var courseIdx = courses.indexOfFirst { it.name.trim().equals(course, ignoreCase = true) }
+        if (courseIdx < 0) {
+            courses.add(StudyCourse(name = course))
+            courseIdx = courses.lastIndex
+        }
+        val courseObj = courses[courseIdx]
+        var subjectIdx = courseObj.subjects.indexOfFirst { it.name.trim().equals(subject, ignoreCase = true) }
+        val subjects = courseObj.subjects.toMutableList()
+        if (subjectIdx < 0) {
+            subjects.add(StudySubject(name = subject))
+            subjectIdx = subjects.lastIndex
+        }
+        val subjectObj = subjects[subjectIdx]
+        var topicIdx = subjectObj.topics.indexOfFirst { it.name.trim().equals(topic, ignoreCase = true) }
+        val topics = subjectObj.topics.toMutableList()
+        if (topicIdx < 0) {
+            topics.add(StudyTopic(name = topic))
+            topicIdx = topics.lastIndex
+        }
+        val topicObj = topics[topicIdx]
+        topics[topicIdx] = topicObj.copy(classes = topicObj.classes + clazz)
+        subjects[subjectIdx] = subjectObj.copy(topics = topics)
+        courses[courseIdx] = courseObj.copy(subjects = subjects)
+        saveStudyCourses(courses)
     }
 
     fun toggleStudyClass(courseId: String, subjectId: String, topicId: String, classId: String) {
@@ -2060,7 +2362,11 @@ class LauncherPreferences(context: Context) {
         _countdowns.value = loadCountdowns()
         _aiBanners.value = loadBanners()
         _activeBannerId.value = prefs.getString(KEY_ACTIVE_BANNER, "") ?: ""
+        _homeBannerIds.value = loadHomeBannerIds()
         _aiMessages.value = loadAiMessages()
+        _aiSessions.value = loadAiSessions()
+        _activeAiSessionId.value = prefs.getString(KEY_ACTIVE_AI_SESSION, "") ?: ""
+        _aiMemory.value = loadAiMemory()
         _aiEnabled.value = prefs.getBoolean(KEY_AI_ENABLED, false)
         _aiApiKey.value = prefs.getString(KEY_AI_API_KEY, "") ?: ""
         _aiModel.value = prefs.getString(KEY_AI_MODEL, AiClient.DEFAULT_MODEL)
@@ -2126,7 +2432,11 @@ class LauncherPreferences(context: Context) {
         private const val KEY_COUNTDOWNS = "countdowns_data"
         private const val KEY_BANNERS = "ai_banners_data"
         private const val KEY_ACTIVE_BANNER = "ai_active_banner_id"
+        private const val KEY_HOME_BANNER_IDS = "ai_home_banner_ids"
         private const val KEY_AI_CHAT = "ai_chat_history"
+        private const val KEY_AI_SESSIONS = "ai_chat_sessions"
+        private const val KEY_ACTIVE_AI_SESSION = "ai_active_session_id"
+        private const val KEY_AI_MEMORY = "ai_memory"
         private const val KEY_AI_ENABLED = "ai_enabled"
         private const val KEY_AI_API_KEY = "ai_api_key"
         private const val KEY_AI_MODEL = "ai_model"

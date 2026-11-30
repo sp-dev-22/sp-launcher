@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -144,8 +147,63 @@ fun BannerCard(
 }
 
 /**
- * The countdown strip (v1.21.0): the next three deadlines with "12 din baaki"
- * beside each. Finished ones keep their place at the bottom, greyed out.
+ * The Home banners (v1.22.0): several banners at once, swiped like the Tasks
+ * and Alerts widgets — one banner per page, dots underneath. The X on a page
+ * takes only that banner off Home; it stays in the banner list.
+ */
+@Composable
+fun HomeBannersPager(
+    banners: List<AiBanner>,
+    isDarkTheme: Boolean,
+    onDismiss: (String) -> Unit,
+    onOpenBanners: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (banners.isEmpty()) return
+    val pagerState = rememberPagerState(pageCount = { banners.size })
+    Column(modifier = modifier.fillMaxWidth()) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("home_banners_pager")
+        ) { page ->
+            val banner = banners[page]
+            BannerCard(
+                banner = banner,
+                isDarkTheme = isDarkTheme,
+                onDismiss = { onDismiss(banner.id) },
+                onOpenBanners = onOpenBanners,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        if (banners.size > 1) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                repeat(banners.size) { index ->
+                    val selected = pagerState.currentPage == index
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 3.dp)
+                            .size(if (selected) 6.dp else 4.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.25f)
+                            )
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The countdown strip (v1.21.0, swipeable since v1.22.0): one countdown per
+ * page, swiped like Tasks and Alerts — nearest first, finished ones last.
  */
 @Composable
 fun CountdownCard(
@@ -154,7 +212,9 @@ fun CountdownCard(
     modifier: Modifier = Modifier
 ) {
     val now = System.currentTimeMillis()
-    val shown = remember(items, now) { Countdowns.sortForHome(items, now).take(3) }
+    val shown = remember(items, now) { Countdowns.sortForHome(items, now) }
+    if (shown.isEmpty()) return
+    val pagerState = rememberPagerState(pageCount = { shown.size })
 
     Card(
         modifier = modifier
@@ -191,41 +251,87 @@ fun CountdownCard(
                 }
             }
 
-            shown.forEach { item ->
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("countdown_pager")
+            ) { page ->
+                val item = shown[page]
                 val days = Countdowns.daysLeft(item, now)
                 val past = days < 0
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(end = 10.dp, top = 2.dp, bottom = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .padding(end = 10.dp, top = 2.dp, bottom = 2.dp)
                 ) {
-                    Text(
-                        text = item.title,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface.copy(
-                            alpha = if (past) 0.45f else 0.9f
-                        ),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(
-                                if (past) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
-                                else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                            )
-                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = Countdowns.label(days),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (past) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                            else MaterialTheme.colorScheme.primary
+                            text = item.title,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface.copy(
+                                alpha = if (past) 0.45f else 0.9f
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (past) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+                                    else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                )
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = Countdowns.label(days),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (past) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                                else MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    if (item.note.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = item.note,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                        )
+                    }
+                    Text(
+                        text = com.example.util.DateText.pretty(item.targetMillis),
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                    )
+                }
+            }
+
+            if (shown.size > 1) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    repeat(shown.size) { index ->
+                        val selected = pagerState.currentPage == index
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = 3.dp)
+                                .size(if (selected) 6.dp else 4.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (selected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.25f)
+                                )
                         )
                     }
                 }

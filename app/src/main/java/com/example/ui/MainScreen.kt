@@ -39,6 +39,7 @@ import com.example.ui.screens.AlertsScreen
 import com.example.ui.screens.AppLockScreen
 import com.example.ui.screens.AutoAnimationsScreen
 import com.example.ui.screens.AiChatScreen
+import com.example.ui.screens.AiMemoryScreen
 import com.example.ui.screens.AiSettingsScreen
 import com.example.ui.screens.BackupRestoreScreen
 import com.example.ui.screens.BannersScreen
@@ -141,11 +142,13 @@ fun MainScreen(
     val showCards by viewModel.showCards.collectAsState()
     // v1.21.0: countdowns, banners and the AI chat.
     val countdowns by viewModel.countdowns.collectAsState()
-    val activeBanner by viewModel.activeBanner.collectAsState()
+    val homeBanners by viewModel.homeBanners.collectAsState()
+    val weekProgress by viewModel.weekProgress.collectAsState()
     val showCountdowns by viewModel.showCountdowns.collectAsState()
     val showBanners by viewModel.showBanners.collectAsState()
     val showAiChat by viewModel.showAiChat.collectAsState()
     val showAiSettings by viewModel.showAiSettings.collectAsState()
+    val showAiMemory by viewModel.showAiMemory.collectAsState()
     val studyProgress by viewModel.studyProgress.collectAsState()
     val autoNight by viewModel.autoNightMode.collectAsState()
     val nightStart by viewModel.nightStartMinutes.collectAsState()
@@ -189,7 +192,7 @@ fun MainScreen(
         showTimeTable || showStudyPopups || showCards || showCalendar || showGoals ||
         showAlertsScreen || showTasksScreen || showSupport || showSearch ||
         showHiddenApps || showPractice || showAppLock || showAutoAnimations ||
-        showCountdowns || showBanners || showAiChat || showAiSettings ||
+        showCountdowns || showBanners || showAiChat || showAiSettings || showAiMemory ||
         unlockedReward != null
 
     val currentTheme = LauncherTheme.fromKey(themeKey)
@@ -206,11 +209,12 @@ fun MainScreen(
             showBackupRestore || showTimeTable || showStudyPopups || showCards || showCalendar ||
             showGoals || showAlertsScreen || showTasksScreen || showSupport || showSearch ||
             showHiddenApps || showPractice || showAutoAnimations || showAppLock ||
-            showCountdowns || showBanners || showAiChat || showAiSettings ||
+            showCountdowns || showBanners || showAiChat || showAiSettings || showAiMemory ||
             unlockedReward != null
     ) {
         when {
             unlockedReward != null -> viewModel.dismissReward()
+            showAiMemory -> viewModel.setShowAiMemory(false)
             showAiSettings -> viewModel.setShowAiSettings(false)
             showAiChat -> viewModel.setShowAiChat(false)
             showBanners -> viewModel.setShowBanners(false)
@@ -337,9 +341,11 @@ fun MainScreen(
                                 viewModel.startFocus(taskId, minutes)
                             },
                             onStopFocus = { viewModel.stopFocus() },
-                            // v1.21.0: the banner and the countdowns
-                            activeBanner = activeBanner,
-                            onDismissBanner = { viewModel.dismissActiveBanner() },
+                            // v1.22.0: progress bars + several Home banners
+                            weekProgress = weekProgress,
+                            onOpenStudyPopups = { viewModel.setShowStudyPopups(true) },
+                            homeBanners = homeBanners,
+                            onDismissBanner = { id -> viewModel.dismissHomeBanner(id) },
                             onOpenBanners = { viewModel.setShowBanners(true) },
                             countdowns = countdowns,
                             onOpenCountdowns = { viewModel.setShowCountdowns(true) },
@@ -560,7 +566,15 @@ fun MainScreen(
             if (showAiSettings) {
                 AiSettingsScreen(
                     viewModel = viewModel,
-                    onBack = { viewModel.setShowAiSettings(false) }
+                    onBack = { viewModel.setShowAiSettings(false) },
+                    onOpenMemory = { viewModel.setShowAiMemory(true) }
+                )
+            }
+
+            if (showAiMemory) {
+                AiMemoryScreen(
+                    viewModel = viewModel,
+                    onBack = { viewModel.setShowAiMemory(false) }
                 )
             }
 

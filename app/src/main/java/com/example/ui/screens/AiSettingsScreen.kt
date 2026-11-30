@@ -57,11 +57,14 @@ private val MODEL_PRESETS = listOf(
 /**
  * AI setup (v1.21.0): the on/off switch, the user's own Gemini key, the model
  * name (a preset or typed by hand) and the banner-notification toggle.
+ * v1.22.0: the default model for new chats (each chat can override it), and a
+ * door to AI Memory.
  */
 @Composable
 fun AiSettingsScreen(
     viewModel: LauncherViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenMemory: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val enabled by viewModel.aiEnabled.collectAsState()
@@ -175,8 +178,9 @@ fun AiSettingsScreen(
             Spacer(modifier = Modifier.height(6.dp))
 
             // Model name — presets, and the field accepts any name by hand.
+            // This is the default for new chats; every chat can pick its own.
             Text(
-                text = "Model",
+                text = "Model (nayi chats ke liye default)",
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold
             )
@@ -262,6 +266,37 @@ fun AiSettingsScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
+            // AI Memory (v1.22.0): what the AI remembers about the user.
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenMemory() }
+                    .testTag("ai_memory_row"),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("AI Memory", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            text = "AI ko tumhare baare me kya yaad rahe — dekho, badlo, hatao",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                        )
+                    }
+                    Text("›", fontSize = 20.sp)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
             // Honest privacy note: the app now has one door to the internet.
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -278,9 +313,10 @@ fun AiSettingsScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Only your chat messages go to Google's Gemini API, and only when you send one. " +
-                            "The key and the whole conversation stay on this phone. With AI off, " +
-                            "SP Launcher makes no network request at all.",
+                        text = "Only your chat messages, attached files, AI memory and the data " +
+                            "you let a chat auto-share go to Google's Gemini API, and only when " +
+                            "you send a message. The key and the whole conversation stay on this " +
+                            "phone. With AI off, SP Launcher makes no network request at all.",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
                     )

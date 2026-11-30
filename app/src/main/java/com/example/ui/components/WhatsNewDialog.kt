@@ -41,7 +41,7 @@ fun WhatsNewDialog(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                WHAT_S_NEW_1_21_0.forEach { line ->
+                WHAT_S_NEW_1_22_0.forEach { line ->
                     Text("- $line", fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -67,4 +67,14 @@ private val WHAT_S_NEW_1_21_0 = listOf(
     "AI setup: chat me hi likho \"ek countdown banao\" ya \"5 flashcards banao\" — app khud bana deta hai: countdown Home par, cards Study Popups me, banner Home par.",
     "Model ka naam preset se chuno ya khud likho (gemini-2.5-flash / gemini-2.5-pro). \"Test connection\" se key turant check ho jaati hai.",
     "Internet sirf AI ke liye hai. Jab tak AI on na karo, app bilkul offline rehta hai — key aur chat sirf is phone me."
+)
+
+private val WHAT_S_NEW_1_22_0 = listOf(
+    "Progress Bars: \"Aaj ka Task\" widget ki jagah 7 din ki progress — aaj, pichhle 3 din aur agle 3 din — Tasks, Study Tasks, Alerts, Checklist aur Study Popups, har ek done/total ke saath. Din badalne ke liye swipe karo.",
+    "Banners: ab Home par ek nahi, jitne chaho banners — swipe karke badlo. Banners screen se kisi bhi banner ko Home par lagao ya hatao.",
+    "Countdowns bhi swipeable: Home par ek countdown per page, dots ke saath.",
+    "AI Chat: ab kai chats — har chat ka apna naam, apna model aur apni history. Nayi chat banate waqt model set karo.",
+    "File attach: chat me text/JSON file attach karo, AI use padhkar jawab dega.",
+    "AI Memory: AI ko tumhare baare me kya yaad rahe — AI Settings se dekho, badlo ya hatao.",
+    "AI ab aur bana sakta hai: countdown, banner, flashcards ke saath task, alert, study task aur goal bhi — sirf bol do. Aur jo data use nahi mila, wo khud maang leta hai; har chat me tay karo ki kaunsa data use khud se bheja jaye."
 )

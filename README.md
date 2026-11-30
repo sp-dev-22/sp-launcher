@@ -35,21 +35,29 @@ nothing ever leaves your phone.
   day is done and keeps its best record when one is missed. Two gentle reminders
   (morning and evening) keep it on track. Fully offline, no new permissions.
 - **Countdowns** — an exam, a result, an interview: give it a name and a date and Home
-  shows "12 din baaki" beside it. Any number of countdowns, the nearest three on the Home
-  card, finished ones kept at the bottom of the list, greyed out. Dates are typed as
+  shows "12 din baaki" beside it. Any number of countdowns, one per swipeable page on
+  the Home card, finished ones kept at the bottom of the list, greyed out. Dates are typed as
   dd/mm/yyyy (or dd-mm-yyyy, or yyyy-mm-dd) with four quick chips for the usual gaps.
 - **Banners** — short messages that can live on Home, in the banner list, or arrive as a
   notification. The AI chat writes them; you can write your own too, in one of six
-  colours. The X on the Home card only takes the banner off Home — it stays in the list.
+  colours. Several banners can sit on Home at once, swiped one per page; the X on a page
+  only takes that banner off Home — it stays in the list.
 - **AI Chat (optional, off by default)** — a Gemini chat inside the launcher for study
   plans, doubts and motivation. You bring your own API key (Settings > AI Assistant), pick
   a model from the presets or type any model name, and test the connection in one tap.
-  Ask it in Hindi, Hinglish or English. The conversation is stored on the phone.
+  Ask it in Hindi, Hinglish or English. Many chats, each with its own name, model and
+  history; attach text files to a turn; keep an editable AI Memory. The conversation is
+  stored on the phone.
 - **AI setup for the app** — the same chat can *build* things: say "RRB exam ka countdown
-  banao", "ek motivation banner banao" or "GK ke 5 flashcards banao" and the launcher
-  creates the countdown, the banner (Home card + list + notification) or the cards in a new
-  Study Popups deck. Nothing is applied without asking, and every value is validated
-  before it is stored.
+  banao", "ek motivation banner banao", "GK ke 5 flashcards banao", "kal Maths ka task
+  banao" ya "ek alert banao" and the launcher creates the countdown, the banner (Home
+  card + list + notification), the cards in a new Study Popups deck, the task, the alert,
+  the study task or the goal. Nothing is applied without asking, and every value is
+  validated before it is stored. Each chat chooses which data Gemini gets automatically;
+  data the AI was not sent, it can ask for by name and the app sends it in the next turn.
+- **Progress Bars** — Home shows 7 days of progress (today, the 3 days before and the
+  3 after) for Tasks, Study Tasks, Alerts, Checklist and Study Popups, each as done/total.
+  Swipe to change the day; tap a row to open its screen.
 - **Home** — a clock with date, the Alerts widget (custom tags + optional reminders), a
   tasks checklist, a Goals widget you can tick from the home screen, a Study Manager status
   card (progress + what is due in the next 7 days), an optional **search bar** above the
@@ -161,6 +169,38 @@ Each file is JSON — either a plain list, or an object with a `cards` list:
 
 `front` is required. Give `back` for the answer, or `options` + `correct` (1-based) for an
 MCQ and the back is filled in as `Answer: 1) Jupiter`. `q`/`a` are accepted as aliases.
+
+## What's new in 1.22.0
+
+- **Progress Bars** (Aaj ka Task widget ki jagah): Home par 7 din ki progress —
+  aaj, pichhle 3 din aur agle 3 din — Tasks, Study Tasks, Alerts, Checklist aur
+  Study Popups, har ek done/total bar ke saath. Din badalne ke liye swipe karo;
+  row par tap karne se uski screen khulti hai. Alerts ka bar matlab hai
+  "reminder fired / scheduled that day" (alerts ka koi done flag nahi hota).
+  Aaj ka Task ka data (picks, streak, focus) delete nahi hua — sirf Home widget
+  badla hai.
+- **Banners, kai saare**: Home par ab ek nahi, jitne chaho banners — ek page per
+  banner, dots ke saath swipe karo. Banners screen se kisi bhi banner ko Home
+  par lagao ya hatao; purana banner naya banner aane par ab nahi hat ta. Delete
+  karne par undo bhi aata hai.
+- **Countdowns swipeable**: Home par ek countdown per page (pehle sirf 3 rows),
+  nearest pehle, beet gaye aakhir me.
+- **AI Chat, kai chats**: har chat ka apna naam, apna model aur apni history.
+  Nayi chat banate waqt model set karo (preset ya khud likho); baad me chat
+  settings se badlo. Purani ek chat "Pehli chat" ban kar migrate ho jaati hai.
+- **File attach**: chat me text/JSON/markdown/CSV file attach karo — AI use
+  padhkar jawab dega. File ka text sirf us turn ke saath Gemini ko jaata hai.
+- **AI Memory**: AI ko tumhare baare me kya yaad rahe — AI Settings > AI Memory
+  se dekho, badlo ya hatao. Memory har chat ke system prompt me jaati hai.
+- **AI ab aur bana sakta hai**: countdown, banner aur flashcards ke saath task
+  (due/priority ke saath), alert (reminder ke saath), study task (course >
+  subject > topic > class, deadline ke saath) aur goal bhi — sirf bol do.
+- **AI data, do tareeke se**: (1) har chat me tay karo ki kaunsa data use khud
+  se bheja jaye — countdowns, tasks, study, alerts, banners, goals, popups
+  (default: countdowns, tasks, study); (2) jo data nahi mila, AI use JSON
+  `data_requests` se khud maang leta hai aur app use agle turn me bhej deta
+  hai. App me koi JavaScript engine nahi hai — ye maang JSON block se hoti hai,
+  system prompt hi uska contract hai.
 
 ## What's new in 1.21.0
 

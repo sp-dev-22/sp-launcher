@@ -58,7 +58,7 @@ fun BannersScreen(
     onBack: () -> Unit
 ) {
     val banners by viewModel.aiBanners.collectAsState()
-    val activeBanner by viewModel.activeBanner.collectAsState()
+    val homeBanners by viewModel.homeBanners.collectAsState()
     var adding by remember { mutableStateOf(false) }
 
     Column(
@@ -111,11 +111,12 @@ fun BannersScreen(
                 )
             ) {
                 items(banners, key = { it.id }) { banner ->
+                    val onHome = banner.id in homeBanners.map { it.id }
                     BannerRow(
                         banner = banner,
                         isDarkTheme = isDarkTheme,
-                        isActive = banner.id == activeBanner?.id,
-                        onShowOnHome = { viewModel.setActiveBanner(banner.id) },
+                        isActive = onHome,
+                        onShowOnHome = { viewModel.setHomeBanner(banner.id, !onHome) },
                         onNotify = { viewModel.notifyBanner(banner) },
                         onDelete = { viewModel.deleteBanner(banner.id) }
                     )
@@ -206,13 +207,12 @@ private fun BannerRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(
                     onClick = onShowOnHome,
-                    enabled = !isActive,
                     modifier = Modifier.testTag("banner_home_btn")
                 ) {
                     Text(
-                        text = if (isActive) "Home par hai" else "Home par dikhao",
+                        text = if (isActive) "Home se hatao" else "Home par dikhao",
                         fontSize = 12.sp,
-                        color = palette.accent.copy(alpha = if (isActive) 0.5f else 1f)
+                        color = palette.accent
                     )
                 }
                 Spacer(modifier = Modifier.weight(1f))

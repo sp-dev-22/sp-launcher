@@ -53,12 +53,98 @@ object AiBannerColors {
     }
 }
 
-/** One turn of the AI chat (v1.21.0). The whole conversation is stored locally. */
+/**
+ * What the AI may be sent without being asked, per chat session (v1.22.0).
+ * Everything defaults to the safe, useful set: countdowns, tasks and study due.
+ * Nothing here ever includes contacts, files or the API key — those are never
+ * sent to Gemini.
+ */
+data class AiAutoShare(
+    val countdowns: Boolean = true,
+    val tasks: Boolean = true,
+    val study: Boolean = true,
+    val alerts: Boolean = false,
+    val banners: Boolean = false,
+    val goals: Boolean = false,
+    val popups: Boolean = false
+) {
+    companion object {
+        /** The data types the AI can also ask for by name (see AiActions). */
+        val TYPES = listOf("countdowns", "tasks", "study", "alerts", "banners", "goals", "popups", "today")
+    }
+
+    fun isOn(type: String): Boolean = when (type) {
+        "countdowns" -> countdowns
+        "tasks" -> tasks
+        "study" -> study
+        "alerts" -> alerts
+        "banners" -> banners
+        "goals" -> goals
+        "popups" -> popups
+        else -> false
+    }
+
+    fun with(type: String, on: Boolean): AiAutoShare = when (type) {
+        "countdowns" -> copy(countdowns = on)
+        "tasks" -> copy(tasks = on)
+        "study" -> copy(study = on)
+        "alerts" -> copy(alerts = on)
+        "banners" -> copy(banners = on)
+        "goals" -> copy(goals = on)
+        "popups" -> copy(popups = on)
+        else -> this
+    }
+}
+
+/**
+ * One AI chat session (v1.22.0). A session is its own conversation with its own
+ * model and its own auto-share choices, so a study-plan chat and a motivation
+ * chat never mix their history or their data.
+ */
+data class AiChatSession(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val title: String,
+    /** Blank means "use the global model from AI settings". */
+    val model: String = "",
+    val autoShare: AiAutoShare = AiAutoShare(),
+    val createdAtMillis: Long = System.currentTimeMillis(),
+    val updatedAtMillis: Long = System.currentTimeMillis()
+)
+
+/** One file the user attached to a chat turn (v1.22.0): text files only. */
+data class AiAttachment(
+    val name: String,
+    /** The file's text, truncated when stored (see MAX_ATTACHMENT_CHARS). */
+    val text: String
+) {
+    companion object {
+        /** Long files are cut here — Gemini gets the head, the user keeps the file. */
+        const val MAX_ATTACHMENT_CHARS = 12_000
+    }
+}
+
+/** One turn of the AI chat. The whole conversation is stored locally. */
 data class AiMessage(
     val id: String = java.util.UUID.randomUUID().toString(),
     val fromUser: Boolean,
     val text: String,
     val atMillis: Long = System.currentTimeMillis(),
     /** What this reply changed in the app ("2 countdown, 1 banner"), if anything. */
-    val actionsNote: String? = null
+    val actionsNote: String? = null,
+    /** Which session this turn belongs to (v1.22.0). Blank = the old single chat. */
+    val sessionId: String = "",
+    /** Files attached to this turn (v1.22.0). Empty for plain text turns. */
+    val attachments: List<AiAttachment> = emptyList()
+)
+
+/**
+ * One fact the AI should remember about the user (v1.22.0). The user writes,
+ * edits and deletes these from the AI Memory screen; they are pasted into the
+ * system prompt of every chat, so the AI knows them without being told twice.
+ * Example: "RRB NTPC ki taiyari kar raha hoon, Maths weak hai."
+ */
+data class AiMemoryItem(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val text: String,
+    val createdAtMillis: Long = System.currentTimeMillis()
 )

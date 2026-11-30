@@ -43,15 +43,16 @@ import com.example.data.model.StudyProgress
 import com.example.data.model.TaskItem
 import com.example.ui.anim.DiwaliAnimationLayer
 import com.example.ui.components.AlertsWidget
-import com.example.ui.components.BannerCard
 import com.example.ui.components.ClockWidget
 import com.example.ui.components.CountdownCard
 import com.example.ui.components.FavoritesBar
 import com.example.ui.components.GoalsWidget
+import com.example.ui.components.HomeBannersPager
 import com.example.ui.components.LoadingIndicator
+import com.example.ui.components.ProgressBarsCard
 import com.example.ui.components.StudyDueWidget
 import com.example.ui.components.TasksWidget
-import com.example.ui.components.TodayCard
+import com.example.util.ProgressCalc
 
 @Composable
 fun HomeScreen(
@@ -89,7 +90,10 @@ fun HomeScreen(
     showSearchBar: Boolean = true,
     onOpenSearch: (autoVoice: Boolean) -> Unit = {},
     showDiwaliAnimations: Boolean = false,
-    // Aaj ka Task (v1.19.4): today's 1-3 picks, the streak, and the focus timer.
+    // Aaj ka Task (v1.19.4) is no longer a Home widget (v1.22.0): the picks,
+    // streak and focus timer still live in the ViewModel/preferences, but Home
+    // shows the 7-day Progress Bars instead. Kept as params so nothing that
+    // still reads them breaks.
     todayPicks: List<TaskItem> = emptyList(),
     todayStreak: Int = 0,
     todayBestStreak: Int = 0,
@@ -98,9 +102,12 @@ fun HomeScreen(
     onOpenTodayPicker: () -> Unit = {},
     onStartFocus: (String, Int) -> Unit = { _, _ -> },
     onStopFocus: () -> Unit = {},
-    // v1.21.0: the AI banner on Home, and the nearest countdowns.
-    activeBanner: AiBanner? = null,
-    onDismissBanner: () -> Unit = {},
+    // v1.22.0: the 7-day progress week (today ± 3 days).
+    weekProgress: List<ProgressCalc.ProgressDay> = emptyList(),
+    onOpenStudyPopups: () -> Unit = {},
+    // v1.21.0: the AI banners on Home; v1.22.0: several at once, swiped.
+    homeBanners: List<AiBanner> = emptyList(),
+    onDismissBanner: (String) -> Unit = {},
     onOpenBanners: () -> Unit = {},
     countdowns: List<CountdownItem> = emptyList(),
     onOpenCountdowns: () -> Unit = {},
@@ -142,11 +149,11 @@ fun HomeScreen(
                 )
 
 
-                // v1.21.0: the banner the user (or the AI chat) made active.
-                activeBanner?.let { banner ->
+                // v1.22.0: every banner on Home, swiped one per page.
+                if (homeBanners.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(6.dp))
-                    BannerCard(
-                        banner = banner,
+                    HomeBannersPager(
+                        banners = homeBanners,
                         isDarkTheme = isDarkTheme,
                         onDismiss = onDismissBanner,
                         onOpenBanners = onOpenBanners,
@@ -154,19 +161,17 @@ fun HomeScreen(
                     )
                 }
 
-                // Aaj ka Task (v1.19.4): the morning pick, the tick, the streak
-                // and the focus timer — all on one small card, right under the clock.
+                // Progress Bars (v1.22.0): today, the 3 days before and the 3
+                // days after — Tasks, Study Tasks, Alerts, Checklist and Study
+                // Popups, each as done/total. This replaces the "Aaj ka Task"
+                // widget; the picks/streak data itself is untouched.
                 Spacer(modifier = Modifier.height(8.dp))
-                TodayCard(
-                    picks = todayPicks,
-                    streak = todayStreak,
-                    bestStreak = todayBestStreak,
-                    focusTaskId = focusTaskId,
-                    focusEndsAtMillis = focusEndsAtMillis,
-                    onPickTasks = onOpenTodayPicker,
-                    onToggleTask = onToggleTask,
-                    onStartFocus = onStartFocus,
-                    onStopFocus = onStopFocus,
+                ProgressBarsCard(
+                    days = weekProgress,
+                    onOpenTasks = onOpenTasks,
+                    onOpenAlerts = onOpenAlerts,
+                    onOpenStudyManager = onOpenStudyManager,
+                    onOpenStudyPopups = onOpenStudyPopups,
                     modifier = Modifier.fillMaxWidth()
                 )
 
