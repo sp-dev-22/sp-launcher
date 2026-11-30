@@ -52,6 +52,8 @@ import com.example.ui.screens.StudyManagerScreen
 import com.example.ui.screens.StudyPopupsScreen
 import com.example.ui.screens.SupportScreen
 import com.example.ui.screens.TasksScreen
+import com.example.ui.screens.TodayPickerSheet
+import com.example.ui.screens.RewardScreen
 import com.example.ui.screens.TimeTableScreen
 import com.example.ui.theme.LauncherTheme
 import com.example.ui.theme.isRainbowTheme
@@ -159,12 +161,24 @@ fun MainScreen(
     val badgeCounts by viewModel.badgeCounts.collectAsState()
     val badgeListenerEnabled by viewModel.badgeListenerEnabled.collectAsState()
 
+    // Aaj ka Task (v1.19.4): today's picks, the streak, the focus timer, the
+    // morning picker sheet and the reward screen.
+    val todayPickTasks by viewModel.todayPickTasks.collectAsState()
+    val todayPicks by viewModel.todayPicks.collectAsState()
+    val todayStreak by viewModel.todayStreak.collectAsState()
+    val todayBestStreak by viewModel.streakBest.collectAsState()
+    val focusTaskId by viewModel.focusTaskId.collectAsState()
+    val focusEndsAtMillis by viewModel.focusEndsAtMillis.collectAsState()
+    val showTodayPicker by viewModel.showTodayPicker.collectAsState()
+    val unlockedReward by viewModel.unlockedReward.collectAsState()
+
     // True while any fullscreen overlay is up (all of them, including
     // Automatics, which is drawn after the Scaffold). Drives the touch shield.
     val anyOverlay = showAddFavoritesScreen || showStudyManager || showBackupRestore ||
         showTimeTable || showStudyPopups || showCards || showCalendar || showGoals ||
         showAlertsScreen || showTasksScreen || showSupport || showSearch ||
-        showHiddenApps || showPractice || showAppLock || showAutoAnimations
+        showHiddenApps || showPractice || showAppLock || showAutoAnimations ||
+        unlockedReward != null
 
     val currentTheme = LauncherTheme.fromKey(themeKey)
     val rainbow = isRainbowTheme(currentTheme)
@@ -179,9 +193,11 @@ fun MainScreen(
         enabled = pagerState.currentPage != 1 || showAddFavoritesScreen || showStudyManager ||
             showBackupRestore || showTimeTable || showStudyPopups || showCards || showCalendar ||
             showGoals || showAlertsScreen || showTasksScreen || showSupport || showSearch ||
-            showHiddenApps || showPractice || showAutoAnimations || showAppLock
+            showHiddenApps || showPractice || showAutoAnimations || showAppLock ||
+            unlockedReward != null
     ) {
         when {
+            unlockedReward != null -> viewModel.dismissReward()
             showAutoAnimations -> viewModel.setShowAutoAnimations(false)
             showAppLock -> viewModel.setShowAppLock(false)
             showPractice -> viewModel.setShowPractice(false)
@@ -289,6 +305,17 @@ fun MainScreen(
                             showSearchBar = showHomeSearchBar,
                             onOpenSearch = { autoVoice -> viewModel.openSearch(autoVoice) },
                             showDiwaliAnimations = showDiwaliAnimations,
+                            // Aaj ka Task (v1.19.4)
+                            todayPicks = todayPickTasks,
+                            todayStreak = todayStreak,
+                            todayBestStreak = todayBestStreak,
+                            focusTaskId = focusTaskId,
+                            focusEndsAtMillis = focusEndsAtMillis.takeIf { focusTaskId != null },
+                            onOpenTodayPicker = { viewModel.setShowTodayPicker(true) },
+                            onStartFocus = { taskId, minutes ->
+                                viewModel.startFocus(taskId, minutes)
+                            },
+                            onStopFocus = { viewModel.stopFocus() },
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -432,6 +459,10 @@ fun MainScreen(
                     onEditTaskItem = { task -> viewModel.updateTaskItem(task) },
                     onMoveTask = { id, dir -> viewModel.moveTask(id, dir) },
                     onToggleTask = { id -> viewModel.toggleTask(id) },
+                    // Aaj ka Task (v1.19.4): pick or unpick straight from the list.
+                    todayPicks = todayPicks,
+                    onToggleTodayPick = { id -> viewModel.toggleTodayPick(id) },
+                    onOpenTodayPicker = { viewModel.setShowTodayPicker(true) },
                     onBack = { viewModel.setShowTasksScreen(false) }
                 )
             }
@@ -474,6 +505,16 @@ fun MainScreen(
                 SupportScreen(onBack = { viewModel.setShowSupport(false) })
             }
 
+            // Aaj ka Task (v1.19.4): the reward screen a pure task opens. It sits
+            // above every other overlay, because it is the answer to the tap that
+            // just happened — nothing should cover it.
+            unlockedReward?.let { movie ->
+                RewardScreen(
+                    movie = movie,
+                    onDismiss = { viewModel.dismissReward() }
+                )
+            }
+
             // Delete-undo bar (drawn here; the sheet draws its own copy so it stays reachable)
             UndoBar(
                 message = undoMessage,
@@ -481,6 +522,16 @@ fun MainScreen(
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
         }
+    }
+
+    // Aaj ka Task (v1.19.4): the morning picker — 1 to 3 of the existing tasks.
+    if (showTodayPicker) {
+        TodayPickerSheet(
+            tasks = tasks,
+            selected = todayPicks,
+            onSave = { ids -> viewModel.setTodayPicks(ids) },
+            onDismiss = { viewModel.setShowTodayPicker(false) }
+        )
     }
 
     // App Action Bottom Sheet (from Drawer long press)

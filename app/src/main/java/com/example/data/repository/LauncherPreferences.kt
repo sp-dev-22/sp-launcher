@@ -17,6 +17,9 @@ import com.example.data.model.StudyTopic
 import com.example.data.model.RepeatRule
 import com.example.data.model.TaskItem
 import com.example.data.model.GoalItem
+import com.example.data.model.MovieReward
+import com.example.data.model.ComedyMovies
+import com.example.util.DailyFocus
 import com.example.data.model.GoalType
 import com.example.data.model.TaskPriority
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,6 +38,36 @@ class LauncherPreferences(context: Context) {
         // pref lingers in the file (or travels in a backup) after the update.
         if (prefs.contains(LEGACY_NOW_NEXT_KEY)) {
             prefs.edit().remove(LEGACY_NOW_NEXT_KEY).apply()
+        }
+        // Aaj ka Task (v1.19.4): a new day starts with no picks, and a focus timer
+        // that already ran out is cleared here so the Home card never shows a
+        // countdown that stopped hours ago.
+        rollOverTodayIfNeeded()
+    }
+
+    /**
+     * Starts a fresh day of picks when the stored day is not today, and drops a
+     * focus timer whose end time has passed. Called from [init], so it runs before
+     * any StateFlow reads its first value — every entry point (the app, a reminder
+     * receiver, a reboot) gets today's state, not yesterday's.
+     */
+    private fun rollOverTodayIfNeeded() {
+        val today = DailyFocus.dayKey(System.currentTimeMillis())
+        val storedDay = prefs.getString(KEY_TODAY_PICK_DAY, "") ?: ""
+        if (storedDay != today) {
+            prefs.edit()
+                .putString(KEY_TODAY_PICK_DAY, today)
+                .putString(KEY_TODAY_PICKS, "[]")
+                .putStringSet(KEY_REWARDED_TASKS, emptySet())
+                .apply()
+        }
+        val focusEnd = prefs.getLong(KEY_FOCUS_END, 0L)
+        if (focusEnd > 0L && focusEnd <= System.currentTimeMillis()) {
+            prefs.edit()
+                .remove(KEY_FOCUS_TASK)
+                .putLong(KEY_FOCUS_END, 0L)
+                .putInt(KEY_FOCUS_MINUTES, 0)
+                .apply()
         }
     }
 
@@ -169,6 +202,48 @@ class LauncherPreferences(context: Context) {
 
     private val _tasks = MutableStateFlow(loadTasks())
     val tasks: StateFlow<List<TaskItem>> = _tasks.asStateFlow()
+
+    // ---- Aaj ka Task (v1.19.4): today's 1-3 picks, the streak, the focus timer
+    // and the comedy-reward history. All of it rides on the existing task list:
+    // a pick is only a task id, so no second database exists. ----
+
+    /** Task ids picked for today, at most [MAX_TODAY_PICKS], in pick order. */
+    private val _todayPicks = MutableStateFlow(loadTodayPicks())
+    val todayPicks: StateFlow<List<String>> = _todayPicks.asStateFlow()
+
+    /** The local day ("yyyy-MM-dd") [_todayPicks] belongs to. A new day starts empty. */
+    private val _todayPickDay = MutableStateFlow(prefs.getString(KEY_TODAY_PICK_DAY, "") ?: "")
+    val todayPickDay: StateFlow<String> = _todayPickDay.asStateFlow()
+
+    private val _streakCount = MutableStateFlow(prefs.getInt(KEY_STREAK_COUNT, 0))
+    val streakCount: StateFlow<Int> = _streakCount.asStateFlow()
+
+    /** The best streak ever reached — kept when the current one breaks. */
+    private val _streakBest = MutableStateFlow(prefs.getInt(KEY_STREAK_BEST, 0))
+    val streakBest: StateFlow<Int> = _streakBest.asStateFlow()
+
+    /** The last day all of today's picks were finished, "yyyy-MM-dd" ("" = never). */
+    private val _streakLastDay = MutableStateFlow(prefs.getString(KEY_STREAK_LAST_DAY, "") ?: "")
+    val streakLastDay: StateFlow<String> = _streakLastDay.asStateFlow()
+
+    /** Task ids that already unlocked a film today, so a re-tick never pays twice. */
+    private val _rewardedTaskIds =
+        MutableStateFlow(prefs.getStringSet(KEY_REWARDED_TASKS, emptySet()) ?: emptySet())
+    val rewardedTaskIds: StateFlow<Set<String>> = _rewardedTaskIds.asStateFlow()
+
+    /** Every film handed out so far (newest last) — the "not twice in a week" memory. */
+    private val _movieHistory = MutableStateFlow(loadMovieHistory())
+    val movieHistory: StateFlow<List<MovieReward>> = _movieHistory.asStateFlow()
+
+    /** The focus timer's task, its end time and its length. Null id = no timer. */
+    private val _focusTaskId = MutableStateFlow(prefs.getString(KEY_FOCUS_TASK, null))
+    val focusTaskId: StateFlow<String?> = _focusTaskId.asStateFlow()
+
+    private val _focusEndsAtMillis = MutableStateFlow(prefs.getLong(KEY_FOCUS_END, 0L))
+    val focusEndsAtMillis: StateFlow<Long> = _focusEndsAtMillis.asStateFlow()
+
+    private val _focusMinutes = MutableStateFlow(prefs.getInt(KEY_FOCUS_MINUTES, 0))
+    val focusMinutes: StateFlow<Int> = _focusMinutes.asStateFlow()
 
     // Study Manager tree (Course > Subject > Topic > Class)
     private val _studyCourses = MutableStateFlow(loadStudyCourses())
@@ -629,6 +704,154 @@ class LauncherPreferences(context: Context) {
         saveTasks(list)
     }
 
+    // ---------------------------------------------------------------------
+    // Aaj ka Task (v1.19.4)
+    // ---------------------------------------------------------------------
+
+    /** Replaces today's picks: at most [MAX_TODAY_PICKS], in the order given. */
+    fun setTodayPicks(ids: List<String>) {
+        val today = DailyFocus.dayKey(System.currentTimeMillis())
+        val clean = ids.distinct().take(MAX_TODAY_PICKS)
+        val array = JSONArray()
+        clean.forEach { array.put(it) }
+        prefs.edit()
+            .putString(KEY_TODAY_PICKS, array.toString())
+            .putString(KEY_TODAY_PICK_DAY, today)
+            .apply()
+        _todayPicks.value = clean
+        _todayPickDay.value = today
+    }
+
+    /** Adds or removes one task from today's picks. Returns true when it is picked now. */
+    fun toggleTodayPick(id: String): Boolean {
+        val current = _todayPicks.value
+        val next = when {
+            id in current -> current - id
+            current.size >= MAX_TODAY_PICKS -> current
+            else -> current + id
+        }
+        if (next != current) setTodayPicks(next)
+        return id in next
+    }
+
+    /** Stores the streak after a finished day. The best record only ever grows. */
+    fun saveStreak(count: Int, lastDay: String) {
+        val best = maxOf(_streakBest.value, count)
+        prefs.edit()
+            .putInt(KEY_STREAK_COUNT, count)
+            .putInt(KEY_STREAK_BEST, best)
+            .putString(KEY_STREAK_LAST_DAY, lastDay)
+            .apply()
+        _streakCount.value = count
+        _streakBest.value = best
+        _streakLastDay.value = lastDay
+    }
+
+    /** Records one film as handed out, so the same one rests for a week. */
+    fun addMovieReward(index: Int, dayKey: String) {
+        val history = _movieHistory.value + MovieReward(
+            index = index,
+            dayKey = dayKey,
+            unlockedAtMillis = System.currentTimeMillis()
+        )
+        // Only the last 60 rewards can matter for a 7-day rule; keeping the file small.
+        val trimmed = history.takeLast(60)
+        val array = JSONArray()
+        for (reward in trimmed) {
+            array.put(JSONObject().apply {
+                put("index", reward.index)
+                put("dayKey", reward.dayKey)
+                put("unlockedAtMillis", reward.unlockedAtMillis)
+            })
+        }
+        prefs.edit().putString(KEY_MOVIE_HISTORY, array.toString()).apply()
+        _movieHistory.value = trimmed
+    }
+
+    /** Marks a task as already rewarded today, so ticking it twice pays once. */
+    fun markRewardGiven(taskId: String) {
+        val next = _rewardedTaskIds.value + taskId
+        prefs.edit().putStringSet(KEY_REWARDED_TASKS, next).apply()
+        _rewardedTaskIds.value = next
+    }
+
+    /**
+     * Re-checks the day, called on every resume. A launcher can stay open across
+     * midnight, and yesterday's picks must not survive into the new day.
+     */
+    fun refreshTodayIfNeeded() {
+        val today = DailyFocus.dayKey(System.currentTimeMillis())
+        if (_todayPickDay.value == today) return
+        rollOverTodayIfNeeded()
+        _todayPicks.value = loadTodayPicks()
+        _todayPickDay.value = prefs.getString(KEY_TODAY_PICK_DAY, "") ?: today
+        _rewardedTaskIds.value = prefs.getStringSet(KEY_REWARDED_TASKS, emptySet()) ?: emptySet()
+        _focusTaskId.value = prefs.getString(KEY_FOCUS_TASK, null)
+        _focusEndsAtMillis.value = prefs.getLong(KEY_FOCUS_END, 0L)
+        _focusMinutes.value = prefs.getInt(KEY_FOCUS_MINUTES, 0)
+    }
+
+    /** Saves the running focus timer. A null [taskId] clears it. */
+    fun saveFocus(taskId: String?, endsAtMillis: Long, minutes: Int) {
+        val editor = prefs.edit()
+        if (taskId == null) {
+            editor.remove(KEY_FOCUS_TASK)
+        } else {
+            editor.putString(KEY_FOCUS_TASK, taskId)
+        }
+        editor.putLong(KEY_FOCUS_END, if (taskId == null) 0L else endsAtMillis)
+        editor.putInt(KEY_FOCUS_MINUTES, if (taskId == null) 0 else minutes)
+        editor.apply()
+        _focusTaskId.value = taskId
+        _focusEndsAtMillis.value = if (taskId == null) 0L else endsAtMillis
+        _focusMinutes.value = if (taskId == null) 0 else minutes
+    }
+
+    /**
+     * The one place a finished task changes today's progress (v1.19.4).
+     *
+     * Called from every path that ticks a task — the Home card, the Tasks screen
+     * and the notification's "Done" action — so the rules cannot drift apart:
+     * a completed *pick* unlocks one comedy film (once a day, never one from the
+     * last week), and finishing every pick moves the streak. Un-ticking takes
+     * nothing back: the film was earned when it was earned.
+     *
+     * @return the unlocked film's index in [ComedyMovies.ALL], or null when this
+     *         tick did not unlock anything.
+     */
+    fun recordTaskCompletion(taskId: String): Int? {
+        val taskList = _tasks.value
+        val task = taskList.firstOrNull { it.id == taskId } ?: return null
+        if (!task.isCompleted) return null
+
+        val today = DailyFocus.dayKey(System.currentTimeMillis())
+        val picks = _todayPicks.value
+        var unlocked: Int? = null
+
+        if (taskId in picks && taskId !in _rewardedTaskIds.value) {
+            val index = DailyFocus.pickMovieIndex(
+                count = ComedyMovies.ALL.size,
+                history = _movieHistory.value,
+                today = today
+            )
+            addMovieReward(index, today)
+            markRewardGiven(taskId)
+            unlocked = index
+        }
+
+        // Every pick done → the streak moves, once per day.
+        if (picks.isNotEmpty() && _streakLastDay.value != today) {
+            val allDone = picks.all { id -> taskList.firstOrNull { it.id == id }?.isCompleted == true }
+            if (allDone) {
+                saveStreak(
+                    count = DailyFocus.nextStreak(_streakLastDay.value, _streakCount.value, today),
+                    lastDay = today
+                )
+            }
+        }
+        return unlocked
+    }
+
     fun saveAlerts(list: List<AlertItem>) {
         val array = JSONArray()
         for (item in list) {
@@ -740,6 +963,42 @@ class LauncherPreferences(context: Context) {
                         priority = runCatching { TaskPriority.valueOf(obj.optString("priority", "NONE")) }
                             .getOrDefault(TaskPriority.NONE),
                         completedAtMillis = if (obj.has("completedAtMillis")) obj.optLong("completedAtMillis") else null
+                    )
+                )
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun loadTodayPicks(): List<String> {
+        val raw = prefs.getString(KEY_TODAY_PICKS, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            val list = mutableListOf<String>()
+            for (i in 0 until array.length()) {
+                val id = array.optString(i, "")
+                if (id.isNotBlank()) list.add(id)
+            }
+            list.take(MAX_TODAY_PICKS)
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun loadMovieHistory(): List<MovieReward> {
+        val raw = prefs.getString(KEY_MOVIE_HISTORY, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            val list = mutableListOf<MovieReward>()
+            for (i in 0 until array.length()) {
+                val obj = array.getJSONObject(i)
+                list.add(
+                    MovieReward(
+                        index = obj.optInt("index", 0),
+                        dayKey = obj.optString("dayKey", ""),
+                        unlockedAtMillis = obj.optLong("unlockedAtMillis", 0L)
                     )
                 )
             }
@@ -1561,6 +1820,17 @@ class LauncherPreferences(context: Context) {
         _themeKey.value = prefs.getString(KEY_THEME, "default") ?: "default"
         _alerts.value = loadAlerts()
         _tasks.value = loadTasks()
+        // Aaj ka Task (v1.19.4) travels in a backup like everything else.
+        _todayPicks.value = loadTodayPicks()
+        _todayPickDay.value = prefs.getString(KEY_TODAY_PICK_DAY, "") ?: ""
+        _streakCount.value = prefs.getInt(KEY_STREAK_COUNT, 0)
+        _streakBest.value = prefs.getInt(KEY_STREAK_BEST, 0)
+        _streakLastDay.value = prefs.getString(KEY_STREAK_LAST_DAY, "") ?: ""
+        _rewardedTaskIds.value = prefs.getStringSet(KEY_REWARDED_TASKS, emptySet()) ?: emptySet()
+        _movieHistory.value = loadMovieHistory()
+        _focusTaskId.value = prefs.getString(KEY_FOCUS_TASK, null)
+        _focusEndsAtMillis.value = prefs.getLong(KEY_FOCUS_END, 0L)
+        _focusMinutes.value = prefs.getInt(KEY_FOCUS_MINUTES, 0)
         _studyCourses.value = loadStudyCourses()
         _timeTable.value = loadTimeTable()
         _flashcardBank.value = loadFlashcardBank()
@@ -1599,6 +1869,23 @@ class LauncherPreferences(context: Context) {
         private const val KEY_SHOW_STUDY_DUE = "show_study_due"
         private const val KEY_SHOW_GOALS = "show_goals_widget"
         private const val KEY_LAST_SHOWN_VERSION = "last_shown_version_code"
+
+        // Aaj ka Task (v1.19.4): today's picks, the streak, the focus timer and
+        // the comedy-reward history. Small keys only — the tasks themselves stay
+        // in KEY_TASKS, so nothing is stored twice.
+        private const val KEY_TODAY_PICKS = "today_picks"
+        private const val KEY_TODAY_PICK_DAY = "today_pick_day"
+        private const val KEY_STREAK_COUNT = "today_streak_count"
+        private const val KEY_STREAK_BEST = "today_streak_best"
+        private const val KEY_STREAK_LAST_DAY = "today_streak_last_day"
+        private const val KEY_REWARDED_TASKS = "today_rewarded_tasks"
+        private const val KEY_MOVIE_HISTORY = "today_movie_history"
+        private const val KEY_FOCUS_TASK = "today_focus_task"
+        private const val KEY_FOCUS_END = "today_focus_end"
+        private const val KEY_FOCUS_MINUTES = "today_focus_minutes"
+
+        /** A day holds at most three picks — enough to be doable, few enough to finish. */
+        const val MAX_TODAY_PICKS = 3
 
         // Removed with the Now/Next strip in v1.18.0: the key is only ever
         // removed now (init + backup import), never read as a setting.

@@ -47,6 +47,7 @@ import com.example.ui.components.GoalsWidget
 import com.example.ui.components.LoadingIndicator
 import com.example.ui.components.StudyDueWidget
 import com.example.ui.components.TasksWidget
+import com.example.ui.components.TodayCard
 
 @Composable
 fun HomeScreen(
@@ -84,6 +85,15 @@ fun HomeScreen(
     showSearchBar: Boolean = true,
     onOpenSearch: (autoVoice: Boolean) -> Unit = {},
     showDiwaliAnimations: Boolean = false,
+    // Aaj ka Task (v1.19.4): today's 1-3 picks, the streak, and the focus timer.
+    todayPicks: List<TaskItem> = emptyList(),
+    todayStreak: Int = 0,
+    todayBestStreak: Int = 0,
+    focusTaskId: String? = null,
+    focusEndsAtMillis: Long? = null,
+    onOpenTodayPicker: () -> Unit = {},
+    onStartFocus: (String, Int) -> Unit = { _, _ -> },
+    onStopFocus: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
@@ -121,6 +131,22 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+
+                // Aaj ka Task (v1.19.4): the morning pick, the tick, the streak
+                // and the focus timer — all on one small card, right under the clock.
+                Spacer(modifier = Modifier.height(8.dp))
+                TodayCard(
+                    picks = todayPicks,
+                    streak = todayStreak,
+                    bestStreak = todayBestStreak,
+                    focusTaskId = focusTaskId,
+                    focusEndsAtMillis = focusEndsAtMillis,
+                    onPickTasks = onOpenTodayPicker,
+                    onToggleTask = onToggleTask,
+                    onStartFocus = onStartFocus,
+                    onStopFocus = onStopFocus,
+                    modifier = Modifier.fillMaxWidth()
+                )
 
                 // Study Manager status — progress + tasks due, in one combined card
                 if (showStudyDue && (studyDueItems.isNotEmpty() || studyProgress.total > 0)) {

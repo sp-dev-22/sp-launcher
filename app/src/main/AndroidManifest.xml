@@ -89,6 +89,13 @@
             android:name=".service.TaskReminderReceiver"
             android:exported="false" />
 
+        <!-- Aaj ka Task (v1.19.4): the morning and evening nudges, and the end of
+             a focus timer. No new permission: it posts through the notification
+             permission the app already asks for. -->
+        <receiver
+            android:name=".service.TodayReminderReceiver"
+            android:exported="false" />
+
         <!-- Daily auto-backup -->
         <receiver
             android:name=".service.AutoBackupReceiver"

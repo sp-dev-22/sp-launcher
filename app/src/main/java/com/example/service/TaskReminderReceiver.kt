@@ -12,6 +12,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.data.model.ComedyMovies
 import com.example.data.model.RepeatRule
 import com.example.data.repository.LauncherPreferences
 import com.example.util.RepeatSchedule
@@ -55,8 +56,47 @@ class TaskReminderReceiver : BroadcastReceiver() {
                 reminderMillis = null
             )
         )
+        // Aaj ka Task (v1.19.4): the same reward and streak rule the in-app tick
+        // uses, so finishing a task from this notification never quietly skips
+        // today's film.
+        val unlockedIndex = prefs.recordTaskCompletion(id)
+        if (unlockedIndex != null) showMovieUnlocked(context, unlockedIndex)
         TaskReminderScheduler.rescheduleAll(context, prefs.tasks.value)
         NotificationManagerCompat.from(context).cancel(notifId(id))
+    }
+
+    /** One short line for the film a "Done" tap unlocked — no second screen needed. */
+    private fun showMovieUnlocked(context: Context, index: Int) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val movie = ComedyMovies.of(index)
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val contentPi = PendingIntent.getActivity(
+            context,
+            0,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(context, TaskReminderScheduler.CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_focus)
+            .setContentTitle("Task pure — film unlocked")
+            .setContentText("${movie.title} (${movie.year})")
+            .setStyle(NotificationCompat.BigTextStyle().bigText("${movie.title} (${movie.year}) — ${movie.why}"))
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(contentPi)
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify("movie-$index".hashCode(), notification)
+        } catch (_: SecurityException) {
+            // Permission revoked between the check and the notify call.
+        }
     }
 
     private fun snooze(context: Context, id: String, minutes: Int) {

@@ -5,7 +5,7 @@ import android.content.Context
 import android.content.Intent
 import com.example.data.repository.LauncherPreferences
 
-/** Re-arms Study Manager and Alert reminders after a reboot or app update. */
+/** Re-arms Study Manager, Alert, Task and Aaj ka Task reminders after a reboot or app update. */
 class BootReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -17,6 +17,12 @@ class BootReceiver : BroadcastReceiver() {
                 TaskReminderScheduler.rescheduleAll(context, prefs.tasks.value)
                 StudyPopupScheduler.reschedule(context, prefs.popupSettings.value)
                 AutoBackupScheduler.reschedule(context, prefs.autoBackupEnabled.value)
+                // Aaj ka Task (v1.19.4): the daily nudges and any running focus timer.
+                TodayReminderScheduler.reschedule(context)
+                val focusEnd = prefs.focusEndsAtMillis.value
+                if (prefs.focusTaskId.value != null && focusEnd > System.currentTimeMillis()) {
+                    TodayReminderScheduler.scheduleFocusEnd(context, focusEnd)
+                }
             }
         }
     }

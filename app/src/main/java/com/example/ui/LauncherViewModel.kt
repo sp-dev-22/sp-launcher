@@ -27,6 +27,8 @@ import com.example.data.model.StudyCourse
 import com.example.data.model.StudyDueItem
 import com.example.data.model.TaskItem
 import com.example.data.model.GoalItem
+import com.example.data.model.ComedyMovie
+import com.example.data.model.ComedyMovies
 import com.example.data.model.allClassRefs
 import com.example.data.repository.AppRepository
 import com.example.data.repository.AssistantRepository
@@ -38,6 +40,7 @@ import com.example.service.AlertReminderScheduler
 import com.example.service.AutoBackupScheduler
 import com.example.service.BadgeListenerService
 import com.example.service.TaskReminderScheduler
+import com.example.service.TodayReminderScheduler
 import com.example.service.isBadgeListenerEnabled
 import com.example.service.StudyPopupScheduler
 import com.example.service.StudyReminderScheduler
@@ -45,6 +48,7 @@ import com.example.util.AppLock
 import com.example.util.AutoBackup
 import com.example.util.BackupSupport
 import com.example.util.CardFileParser
+import com.example.util.DailyFocus
 import com.example.util.GoalProgress
 import com.example.util.ShareApp
 import com.example.util.TimeTablePlanner
@@ -266,6 +270,37 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val themeKey = preferences.themeKey
     val alerts = preferences.alerts
     val tasks = preferences.tasks
+
+    // ---- Aaj ka Task (v1.19.4): today's picks, the streak and the focus timer.
+    // The picks are task ids only, resolved against the same task list the Tasks
+    // screen uses, so there is exactly one copy of every task. ----
+    val todayPicks = preferences.todayPicks
+    val streakBest = preferences.streakBest
+    val focusTaskId = preferences.focusTaskId
+    val focusEndsAtMillis = preferences.focusEndsAtMillis
+
+    /** Today's picks as live tasks, in pick order. A deleted task simply drops out. */
+    val todayPickTasks: StateFlow<List<TaskItem>> =
+        combine(preferences.todayPicks, preferences.tasks) { ids, taskList ->
+            ids.mapNotNull { id -> taskList.firstOrNull { it.id == id } }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** The streak to show: a broken streak reads 0, while the best record is kept. */
+    val todayStreak: StateFlow<Int> =
+        combine(preferences.streakCount, preferences.streakLastDay) { count, lastDay ->
+            DailyFocus.effectiveStreak(
+                lastCompletedDay = lastDay,
+                streak = count,
+                today = DailyFocus.dayKey(System.currentTimeMillis())
+            )
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    private val _showTodayPicker = MutableStateFlow(false)
+    val showTodayPicker: StateFlow<Boolean> = _showTodayPicker.asStateFlow()
+
+    /** The film just unlocked by a pure task; null when no reward screen is up. */
+    private val _unlockedReward = MutableStateFlow<ComedyMovie?>(null)
+    val unlockedReward: StateFlow<ComedyMovie?> = _unlockedReward.asStateFlow()
     val autoNightMode = preferences.autoNightMode
     val nightStartMinutes = preferences.nightStartMinutes
     val nightEndMinutes = preferences.nightEndMinutes
@@ -501,6 +536,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         rescheduleAlertReminders()
         rescheduleStudyReminders()
         rescheduleTaskReminders()
+        // Aaj ka Task (v1.19.4): arm today's morning and evening nudges.
+        TodayReminderScheduler.reschedule(application)
         // What's New popup (v1.17.0): show it once when the app was updated.
         checkWhatsNew()
         // Notification badges (v1.18.0): is the listener granted?
@@ -526,6 +563,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         // the system Notification-access screen — re-read the grant every
         // resume, outside the app-list throttle below.
         refreshBadgeListenerState()
+        // Aaj ka Task (v1.19.4): the launcher can stay open across midnight, so
+        // today's picks are re-checked on every resume.
+        preferences.refreshTodayIfNeeded()
         val now = System.currentTimeMillis()
         // A missing cache file means PackageChangedReceiver invalidated it after
         // an install / removal / change — refresh even inside the throttle window.
@@ -738,6 +778,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun toggleTask(id: String) {
         preferences.toggleTask(id)
         rescheduleTaskReminders()
+        onTodayTaskToggled(id)
     }
 
     fun removeTask(id: String) {
@@ -760,6 +801,53 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun moveTask(id: String, direction: Int) {
         preferences.moveTask(id, direction)
+    }
+
+    // ---- Aaj ka Task (v1.19.4) ----
+
+    fun setShowTodayPicker(show: Boolean) {
+        _showTodayPicker.value = show
+    }
+
+    /** Saves today's 1-3 picks. Nothing else moves: the tasks stay where they are. */
+    fun setTodayPicks(ids: List<String>) {
+        preferences.setTodayPicks(ids)
+    }
+
+    /** Adds or removes one task from today's picks (Tasks screen and picker both use this). */
+    fun toggleTodayPick(id: String): Boolean = preferences.toggleTodayPick(id)
+
+    /** Starts a focus timer of [minutes] on one task, and arms the alarm that ends it. */
+    fun startFocus(taskId: String, minutes: Int) {
+        val endMillis = System.currentTimeMillis() + minutes * 60_000L
+        preferences.saveFocus(taskId, endMillis, minutes)
+        TodayReminderScheduler.scheduleFocusEnd(getApplication(), endMillis)
+    }
+
+    fun stopFocus() {
+        preferences.saveFocus(null, 0L, 0)
+        TodayReminderScheduler.cancelFocusEnd(getApplication())
+    }
+
+    fun dismissReward() {
+        _unlockedReward.value = null
+    }
+
+    /**
+     * What a tick on a task means for today (v1.19.4). The rules themselves live
+     * in [LauncherPreferences.recordTaskCompletion], because the notification's
+     * "Done" action ticks tasks too and both paths must behave the same. All this
+     * adds is the reward screen: a film the user can actually see.
+     */
+    private fun onTodayTaskToggled(taskId: String) {
+        val task = preferences.tasks.value.firstOrNull { it.id == taskId } ?: return
+        if (!task.isCompleted) return
+
+        // A timer on a task that is now done has nothing left to count.
+        if (preferences.focusTaskId.value == taskId) stopFocus()
+
+        val unlockedIndex = preferences.recordTaskCompletion(taskId) ?: return
+        _unlockedReward.value = ComedyMovies.of(unlockedIndex)
     }
 
     // ---- Alerts (with optional reminders) ----

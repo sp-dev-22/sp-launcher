@@ -26,6 +26,12 @@ no internet access at all — nothing ever leaves your phone.
 
 ## Features
 
+- **Aaj ka Task** — pick one to three tasks in the morning, tick them through the
+  day, and see "Aaj 2/3 pure" on the Home card. A short focus timer (15 / 25 / 45
+  minutes) runs on any picked task, and finishing one unlocks a comedy film from a
+  local list — never the same film twice in a week. The streak grows when a whole
+  day is done and keeps its best record when one is missed. Two gentle reminders
+  (morning and evening) keep it on track. Fully offline, no new permissions.
 - **Home** — a clock with date, the Alerts widget (custom tags + optional reminders), a
   tasks checklist, a Goals widget you can tick from the home screen, a Study Manager status
   card (progress + what is due in the next 7 days), an optional **search bar** above the
@@ -137,6 +143,25 @@ Each file is JSON — either a plain list, or an object with a `cards` list:
 
 `front` is required. Give `back` for the answer, or `options` + `correct` (1-based) for an
 MCQ and the back is filled in as `Answer: 1) Jupiter`. `q`/`a` are accepted as aliases.
+
+## What's new in 1.19.4
+
+- **Aaj ka Task**: subah 1 se 3 task chuno, din bhar tick karo. Home par ek
+  chhota card — progress line "Aaj 2/3 pure" — aur wahi picks Tasks screen par
+  bhi dikhte hain (har task par "Aaj" pill). Koi naya database nahi: picks
+  sirf existing task ids hain.
+- **Motivation with a reward**: task pura karte hi ek best comedy film ka naam
+  unlock hota hai — Bollywood aur Hollywood classic comedy ki ek local list
+  (naam, saal, ek line me kyun funny). Ek hi film ek hafte me dobara nahi aati,
+  aur har pure task par ek nayi film. Reward screen chhoti hai: title, saal,
+  ek line, bas.
+- **Focus timer**: kisi bhi chune hue task par 15 / 25 / 45 minute ka timer.
+  Sirf end time store hota hai, isliye app band karne ya phone sleep hone par
+  bhi countdown sahi rehta hai; khatam hone par ek notification aata hai.
+- **Streak aur record**: roz sab task pure = streak badhta hai. Chhut gaya to
+  streak tootta hai, lekin best streak dikhta rehta hai.
+- **Do halke reminders**: subah 08:30 par aaj ke tasks, shaam 19:00 par jo
+  bacha hai — guilt nahi, sirf yaad. Naya permission koi nahi.
 
 ## What's new in 1.19.2
 

@@ -41,7 +41,7 @@ fun WhatsNewDialog(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                WHAT_S_NEW_1_19_2.forEach { line ->
+                WHAT_S_NEW_1_19_4.forEach { line ->
                     Text("- $line", fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -58,4 +58,13 @@ fun WhatsNewDialog(
 
 private val WHAT_S_NEW_1_19_2 = listOf(
     "Launcher aur simple ho gaya hai."
+)
+
+private val WHAT_S_NEW_1_19_4 = listOf(
+    "Aaj ka Task: subah 1 se 3 task chuno, din bhar tick karo. Home par ek chhota card — \"Aaj 2/3 pure\".",
+    "Motivation with a reward: task pura karte hi ek best comedy film ka naam unlock hota hai (Bollywood + Hollywood, offline list). Ek hi film ek hafte me dobara nahi aati.",
+    "Focus timer: kisi bhi chune hue task par 15 / 25 / 45 minute ka timer. Khatam hone par ek notification, aur countdown app band karne par bhi sahi rehta hai.",
+    "Streak: roz sab task pure = streak badhta hai. Chhut gaya to streak tootta hai, lekin best record dikhta rehta hai.",
+    "Do halke reminders: subah 08:30 par aaj ke tasks, shaam 19:00 par jo bacha hai — daant nahi, sirf yaad.",
+    "Koi naya permission nahi, internet ki zaroorat nahi — sab kuch offline chalta hai."
 )
