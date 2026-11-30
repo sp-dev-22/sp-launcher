@@ -41,7 +41,7 @@ fun WhatsNewDialog(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                WHAT_S_NEW_1_19_1.forEach { line ->
+                WHAT_S_NEW_1_19_2.forEach { line ->
                     Text("- $line", fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -56,9 +56,6 @@ fun WhatsNewDialog(
     )
 }
 
-private val WHAT_S_NEW_1_19_1 = listOf(
-    "In-app Browser: web kholo, bina launcher chhode — Home ke Browser chip se ya Settings > Apps se.",
-    "AI Avatar: ek chhota chehra jo kisi bhi app ke upar tairta hai. Settings > AI Avatar se on karo (overlay permission chahiye).",
-    "AI chat jald aa raha hai — avatar dabane par abhi ek message dikhta hai, chat baad me aayegi. Browser ka \"AI ko bhejo\" bhi tabhi kaam karega.",
-    "Browser ko internet chahiye, isliye INTERNET permission add hui — internet sirf browser use karta hai, aur kuch nahi."
+private val WHAT_S_NEW_1_19_2 = listOf(
+    "AI Avatar aur in-app Browser hata diye gaye hain — launcher pehle jaisa simple ho gaya."
 )
