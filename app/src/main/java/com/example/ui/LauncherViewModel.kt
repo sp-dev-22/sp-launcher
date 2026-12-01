@@ -2159,7 +2159,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     // ---------------------------------------------------------------------
-    // v1.23.0: Auto-Reply Bot + Home Widgets + launcher entries
+    // v1.23.0: Auto-Reply Bot + widget visibility + launcher entries
     // ---------------------------------------------------------------------
 
     val botProfiles = preferences.botProfiles
@@ -2214,19 +2214,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    // Screen flags (v1.23.0): the Auto-Reply Bot, Home Widgets and Progress screens.
+    // Screen flags (v1.23.0): the Auto-Reply Bot and Progress screens.
     private val _showAutoReplyBot = MutableStateFlow(false)
     val showAutoReplyBot: StateFlow<Boolean> = _showAutoReplyBot.asStateFlow()
 
     fun setShowAutoReplyBot(show: Boolean) {
         _showAutoReplyBot.value = show
-    }
-
-    private val _showHomeWidgets = MutableStateFlow(false)
-    val showHomeWidgets: StateFlow<Boolean> = _showHomeWidgets.asStateFlow()
-
-    fun setShowHomeWidgets(show: Boolean) {
-        _showHomeWidgets.value = show
     }
 
     private val _showProgress = MutableStateFlow(false)
@@ -2252,7 +2245,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             "popups" -> setShowStudyPopups(true)
             "goals" -> setShowGoals(true)
             "auto_reply_bot" -> setShowAutoReplyBot(true)
-            "home_widgets" -> setShowHomeWidgets(true)
         }
     }
 
@@ -2278,11 +2270,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
         /**
          * The launcher-entry alias for each feature (v1.23.0), by widget key.
-         * Checklist has no entry. The class names are the manifest package's
-         * (com.example), not the applicationId's.
+         * Checklist has no entry, and Progress has none either (v1.23.1): it
+         * is a real activity now, always in the drawer. The class names are
+         * the manifest package's (com.example), not the applicationId's.
          */
         private val ALIAS_COMPONENTS = mapOf(
-            "progress" to "com.example.ProgressAlias",
             "banners" to "com.example.BannersAlias",
             "countdowns" to "com.example.CountdownsAlias",
             "tasks" to "com.example.TasksAlias",

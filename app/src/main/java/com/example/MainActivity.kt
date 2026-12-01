@@ -66,11 +66,12 @@ open class MainActivity : ComponentActivity() {
      * Opens one feature straight from its launcher entry (v1.23.0): each
      * alias activity is a MainActivity subclass, so the entry's class name
      * says which screen to open. An explicit "sp_open" extra wins over the
-     * class name. A plain launch (MainActivity itself, no extra) opens Home.
+     * class name — that is also how the standalone ProgressActivity (v1.23.1)
+     * opens a screen in the main app. A plain launch (MainActivity itself,
+     * no extra) opens Home.
      */
     private fun handleDeepLink(intent: Intent?) {
         val screen = intent?.getStringExtra("sp_open") ?: when (this::class.java.simpleName) {
-            "ProgressActivity" -> "progress"
             "BannersActivity" -> "banners"
             "CountdownsActivity" -> "countdowns"
             "TasksActivity" -> "tasks"
@@ -157,9 +158,10 @@ open class MainActivity : ComponentActivity() {
  * v1.23.0: one launcher entry per feature. Each subclass is just
  * MainActivity — [MainActivity.handleDeepLink] reads the class name and
  * opens that feature's screen. The drawer entries themselves are the
- * activity-aliases in the manifest, switched on in Settings > Home Widgets.
+ * activity-aliases in the manifest, switched on in Settings > Widgets.
+ * Progress is the exception (v1.23.1): it is a standalone activity in
+ * ProgressActivity.kt, with its own launcher entry and icon.
  */
-class ProgressActivity : MainActivity()
 class BannersActivity : MainActivity()
 class CountdownsActivity : MainActivity()
 class TasksActivity : MainActivity()

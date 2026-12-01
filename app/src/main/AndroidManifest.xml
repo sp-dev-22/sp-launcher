@@ -92,11 +92,23 @@
             </intent-filter>
         </activity>
 
-        <!-- v1.23.0: one launcher entry per feature. Each subclass is just
-             MainActivity opening one screen (see MainActivity.handleDeepLink);
-             each alias below is the drawer entry for it. Progress is on by
-             default; the rest are switched on in Settings > Home Widgets. -->
-        <activity android:name=".ProgressActivity" android:exported="true" />
+        <!-- v1.23.1: Progress is a real launcher activity of its own (no alias),
+             with its own drawer icon. The other entries are still MainActivity
+             subclasses opened through their aliases below, switched on in
+             Settings > Widgets. -->
+        <activity
+            android:name=".ProgressActivity"
+            android:exported="true"
+            android:launchMode="standard"
+            android:label="Progress"
+            android:icon="@drawable/ic_progress"
+            android:theme="@style/Theme.MyApplication">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
         <activity android:name=".BannersActivity" android:exported="true" />
         <activity android:name=".CountdownsActivity" android:exported="true" />
         <activity android:name=".TasksActivity" android:exported="true" />
@@ -104,20 +116,6 @@
         <activity android:name=".AlertsActivity" android:exported="true" />
         <activity android:name=".PopupsActivity" android:exported="true" />
         <activity android:name=".GoalsActivity" android:exported="true" />
-
-        <activity-alias
-            android:name=".ProgressAlias"
-            android:targetActivity=".ProgressActivity"
-            android:enabled="true"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher"
-            android:label="Progress — SP Launcher">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity-alias>
 
         <activity-alias
             android:name=".BannersAlias"

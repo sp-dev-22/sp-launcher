@@ -170,6 +170,19 @@ Each file is JSON — either a plain list, or an object with a `cards` list:
 `front` is required. Give `back` for the answer, or `options` + `correct` (1-based) for an
 MCQ and the back is filled in as `Answer: 1) Jupiter`. `q`/`a` are accepted as aliases.
 
+## What's new in 1.23.1
+
+- **Progress ab ek asli app hai**: app drawer me "Progress" naam se, apne
+  alag bar-chart icon ke saath — seedha 7-din Progress Bars khulte hain.
+  Home widget band karne se Progress app band nahi hota.
+- **Widgets settings ek hi jagah**: purani Widgets settings me hi saare Home
+  widget on/off aur launcher entries aa gaye — "Home Widgets" ka duplicate
+  option hata diya gaya.
+- **Messages app auto-reply fix**: bot ab Reply button ko naam se dhoondhta
+  hai — "Mark as read" ko skip karke, chahe wo pehla button ho ya wearable
+  actions me chhupa ho. Google Messages aur Samsung Messages bhi cover hain;
+  WhatsApp waise hi kaam karta hai.
+
 ## What's new in 1.23.0
 
 - **Auto-Reply Bot**: SMS Study Bot (Pushpendra, RBSE Class 6 — menu: Notes,
@@ -180,11 +193,11 @@ MCQ and the back is filled in as `Answer: 1) Jupiter`. `q`/`a` are accepted as a
   baat kabhi miss na ho.
 - **Home Widgets on/off**: Progress, Banners, Countdowns, Tasks, Study,
   Alerts, Checklist, Popups, Goals — har Home widget alag se chhupaya ya
-  dikhaya ja sakta hai (Settings > Home Widgets).
+  dikhaya ja sakta hai (Settings > Widgets).
 - **Har feature ka alag launcher entry**: Progress, Banners, Countdowns,
   Tasks, Study, Alerts, Study Popups aur Goals — har ek app drawer me apni
   entry se seedha khulta hai. Progress ki entry pehle se on hai, baaki
-  Settings > Home Widgets se on hoti hain.
+  Settings > Widgets se on hoti hain.
 - **Permissions, tabhi jab chahiye**: SMS bot on karne par hi RECEIVE_SMS /
   SEND_SMS maanga jaata hai (replies SMS balance se jaate hain); WhatsApp
   bot ko Notification access chahiye. Dono bot band hon to koi naya

@@ -51,7 +51,6 @@ import com.example.ui.screens.DrawerScreen
 import com.example.ui.screens.GoalsScreen
 import com.example.ui.screens.HiddenAppsScreen
 import com.example.ui.screens.HomeScreen
-import com.example.ui.screens.HomeWidgetsScreen
 import com.example.ui.screens.PracticeScreen
 import com.example.ui.screens.ProgressScreen
 import com.example.ui.screens.SearchScreen
@@ -152,12 +151,12 @@ fun MainScreen(
     val showAiChat by viewModel.showAiChat.collectAsState()
     val showAiSettings by viewModel.showAiSettings.collectAsState()
     val showAiMemory by viewModel.showAiMemory.collectAsState()
-    // v1.23.0: Auto-Reply Bot, Home Widgets and the Progress screen, plus
-    // which Home widgets are switched on.
+    // v1.23.0: Auto-Reply Bot and the Progress screen, plus which Home
+    // widgets are switched on.
     val showAutoReplyBot by viewModel.showAutoReplyBot.collectAsState()
-    val showHomeWidgets by viewModel.showHomeWidgets.collectAsState()
     val showProgress by viewModel.showProgress.collectAsState()
     val widgetVisibility by viewModel.widgetVisibility.collectAsState()
+    val launcherAliases by viewModel.launcherAliases.collectAsState()
     val studyProgress by viewModel.studyProgress.collectAsState()
     val autoNight by viewModel.autoNightMode.collectAsState()
     val nightStart by viewModel.nightStartMinutes.collectAsState()
@@ -202,7 +201,7 @@ fun MainScreen(
         showAlertsScreen || showTasksScreen || showSupport || showSearch ||
         showHiddenApps || showPractice || showAppLock || showAutoAnimations ||
         showCountdowns || showBanners || showAiChat || showAiSettings || showAiMemory ||
-        showAutoReplyBot || showHomeWidgets || showProgress ||
+        showAutoReplyBot || showProgress ||
         unlockedReward != null
 
     val currentTheme = LauncherTheme.fromKey(themeKey)
@@ -220,7 +219,7 @@ fun MainScreen(
             showGoals || showAlertsScreen || showTasksScreen || showSupport || showSearch ||
             showHiddenApps || showPractice || showAutoAnimations || showAppLock ||
             showCountdowns || showBanners || showAiChat || showAiSettings || showAiMemory ||
-            showAutoReplyBot || showHomeWidgets || showProgress ||
+            showAutoReplyBot || showProgress ||
             unlockedReward != null
     ) {
         when {
@@ -229,7 +228,6 @@ fun MainScreen(
             showAiSettings -> viewModel.setShowAiSettings(false)
             showAiChat -> viewModel.setShowAiChat(false)
             showAutoReplyBot -> viewModel.setShowAutoReplyBot(false)
-            showHomeWidgets -> viewModel.setShowHomeWidgets(false)
             showProgress -> viewModel.setShowProgress(false)
             showBanners -> viewModel.setShowBanners(false)
             showCountdowns -> viewModel.setShowCountdowns(false)
@@ -294,7 +292,6 @@ fun MainScreen(
                             onOpenAiChat = { viewModel.setShowAiChat(true) },
                             onOpenAiSettings = { viewModel.setShowAiSettings(true) },
                             onOpenAutoReplyBot = { viewModel.setShowAutoReplyBot(true) },
-                            onOpenHomeWidgets = { viewModel.setShowHomeWidgets(true) },
                             onSetDefaultLauncher = onSetDefaultLauncher,
                             backupWarning = backupWarning,
                             badgesEnabled = badgeListenerEnabled,
@@ -365,7 +362,7 @@ fun MainScreen(
                             onOpenBanners = { viewModel.setShowBanners(true) },
                             countdowns = countdowns,
                             onOpenCountdowns = { viewModel.setShowCountdowns(true) },
-                            // v1.23.0: Home Widgets on/off — off means hidden.
+                            // v1.23.0: widget visibility — off means hidden.
                             showProgress = widgetVisibility["progress"] ?: true,
                             showBannersWidget = widgetVisibility["banners"] ?: true,
                             showCountdownsWidget = widgetVisibility["countdowns"] ?: true,
@@ -600,18 +597,11 @@ fun MainScreen(
                 )
             }
 
-            // v1.23.0: Auto-Reply Bot, Home Widgets and the 7-day Progress screen.
+            // v1.23.0: Auto-Reply Bot and the 7-day Progress screen.
             if (showAutoReplyBot) {
                 AutoReplyBotScreen(
                     viewModel = viewModel,
                     onBack = { viewModel.setShowAutoReplyBot(false) }
-                )
-            }
-
-            if (showHomeWidgets) {
-                HomeWidgetsScreen(
-                    viewModel = viewModel,
-                    onBack = { viewModel.setShowHomeWidgets(false) }
                 )
             }
 
@@ -702,8 +692,9 @@ fun MainScreen(
         )
     }
 
-    // Widgets Management Bottom Sheet (widget settings only, since v1.16.0 —
-    // Alerts and Tasks live on their own screens now)
+    // Widgets Management Bottom Sheet (v1.23.1: the single Widgets settings
+    // place — every Home widget on/off plus the launcher entries. Alerts and
+    // Tasks live on their own screens since v1.16.0.)
     if (showWidgetsDialog) {
         WidgetsManagementSheet(
             showTime = showTime,
@@ -713,18 +704,40 @@ fun MainScreen(
             showStudyDue = showStudyDue,
             onToggleShowTime = { viewModel.setShowTime(it) },
             onToggleShowDate = { viewModel.setShowDate(it) },
-            onToggleShowAlerts = { viewModel.setShowAlerts(it) },
-            onToggleShowTasks = { viewModel.setShowTasks(it) },
-            onToggleShowStudyDue = { viewModel.setShowStudyDue(it) },
+            // These four keep their older toggle in sync with the v1.23.0
+            // widget-visibility map, so the two never disagree.
+            onToggleShowAlerts = {
+                viewModel.setShowAlerts(it)
+                viewModel.setWidgetVisible("alerts", it)
+            },
+            onToggleShowTasks = {
+                viewModel.setShowTasks(it)
+                viewModel.setWidgetVisible("tasks", it)
+            },
+            onToggleShowStudyDue = {
+                viewModel.setShowStudyDue(it)
+                viewModel.setWidgetVisible("study", it)
+            },
             showGoals = showGoalsWidget,
-            onToggleShowGoals = { viewModel.setShowGoalsWidget(it) },
+            onToggleShowGoals = {
+                viewModel.setShowGoalsWidget(it)
+                viewModel.setWidgetVisible("goals", it)
+            },
             onOpenGoals = {
                 viewModel.setShowWidgetsDialog(false)
                 viewModel.setShowGoals(true)
             },
             onDismiss = { viewModel.setShowWidgetsDialog(false) },
             dateOpensSystem = dateOpensSystem,
-            onSetDateOpensSystem = { viewModel.setDateOpensSystem(it) }
+            onSetDateOpensSystem = { viewModel.setDateOpensSystem(it) },
+            widgetVisibility = widgetVisibility,
+            onToggleWidgetVisible = { key, visible ->
+                viewModel.setWidgetVisible(key, visible)
+            },
+            launcherAliases = launcherAliases,
+            onToggleLauncherAlias = { key, enabled ->
+                viewModel.setLauncherAliasEnabled(key, enabled)
+            }
         )
     }
 

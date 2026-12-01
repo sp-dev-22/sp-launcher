@@ -41,7 +41,7 @@ fun WhatsNewDialog(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                WHAT_S_NEW_1_23_0.forEach { line ->
+                WHAT_S_NEW_1_23_1.forEach { line ->
                     Text("- $line", fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -69,10 +69,16 @@ private val WHAT_S_NEW_1_21_0 = listOf(
     "Internet sirf AI ke liye hai. Jab tak AI on na karo, app bilkul offline rehta hai — key aur chat sirf is phone me."
 )
 
+private val WHAT_S_NEW_1_23_1 = listOf(
+    "Progress ab ek asli app hai: app drawer me \"Progress\" naam se, apne alag icon ke saath — seedha 7-din Progress Bars khulte hain",
+    "Widgets settings ek hi jagah: purani Widgets settings me hi saare Home widget on/off aur launcher entries aa gaye — \"Home Widgets\" ka duplicate hata diya",
+    "Messages app auto-reply fix: bot ab Reply button ko naam se dhoondhta hai — \"Mark as read\" ko skip karke, chahe wo pehla button ho ya wearable actions me ho. Google/Samsung Messages bhi cover hain"
+)
+
 private val WHAT_S_NEW_1_23_0 = listOf(
     "Auto-Reply Bot: SMS Study Bot (Pushpendra, RBSE Class 6) aur WhatsApp Personal Bot — alag on/off, trigger aur contacts",
     "Bhai se baat: menu me 5 dabate hi bot ruk jata hai, phone vibrate hota hai aur Home par banner lagta hai",
-    "Home Widgets on/off: Progress, Banners, Countdowns, Tasks, Study, Alerts, Checklist, Popups, Goals — har widget alag se",
+    "Widgets on/off: Progress, Banners, Countdowns, Tasks, Study, Alerts, Checklist, Popups, Goals — har widget alag se",
     "Har feature ka alag launcher entry: Progress, Banners, Countdowns, Tasks, Study, Alerts, Popups, Goals app drawer se seedha khulte hain"
 )
 

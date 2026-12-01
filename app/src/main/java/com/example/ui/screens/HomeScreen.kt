@@ -111,7 +111,7 @@ fun HomeScreen(
     onOpenBanners: () -> Unit = {},
     countdowns: List<CountdownItem> = emptyList(),
     onOpenCountdowns: () -> Unit = {},
-    // v1.23.0: Home Widgets on/off — each widget can be hidden from Home.
+    // v1.23.0: widget toggles — each widget can be hidden from Home.
     showProgress: Boolean = true,
     showBannersWidget: Boolean = true,
     showCountdownsWidget: Boolean = true,
@@ -156,7 +156,7 @@ fun HomeScreen(
 
 
                 // v1.22.0: every banner on Home, swiped one per page.
-                // v1.23.0: the Banners widget can be switched off in Home Widgets.
+                // v1.23.0: the Banners widget can be switched off in Widgets settings.
                 if (showBannersWidget && homeBanners.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(6.dp))
                     HomeBannersPager(
@@ -189,7 +189,7 @@ fun HomeScreen(
                 }
 
                 // v1.21.0: the nearest deadlines, as "12 din baaki".
-                // v1.23.0: the Countdowns widget can be switched off in Home Widgets.
+                // v1.23.0: the Countdowns widget can be switched off in Widgets settings.
                 if (showCountdownsWidget && countdowns.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(8.dp))
                     CountdownCard(

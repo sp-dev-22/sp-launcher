@@ -30,10 +30,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Widget settings only: which Home widgets show, and what the Date widget opens.
- * Alerts and Tasks used to be managed here too, but they are proper screens now
- * (v1.16.0) — see [com.example.ui.screens.AlertsScreen] and
- * [com.example.ui.screens.TasksScreen].
+ * Widget settings (v1.23.1): every Home widget on/off, what the Date widget
+ * opens, and which features also get their own launcher entry — all in this
+ * one sheet, so there is a single Widgets entry in Settings.
+ *
+ * The v1.23.0 widget keys ("progress", "banners", "countdowns", "checklist",
+ * "popups") and launcher-alias keys ride in [widgetVisibility] /
+ * [launcherAliases] and are toggled through [onToggleWidgetVisible] /
+ * [onToggleLauncherAlias]. Clock, Date, Alerts, Tasks, Study Due and Goals
+ * keep their own (older) toggles above, which the caller wires to the same
+ * stored settings — so a widget appears exactly once here. Progress has no
+ * launcher toggle: it is a real activity now (v1.23.1) and always in the
+ * drawer, so its row says so instead of offering a switch.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -54,7 +62,15 @@ fun WidgetsManagementSheet(
     onDismiss: () -> Unit,
     // Date widget tap target (v1.15.0): false = in-app Calendar, true = system Calendar.
     dateOpensSystem: Boolean = false,
-    onSetDateOpensSystem: (Boolean) -> Unit = {}
+    onSetDateOpensSystem: (Boolean) -> Unit = {},
+    // v1.23.0 Home widgets that live in the widgetVisibility map (v1.23.1:
+    // now toggled here instead of on the old separate screen).
+    widgetVisibility: Map<String, Boolean> = emptyMap(),
+    onToggleWidgetVisible: (String, Boolean) -> Unit = { _, _ -> },
+    // v1.23.0 launcher entries, by the same widget keys (Progress excluded:
+    // always in the drawer — see the static row below).
+    launcherAliases: Map<String, Boolean> = emptyMap(),
+    onToggleLauncherAlias: (String, Boolean) -> Unit = { _, _ -> }
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -124,10 +140,136 @@ fun WidgetsManagementSheet(
             ToggleRow("Show Tasks Widget", showTasks, onToggleShowTasks)
             ToggleRow("Show Study Manager Status", showStudyDue, onToggleShowStudyDue)
             ToggleRow("Show Goals Widget", showGoals, onToggleShowGoals)
+            ToggleRow(
+                "Show Progress Bars",
+                widgetVisibility["progress"] ?: true,
+                { onToggleWidgetVisible("progress", it) }
+            )
+            ToggleRow(
+                "Show Banners Widget",
+                widgetVisibility["banners"] ?: true,
+                { onToggleWidgetVisible("banners", it) }
+            )
+            ToggleRow(
+                "Show Countdowns Widget",
+                widgetVisibility["countdowns"] ?: true,
+                { onToggleWidgetVisible("countdowns", it) }
+            )
+            ToggleRow(
+                "Show Checklist",
+                widgetVisibility["checklist"] ?: true,
+                { onToggleWidgetVisible("checklist", it) }
+            )
+            ToggleRow(
+                "Show Study Popups Widget",
+                widgetVisibility["popups"] ?: true,
+                { onToggleWidgetVisible("popups", it) }
+            )
 
             TextButton(onClick = onOpenGoals) {
                 Text(text = "Manage goals", fontSize = 13.sp)
             }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Text(
+                text = "LAUNCHER ENTRIES",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.sp),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = "On karne par wo feature app drawer me apne icon se bhi khulega.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Progress is a real activity now (v1.23.1): always in the drawer,
+            // so this is information, not a switch.
+            LauncherRow(
+                label = "Progress app",
+                trailing = {
+                    Text(
+                        text = "always in drawer",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                    )
+                }
+            )
+            LauncherRow(
+                label = "Banners app",
+                trailing = {
+                    Switch(
+                        checked = launcherAliases["banners"] ?: false,
+                        onCheckedChange = { onToggleLauncherAlias("banners", it) },
+                        modifier = Modifier.testTag("launcher_switch_banners")
+                    )
+                }
+            )
+            LauncherRow(
+                label = "Countdowns app",
+                trailing = {
+                    Switch(
+                        checked = launcherAliases["countdowns"] ?: false,
+                        onCheckedChange = { onToggleLauncherAlias("countdowns", it) },
+                        modifier = Modifier.testTag("launcher_switch_countdowns")
+                    )
+                }
+            )
+            LauncherRow(
+                label = "Tasks app",
+                trailing = {
+                    Switch(
+                        checked = launcherAliases["tasks"] ?: false,
+                        onCheckedChange = { onToggleLauncherAlias("tasks", it) },
+                        modifier = Modifier.testTag("launcher_switch_tasks")
+                    )
+                }
+            )
+            LauncherRow(
+                label = "Study app",
+                trailing = {
+                    Switch(
+                        checked = launcherAliases["study"] ?: false,
+                        onCheckedChange = { onToggleLauncherAlias("study", it) },
+                        modifier = Modifier.testTag("launcher_switch_study")
+                    )
+                }
+            )
+            LauncherRow(
+                label = "Alerts app",
+                trailing = {
+                    Switch(
+                        checked = launcherAliases["alerts"] ?: false,
+                        onCheckedChange = { onToggleLauncherAlias("alerts", it) },
+                        modifier = Modifier.testTag("launcher_switch_alerts")
+                    )
+                }
+            )
+            LauncherRow(
+                label = "Study Popups app",
+                trailing = {
+                    Switch(
+                        checked = launcherAliases["popups"] ?: false,
+                        onCheckedChange = { onToggleLauncherAlias("popups", it) },
+                        modifier = Modifier.testTag("launcher_switch_popups")
+                    )
+                }
+            )
+            LauncherRow(
+                label = "Goals app",
+                trailing = {
+                    Switch(
+                        checked = launcherAliases["goals"] ?: false,
+                        onCheckedChange = { onToggleLauncherAlias("goals", it) },
+                        modifier = Modifier.testTag("launcher_switch_goals")
+                    )
+                }
+            )
 
             Spacer(modifier = Modifier.height(24.dp))
         }
@@ -145,5 +287,19 @@ private fun ToggleRow(label: String, checked: Boolean, onToggle: (Boolean) -> Un
     ) {
         Text(label, style = MaterialTheme.typography.bodyLarge)
         Switch(checked = checked, onCheckedChange = onToggle)
+    }
+}
+
+@Composable
+private fun LauncherRow(label: String, trailing: @Composable () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+        trailing()
     }
 }

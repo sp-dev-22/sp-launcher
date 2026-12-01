@@ -51,7 +51,7 @@ fun ProgressBarsCard(
     onOpenStudyManager: () -> Unit = {},
     onOpenStudyPopups: () -> Unit = {},
     modifier: Modifier = Modifier,
-    // v1.23.0: Home Widgets can hide the Checklist and Study Popups rows.
+    // v1.23.0: widget toggles can hide the Checklist and Study Popups rows.
     showChecklist: Boolean = true,
     showPopups: Boolean = true
 ) {
