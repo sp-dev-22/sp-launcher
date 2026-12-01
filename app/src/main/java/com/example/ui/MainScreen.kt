@@ -38,6 +38,7 @@ import com.example.ui.components.WidgetsManagementSheet
 import com.example.ui.screens.AlertsScreen
 import com.example.ui.screens.AppLockScreen
 import com.example.ui.screens.AutoAnimationsScreen
+import com.example.ui.screens.AutoReplyBotScreen
 import com.example.ui.screens.AiChatScreen
 import com.example.ui.screens.AiMemoryScreen
 import com.example.ui.screens.AiSettingsScreen
@@ -50,7 +51,9 @@ import com.example.ui.screens.DrawerScreen
 import com.example.ui.screens.GoalsScreen
 import com.example.ui.screens.HiddenAppsScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.HomeWidgetsScreen
 import com.example.ui.screens.PracticeScreen
+import com.example.ui.screens.ProgressScreen
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StudyManagerScreen
@@ -149,6 +152,12 @@ fun MainScreen(
     val showAiChat by viewModel.showAiChat.collectAsState()
     val showAiSettings by viewModel.showAiSettings.collectAsState()
     val showAiMemory by viewModel.showAiMemory.collectAsState()
+    // v1.23.0: Auto-Reply Bot, Home Widgets and the Progress screen, plus
+    // which Home widgets are switched on.
+    val showAutoReplyBot by viewModel.showAutoReplyBot.collectAsState()
+    val showHomeWidgets by viewModel.showHomeWidgets.collectAsState()
+    val showProgress by viewModel.showProgress.collectAsState()
+    val widgetVisibility by viewModel.widgetVisibility.collectAsState()
     val studyProgress by viewModel.studyProgress.collectAsState()
     val autoNight by viewModel.autoNightMode.collectAsState()
     val nightStart by viewModel.nightStartMinutes.collectAsState()
@@ -193,6 +202,7 @@ fun MainScreen(
         showAlertsScreen || showTasksScreen || showSupport || showSearch ||
         showHiddenApps || showPractice || showAppLock || showAutoAnimations ||
         showCountdowns || showBanners || showAiChat || showAiSettings || showAiMemory ||
+        showAutoReplyBot || showHomeWidgets || showProgress ||
         unlockedReward != null
 
     val currentTheme = LauncherTheme.fromKey(themeKey)
@@ -210,6 +220,7 @@ fun MainScreen(
             showGoals || showAlertsScreen || showTasksScreen || showSupport || showSearch ||
             showHiddenApps || showPractice || showAutoAnimations || showAppLock ||
             showCountdowns || showBanners || showAiChat || showAiSettings || showAiMemory ||
+            showAutoReplyBot || showHomeWidgets || showProgress ||
             unlockedReward != null
     ) {
         when {
@@ -217,6 +228,9 @@ fun MainScreen(
             showAiMemory -> viewModel.setShowAiMemory(false)
             showAiSettings -> viewModel.setShowAiSettings(false)
             showAiChat -> viewModel.setShowAiChat(false)
+            showAutoReplyBot -> viewModel.setShowAutoReplyBot(false)
+            showHomeWidgets -> viewModel.setShowHomeWidgets(false)
+            showProgress -> viewModel.setShowProgress(false)
             showBanners -> viewModel.setShowBanners(false)
             showCountdowns -> viewModel.setShowCountdowns(false)
             showAutoAnimations -> viewModel.setShowAutoAnimations(false)
@@ -279,6 +293,8 @@ fun MainScreen(
                             onOpenBanners = { viewModel.setShowBanners(true) },
                             onOpenAiChat = { viewModel.setShowAiChat(true) },
                             onOpenAiSettings = { viewModel.setShowAiSettings(true) },
+                            onOpenAutoReplyBot = { viewModel.setShowAutoReplyBot(true) },
+                            onOpenHomeWidgets = { viewModel.setShowHomeWidgets(true) },
                             onSetDefaultLauncher = onSetDefaultLauncher,
                             backupWarning = backupWarning,
                             badgesEnabled = badgeListenerEnabled,
@@ -349,6 +365,12 @@ fun MainScreen(
                             onOpenBanners = { viewModel.setShowBanners(true) },
                             countdowns = countdowns,
                             onOpenCountdowns = { viewModel.setShowCountdowns(true) },
+                            // v1.23.0: Home Widgets on/off — off means hidden.
+                            showProgress = widgetVisibility["progress"] ?: true,
+                            showBannersWidget = widgetVisibility["banners"] ?: true,
+                            showCountdownsWidget = widgetVisibility["countdowns"] ?: true,
+                            showChecklist = widgetVisibility["checklist"] ?: true,
+                            showPopupsRow = widgetVisibility["popups"] ?: true,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -575,6 +597,32 @@ fun MainScreen(
                 AiMemoryScreen(
                     viewModel = viewModel,
                     onBack = { viewModel.setShowAiMemory(false) }
+                )
+            }
+
+            // v1.23.0: Auto-Reply Bot, Home Widgets and the 7-day Progress screen.
+            if (showAutoReplyBot) {
+                AutoReplyBotScreen(
+                    viewModel = viewModel,
+                    onBack = { viewModel.setShowAutoReplyBot(false) }
+                )
+            }
+
+            if (showHomeWidgets) {
+                HomeWidgetsScreen(
+                    viewModel = viewModel,
+                    onBack = { viewModel.setShowHomeWidgets(false) }
+                )
+            }
+
+            if (showProgress) {
+                ProgressScreen(
+                    viewModel = viewModel,
+                    onBack = { viewModel.setShowProgress(false) },
+                    onOpenTasks = { viewModel.setShowTasksScreen(true) },
+                    onOpenAlerts = { viewModel.setShowAlertsScreen(true) },
+                    onOpenStudyManager = { viewModel.setShowStudyManager(true) },
+                    onOpenStudyPopups = { viewModel.setShowStudyPopups(true) }
                 )
             }
 

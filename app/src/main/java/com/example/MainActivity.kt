@@ -20,7 +20,7 @@ import com.example.ui.MainScreen
 import com.example.ui.theme.FocusLauncherTheme
 import com.example.ui.theme.LauncherTheme
 
-class MainActivity : ComponentActivity() {
+open class MainActivity : ComponentActivity() {
 
     private val viewModel: LauncherViewModel by viewModels()
 
@@ -34,6 +34,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         requestNotificationPermissionIfNeeded()
+
+        // v1.23.0: a launcher entry opens one feature straight away — the
+        // alias activity's class name says which screen.
+        handleDeepLink(intent)
 
         setContent {
             val isDarkTheme by viewModel.isNightMode.collectAsState()
@@ -51,6 +55,32 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.refreshApps()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleDeepLink(intent)
+    }
+
+    /**
+     * Opens one feature straight from its launcher entry (v1.23.0): each
+     * alias activity is a MainActivity subclass, so the entry's class name
+     * says which screen to open. An explicit "sp_open" extra wins over the
+     * class name. A plain launch (MainActivity itself, no extra) opens Home.
+     */
+    private fun handleDeepLink(intent: Intent?) {
+        val screen = intent?.getStringExtra("sp_open") ?: when (this::class.java.simpleName) {
+            "ProgressActivity" -> "progress"
+            "BannersActivity" -> "banners"
+            "CountdownsActivity" -> "countdowns"
+            "TasksActivity" -> "tasks"
+            "StudyActivity" -> "study"
+            "AlertsActivity" -> "alerts"
+            "PopupsActivity" -> "popups"
+            "GoalsActivity" -> "goals"
+            else -> return
+        }
+        viewModel.openDeepLink(screen)
     }
 
     /**
@@ -122,3 +152,18 @@ class MainActivity : ComponentActivity() {
         private const val TAG = "MainActivity"
     }
 }
+
+/**
+ * v1.23.0: one launcher entry per feature. Each subclass is just
+ * MainActivity — [MainActivity.handleDeepLink] reads the class name and
+ * opens that feature's screen. The drawer entries themselves are the
+ * activity-aliases in the manifest, switched on in Settings > Home Widgets.
+ */
+class ProgressActivity : MainActivity()
+class BannersActivity : MainActivity()
+class CountdownsActivity : MainActivity()
+class TasksActivity : MainActivity()
+class StudyActivity : MainActivity()
+class AlertsActivity : MainActivity()
+class PopupsActivity : MainActivity()
+class GoalsActivity : MainActivity()

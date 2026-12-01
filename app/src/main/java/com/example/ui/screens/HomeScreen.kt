@@ -111,6 +111,12 @@ fun HomeScreen(
     onOpenBanners: () -> Unit = {},
     countdowns: List<CountdownItem> = emptyList(),
     onOpenCountdowns: () -> Unit = {},
+    // v1.23.0: Home Widgets on/off — each widget can be hidden from Home.
+    showProgress: Boolean = true,
+    showBannersWidget: Boolean = true,
+    showCountdownsWidget: Boolean = true,
+    showChecklist: Boolean = true,
+    showPopupsRow: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
@@ -150,7 +156,8 @@ fun HomeScreen(
 
 
                 // v1.22.0: every banner on Home, swiped one per page.
-                if (homeBanners.isNotEmpty()) {
+                // v1.23.0: the Banners widget can be switched off in Home Widgets.
+                if (showBannersWidget && homeBanners.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(6.dp))
                     HomeBannersPager(
                         banners = homeBanners,
@@ -165,18 +172,25 @@ fun HomeScreen(
                 // days after — Tasks, Study Tasks, Alerts, Checklist and Study
                 // Popups, each as done/total. This replaces the "Aaj ka Task"
                 // widget; the picks/streak data itself is untouched.
-                Spacer(modifier = Modifier.height(8.dp))
-                ProgressBarsCard(
-                    days = weekProgress,
-                    onOpenTasks = onOpenTasks,
-                    onOpenAlerts = onOpenAlerts,
-                    onOpenStudyManager = onOpenStudyManager,
-                    onOpenStudyPopups = onOpenStudyPopups,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                // v1.23.0: the Progress widget can be switched off in Home
+                // Widgets, and its Checklist / Study Popups rows with it.
+                if (showProgress) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    ProgressBarsCard(
+                        days = weekProgress,
+                        onOpenTasks = onOpenTasks,
+                        onOpenAlerts = onOpenAlerts,
+                        onOpenStudyManager = onOpenStudyManager,
+                        onOpenStudyPopups = onOpenStudyPopups,
+                        showChecklist = showChecklist,
+                        showPopups = showPopupsRow,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
 
                 // v1.21.0: the nearest deadlines, as "12 din baaki".
-                if (countdowns.isNotEmpty()) {
+                // v1.23.0: the Countdowns widget can be switched off in Home Widgets.
+                if (showCountdownsWidget && countdowns.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(8.dp))
                     CountdownCard(
                         items = countdowns,

@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.app.Application
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -20,6 +21,10 @@ import com.example.data.model.AiBanner
 import com.example.data.model.AiChatSession
 import com.example.data.model.AiMemoryItem
 import com.example.data.model.AiMessage
+import com.example.data.model.BotLogEntry
+import com.example.data.model.BotMemoryItem
+import com.example.data.model.BotMenu
+import com.example.data.model.BotProfile
 import com.example.data.model.CountdownItem
 import com.example.data.model.AppGroup
 import com.example.data.model.AppInfo
@@ -2154,6 +2159,104 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     // ---------------------------------------------------------------------
+    // v1.23.0: Auto-Reply Bot + Home Widgets + launcher entries
+    // ---------------------------------------------------------------------
+
+    val botProfiles = preferences.botProfiles
+    val botMenu = preferences.botMenu
+    val botMemory = preferences.botMemory
+    val botLogs = preferences.botLogs
+    val widgetVisibility = preferences.widgetVisibility
+    val launcherAliases = preferences.launcherAliases
+
+    fun saveBotProfile(p: BotProfile) = preferences.saveBotProfile(p)
+
+    fun saveBotMenu(m: BotMenu) = preferences.saveBotMenu(m)
+
+    fun setBotPaused(profileId: String, phone: String, paused: Boolean) =
+        preferences.setBotPaused(profileId, phone, paused)
+
+    fun resumeBotContact(profileId: String, phone: String) =
+        preferences.setBotPaused(profileId, phone, false)
+
+    fun clearBotMemory(profileId: String, phone: String) =
+        preferences.clearBotMemory(profileId, phone)
+
+    fun deleteBotMemory(id: String) = preferences.deleteBotMemory(id)
+
+    fun clearBotLogs(profileId: String) = preferences.clearBotLogs(profileId)
+
+    fun setWidgetVisible(key: String, visible: Boolean) =
+        preferences.setWidgetVisible(key, visible)
+
+    /**
+     * Turns one feature's launcher entry on or off: the choice is stored, and
+     * the matching activity-alias component is enabled/disabled in the
+     * PackageManager, so the entry appears in / leaves the app drawer.
+     * Checklist has no entry — only the stored choice changes.
+     */
+    fun setLauncherAliasEnabled(key: String, enabled: Boolean) {
+        preferences.setLauncherAlias(key, enabled)
+        val aliasClass = ALIAS_COMPONENTS[key] ?: return
+        try {
+            // The component lives under the manifest package (com.example),
+            // which is not the applicationId — so the package comes from the
+            // class name itself, not from the app's packageName.
+            val component = ComponentName(aliasClass.substringBeforeLast('.'), aliasClass)
+            getApplication<Application>().packageManager.setComponentEnabledSetting(
+                component,
+                if (enabled) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                PackageManager.DONT_KILL_APP
+            )
+        } catch (_: Exception) {
+            // The stored choice stands; the drawer entry just does not change.
+        }
+    }
+
+    // Screen flags (v1.23.0): the Auto-Reply Bot, Home Widgets and Progress screens.
+    private val _showAutoReplyBot = MutableStateFlow(false)
+    val showAutoReplyBot: StateFlow<Boolean> = _showAutoReplyBot.asStateFlow()
+
+    fun setShowAutoReplyBot(show: Boolean) {
+        _showAutoReplyBot.value = show
+    }
+
+    private val _showHomeWidgets = MutableStateFlow(false)
+    val showHomeWidgets: StateFlow<Boolean> = _showHomeWidgets.asStateFlow()
+
+    fun setShowHomeWidgets(show: Boolean) {
+        _showHomeWidgets.value = show
+    }
+
+    private val _showProgress = MutableStateFlow(false)
+    val showProgress: StateFlow<Boolean> = _showProgress.asStateFlow()
+
+    fun setShowProgress(show: Boolean) {
+        _showProgress.value = show
+    }
+
+    /**
+     * Opens one screen straight from a launcher entry (v1.23.0): the alias
+     * activities are MainActivity subclasses, and MainActivity maps the entry
+     * to one of these keys.
+     */
+    fun openDeepLink(screen: String) {
+        when (screen) {
+            "progress" -> setShowProgress(true)
+            "banners" -> setShowBanners(true)
+            "countdowns" -> setShowCountdowns(true)
+            "tasks" -> setShowTasksScreen(true)
+            "study" -> setShowStudyManager(true)
+            "alerts" -> setShowAlertsScreen(true)
+            "popups" -> setShowStudyPopups(true)
+            "goals" -> setShowGoals(true)
+            "auto_reply_bot" -> setShowAutoReplyBot(true)
+            "home_widgets" -> setShowHomeWidgets(true)
+        }
+    }
+
+    // ---------------------------------------------------------------------
     // Backup & Restore
     // ---------------------------------------------------------------------
 
@@ -2172,6 +2275,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     companion object {
         /** Total file results (media store + walk) the Assistant shows at most. */
         private const val FILE_RESULTS_CAP = 50
+
+        /**
+         * The launcher-entry alias for each feature (v1.23.0), by widget key.
+         * Checklist has no entry. The class names are the manifest package's
+         * (com.example), not the applicationId's.
+         */
+        private val ALIAS_COMPONENTS = mapOf(
+            "progress" to "com.example.ProgressAlias",
+            "banners" to "com.example.BannersAlias",
+            "countdowns" to "com.example.CountdownsAlias",
+            "tasks" to "com.example.TasksAlias",
+            "study" to "com.example.StudyAlias",
+            "alerts" to "com.example.AlertsAlias",
+            "popups" to "com.example.PopupsAlias",
+            "goals" to "com.example.GoalsAlias"
+        )
 
         /**
          * The palettes auto-rotation walks through, in order. Every palette takes part:

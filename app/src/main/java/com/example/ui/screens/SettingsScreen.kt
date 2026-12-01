@@ -23,11 +23,13 @@ import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Message
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -75,6 +77,9 @@ fun SettingsScreen(
     onOpenBanners: () -> Unit = {},
     onOpenAiChat: () -> Unit = {},
     onOpenAiSettings: () -> Unit = {},
+    // v1.23.0: Auto-Reply Bot and Home Widgets
+    onOpenAutoReplyBot: () -> Unit = {},
+    onOpenHomeWidgets: () -> Unit = {},
     backupWarning: String? = null,
     badgesEnabled: Boolean = false,
     onOpenBadgeSettings: () -> Unit = {},
@@ -252,6 +257,44 @@ fun SettingsScreen(
                     },
                     onClick = onOpenAiSettings,
                     testTag = "settings_ai"
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Auto-Reply Bot (v1.23.0): SMS Study Bot (Pushpendra) +
+                // WhatsApp personal auto-reply. Dono OFF by default.
+                SettingsItemRow(
+                    title = "Auto-Reply Bot",
+                    subtitle = "SMS Study Bot + WhatsApp auto-reply — dono OFF by default",
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.Message,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    },
+                    onClick = onOpenAutoReplyBot,
+                    testTag = "settings_auto_reply_bot"
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Home Widgets (v1.23.0): every Home widget on/off, plus a
+                // separate launcher entry for each feature.
+                SettingsItemRow(
+                    title = "Home Widgets",
+                    subtitle = "Har Home widget on/off + alag launcher entry",
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.Widgets,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    },
+                    onClick = onOpenHomeWidgets,
+                    testTag = "settings_home_widgets"
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))

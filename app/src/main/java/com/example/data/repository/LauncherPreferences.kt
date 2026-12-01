@@ -9,6 +9,13 @@ import com.example.data.model.AiBannerColors
 import com.example.data.model.AiChatSession
 import com.example.data.model.AiAutoShare
 import com.example.data.model.AiMemoryItem
+import com.example.data.model.BotContactState
+import com.example.data.model.BotKeys
+import com.example.data.model.BotLogEntry
+import com.example.data.model.BotMemoryItem
+import com.example.data.model.BotMenu
+import com.example.data.model.BotMenuSubject
+import com.example.data.model.BotProfile
 import com.example.data.model.AiMessage
 import com.example.data.model.AppGroup
 import com.example.data.model.CountdownItem
@@ -317,6 +324,27 @@ class LauncherPreferences(context: Context) {
     private val _popupSettings = MutableStateFlow(loadPopupSettings())
     val popupSettings: StateFlow<StudyPopupSettings> = _popupSettings.asStateFlow()
 
+    // ---- Auto-Reply Bot (v1.23.0): SMS + WhatsApp profiles, the study menu,
+    // bot memory and logs, Home widget visibility and launcher aliases. ----
+
+    private val _botProfiles = MutableStateFlow(loadBotProfiles())
+    val botProfiles: StateFlow<List<BotProfile>> = _botProfiles.asStateFlow()
+
+    private val _botMenu = MutableStateFlow(loadBotMenu())
+    val botMenu: StateFlow<BotMenu> = _botMenu.asStateFlow()
+
+    private val _botMemory = MutableStateFlow(loadBotMemory())
+    val botMemory: StateFlow<List<BotMemoryItem>> = _botMemory.asStateFlow()
+
+    private val _botLogs = MutableStateFlow(loadBotLogs())
+    val botLogs: StateFlow<List<BotLogEntry>> = _botLogs.asStateFlow()
+
+    private val _widgetVisibility = MutableStateFlow(loadWidgetVisibility())
+    val widgetVisibility: StateFlow<Map<String, Boolean>> = _widgetVisibility.asStateFlow()
+
+    private val _launcherAliases = MutableStateFlow(loadLauncherAliases())
+    val launcherAliases: StateFlow<Map<String, Boolean>> = _launcherAliases.asStateFlow()
+
     fun setNightMode(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_NIGHT_MODE, enabled).apply()
         _isNightMode.value = enabled
@@ -456,6 +484,367 @@ class LauncherPreferences(context: Context) {
     fun setLastShownVersionCode(code: Int) {
         prefs.edit().putInt(KEY_LAST_SHOWN_VERSION, code).apply()
         _lastShownVersionCode.value = code
+    }
+
+    // ---- Auto-Reply Bot (v1.23.0) ----
+
+    /** Inserts or replaces one bot profile, matched by id. */
+    fun saveBotProfile(p: BotProfile) {
+        val current = _botProfiles.value.toMutableList()
+        val idx = current.indexOfFirst { it.id == p.id }
+        if (idx >= 0) current[idx] = p else current.add(p)
+        saveBotProfiles(current)
+    }
+
+    private fun saveBotProfiles(list: List<BotProfile>) {
+        val array = JSONArray()
+        for (p in list) array.put(botProfileToJson(p))
+        prefs.edit().putString(KEY_BOT_PROFILES, array.toString()).apply()
+        _botProfiles.value = list
+    }
+
+    /** The stored profile, or its built-in default when nothing is stored. */
+    fun botProfile(id: String): BotProfile {
+        _botProfiles.value.firstOrNull { it.id == id }?.let { return it }
+        return when (id) {
+            "whatsapp" -> BotProfile.whatsappDefault()
+            else -> BotProfile.smsDefault()
+        }
+    }
+
+    private fun botProfileToJson(p: BotProfile): JSONObject = JSONObject().apply {
+        put("id", p.id)
+        put("title", p.title)
+        put("enabled", p.enabled)
+        put("apiKey", p.apiKey)
+        put("model", p.model)
+        put("systemPrompt", p.systemPrompt)
+        put("aboutUser", p.aboutUser)
+        put("trigger", p.trigger)
+        put("keyword", p.keyword)
+        put("dailyLimit", p.dailyLimit)
+        put("contacts", JSONArray().apply { p.contacts.forEach { put(it) } })
+        put("pausedContacts", JSONArray().apply { p.pausedContacts.forEach { put(it) } })
+    }
+
+    private fun botProfileFromJson(o: JSONObject): BotProfile {
+        fun strings(key: String): List<String> {
+            val arr = o.optJSONArray(key) ?: return emptyList()
+            return List(arr.length()) { arr.optString(it, "") }.filter { it.isNotBlank() }
+        }
+        return BotProfile(
+            id = o.optString("id", ""),
+            title = o.optString("title", ""),
+            enabled = o.optBoolean("enabled", false),
+            apiKey = o.optString("apiKey", ""),
+            model = o.optString("model", ""),
+            systemPrompt = o.optString("systemPrompt", ""),
+            aboutUser = o.optString("aboutUser", ""),
+            trigger = o.optString("trigger", "any").ifBlank { "any" },
+            keyword = o.optString("keyword", ""),
+            dailyLimit = o.optInt("dailyLimit", 50),
+            contacts = strings("contacts"),
+            pausedContacts = strings("pausedContacts")
+        )
+    }
+
+    private fun loadBotProfiles(): List<BotProfile> {
+        val raw = prefs.getString(KEY_BOT_PROFILES, null)
+            ?: return listOf(BotProfile.smsDefault(), BotProfile.whatsappDefault())
+        return try {
+            val array = JSONArray(raw)
+            val list = mutableListOf<BotProfile>()
+            for (i in 0 until array.length()) {
+                val p = botProfileFromJson(array.getJSONObject(i))
+                if (p.id.isNotBlank()) list.add(p)
+            }
+            if (list.isEmpty()) listOf(BotProfile.smsDefault(), BotProfile.whatsappDefault()) else list
+        } catch (_: Exception) {
+            listOf(BotProfile.smsDefault(), BotProfile.whatsappDefault())
+        }
+    }
+
+    fun saveBotMenu(m: BotMenu) {
+        val array = JSONArray()
+        for (s in m.subjects) {
+            array.put(
+                JSONObject().apply {
+                    put("name", s.name)
+                    val src = JSONArray()
+                    s.sources.forEach { src.put(it) }
+                    put("sources", src)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_BOT_MENU, array.toString()).apply()
+        _botMenu.value = m
+    }
+
+    private fun loadBotMenu(): BotMenu {
+        val raw = prefs.getString(KEY_BOT_MENU, null) ?: return BotMenu.default()
+        return try {
+            val array = JSONArray(raw)
+            val subjects = mutableListOf<BotMenuSubject>()
+            for (i in 0 until array.length()) {
+                val o = array.getJSONObject(i)
+                val name = o.optString("name", "")
+                if (name.isBlank()) continue
+                val srcArr = o.optJSONArray("sources") ?: JSONArray()
+                val sources = List(srcArr.length()) { srcArr.optString(it, "") }
+                    .filter { it.isNotBlank() }
+                subjects.add(BotMenuSubject(name, sources))
+            }
+            if (subjects.isEmpty()) BotMenu.default() else BotMenu(subjects)
+        } catch (_: Exception) {
+            BotMenu.default()
+        }
+    }
+
+    // Bot contact states live as one JSON object keyed "profileId|phone" (no
+    // StateFlow: they are read and written on demand by the bot engine, and
+    // need no reload after a backup import — the object is read fresh).
+    private fun botStateKey(profileId: String, phone: String) = "$profileId|$phone"
+
+    fun botState(profileId: String, phone: String): BotContactState? {
+        val raw = prefs.getString(KEY_BOT_STATES, null) ?: return null
+        return try {
+            val obj = JSONObject(raw).optJSONObject(botStateKey(profileId, phone)) ?: return null
+            botContactStateFromJson(profileId, phone, obj)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveBotState(state: BotContactState) {
+        val raw = prefs.getString(KEY_BOT_STATES, null)
+        val obj = try {
+            if (raw == null) JSONObject() else JSONObject(raw)
+        } catch (_: Exception) {
+            JSONObject()
+        }
+        obj.put(botStateKey(state.profileId, state.phone), botContactStateToJson(state))
+        prefs.edit().putString(KEY_BOT_STATES, obj.toString()).apply()
+    }
+
+    private fun botContactStateToJson(s: BotContactState): JSONObject = JSONObject().apply {
+        put("menu", s.menu)
+        put("subject", s.subject)
+        put("source", s.source)
+        put("quizSubject", s.quizSubject)
+        put("quizIndex", s.quizIndex)
+        put("quizScore", s.quizScore)
+        put("quizAnswer", s.quizAnswer)
+        put("quizAsked", s.quizAsked)
+        put("dayKey", s.dayKey)
+        put("dayCount", s.dayCount)
+        put("lastBody", s.lastBody)
+        put("lastMillis", s.lastMillis)
+        put("seenFirst", s.seenFirst)
+    }
+
+    private fun botContactStateFromJson(profileId: String, phone: String, o: JSONObject): BotContactState =
+        BotContactState(
+            profileId = profileId,
+            phone = phone,
+            menu = o.optString("menu", "main").ifBlank { "main" },
+            subject = o.optString("subject", ""),
+            source = o.optString("source", ""),
+            quizSubject = o.optString("quizSubject", ""),
+            quizIndex = o.optInt("quizIndex", 0),
+            quizScore = o.optInt("quizScore", 0),
+            quizAnswer = o.optInt("quizAnswer", 0),
+            quizAsked = o.optBoolean("quizAsked", false),
+            dayKey = o.optString("dayKey", ""),
+            dayCount = o.optInt("dayCount", 0),
+            lastBody = o.optString("lastBody", ""),
+            lastMillis = o.optLong("lastMillis", 0L),
+            seenFirst = o.optBoolean("seenFirst", false)
+        )
+
+    /** Pauses (true) or resumes (false) the bot for one contact. */
+    fun setBotPaused(profileId: String, phone: String, paused: Boolean) {
+        val profile = botProfile(profileId)
+        val current = profile.pausedContacts
+        val next = if (paused) {
+            if (phone in current) current else current + phone
+        } else {
+            current.filterNot { it == phone }
+        }
+        if (next != current) saveBotProfile(profile.copy(pausedContacts = next))
+    }
+
+    fun addBotMemory(item: BotMemoryItem) {
+        saveBotMemory((_botMemory.value + item).takeLast(MAX_BOT_MEMORY))
+    }
+
+    private fun saveBotMemory(list: List<BotMemoryItem>) {
+        val array = JSONArray()
+        for (m in list) {
+            array.put(
+                JSONObject().apply {
+                    put("id", m.id)
+                    put("profileId", m.profileId)
+                    put("phone", m.phone)
+                    put("text", m.text)
+                    put("createdAtMillis", m.createdAtMillis)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_BOT_MEMORY, array.toString()).apply()
+        _botMemory.value = list
+    }
+
+    fun deleteBotMemory(id: String) {
+        saveBotMemory(_botMemory.value.filterNot { it.id == id })
+    }
+
+    fun clearBotMemory(profileId: String, phone: String) {
+        saveBotMemory(_botMemory.value.filterNot { it.profileId == profileId && it.phone == phone })
+    }
+
+    private fun loadBotMemory(): List<BotMemoryItem> {
+        val raw = prefs.getString(KEY_BOT_MEMORY, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            val list = mutableListOf<BotMemoryItem>()
+            for (i in 0 until array.length()) {
+                val o = array.getJSONObject(i)
+                val text = o.optString("text", "")
+                if (text.isBlank()) continue
+                list.add(
+                    BotMemoryItem(
+                        id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+                        profileId = o.optString("profileId", ""),
+                        phone = o.optString("phone", ""),
+                        text = text,
+                        createdAtMillis = o.optLong("createdAtMillis", 0L)
+                    )
+                )
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun addBotLog(entry: BotLogEntry) {
+        saveBotLogs((_botLogs.value + entry).takeLast(MAX_BOT_LOGS))
+    }
+
+    private fun saveBotLogs(list: List<BotLogEntry>) {
+        val array = JSONArray()
+        for (e in list) {
+            array.put(
+                JSONObject().apply {
+                    put("id", e.id)
+                    put("profileId", e.profileId)
+                    put("phone", e.phone)
+                    put("direction", e.direction)
+                    put("text", e.text)
+                    put("atMillis", e.atMillis)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_BOT_LOGS, array.toString()).apply()
+        _botLogs.value = list
+    }
+
+    fun clearBotLogs(profileId: String) {
+        saveBotLogs(_botLogs.value.filterNot { it.profileId == profileId })
+    }
+
+    private fun loadBotLogs(): List<BotLogEntry> {
+        val raw = prefs.getString(KEY_BOT_LOGS, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            val list = mutableListOf<BotLogEntry>()
+            for (i in 0 until array.length()) {
+                val o = array.getJSONObject(i)
+                val text = o.optString("text", "")
+                if (text.isBlank()) continue
+                list.add(
+                    BotLogEntry(
+                        id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+                        profileId = o.optString("profileId", ""),
+                        phone = o.optString("phone", ""),
+                        direction = o.optString("direction", "info"),
+                        text = text,
+                        atMillis = o.optLong("atMillis", 0L)
+                    )
+                )
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /** Home widget visibility: a missing key means visible. */
+    fun setWidgetVisible(key: String, visible: Boolean) {
+        val next = _widgetVisibility.value.toMutableMap()
+        next[key] = visible
+        saveWidgetVisibility(next)
+    }
+
+    fun isWidgetVisible(key: String): Boolean = _widgetVisibility.value[key] ?: true
+
+    private fun saveWidgetVisibility(map: Map<String, Boolean>) {
+        val obj = JSONObject()
+        for ((k, v) in map) obj.put(k, v)
+        prefs.edit().putString(KEY_WIDGET_VIS, obj.toString()).apply()
+        _widgetVisibility.value = map
+    }
+
+    private fun loadWidgetVisibility(): Map<String, Boolean> {
+        val raw = prefs.getString(KEY_WIDGET_VIS, null) ?: return emptyMap()
+        return try {
+            val obj = JSONObject(raw)
+            val map = mutableMapOf<String, Boolean>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                map[k] = obj.optBoolean(k, true)
+            }
+            map
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    /**
+     * Launcher aliases (separate launcher entries per widget feature): a
+     * missing key means enabled only for "progress", disabled for the rest.
+     */
+    fun setLauncherAlias(key: String, enabled: Boolean) {
+        val next = _launcherAliases.value.toMutableMap()
+        next[key] = enabled
+        saveLauncherAliases(next)
+    }
+
+    fun isLauncherAliasEnabled(key: String): Boolean =
+        _launcherAliases.value[key] ?: (key == BotKeys.WIDGET_PROGRESS)
+
+    private fun saveLauncherAliases(map: Map<String, Boolean>) {
+        val obj = JSONObject()
+        for ((k, v) in map) obj.put(k, v)
+        prefs.edit().putString(KEY_LAUNCHER_ALIASES, obj.toString()).apply()
+        _launcherAliases.value = map
+    }
+
+    private fun loadLauncherAliases(): Map<String, Boolean> {
+        val raw = prefs.getString(KEY_LAUNCHER_ALIASES, null) ?: return emptyMap()
+        return try {
+            val obj = JSONObject(raw)
+            val map = mutableMapOf<String, Boolean>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                map[k] = obj.optBoolean(k, false)
+            }
+            map
+        } catch (_: Exception) {
+            emptyMap()
+        }
     }
 
     // ---- Goals ----
@@ -2376,6 +2765,15 @@ class LauncherPreferences(context: Context) {
         _timeTable.value = loadTimeTable()
         _flashcardBank.value = loadFlashcardBank()
         _popupSettings.value = loadPopupSettings()
+        // v1.23.0: bot profiles, menu, memory, logs, widget visibility and
+        // launcher aliases travel in a backup too. (Bot contact states have no
+        // StateFlow — they are read fresh from prefs on every message.)
+        _botProfiles.value = loadBotProfiles()
+        _botMenu.value = loadBotMenu()
+        _botMemory.value = loadBotMemory()
+        _botLogs.value = loadBotLogs()
+        _widgetVisibility.value = loadWidgetVisibility()
+        _launcherAliases.value = loadLauncherAliases()
     }
 
     companion object {
@@ -2441,6 +2839,20 @@ class LauncherPreferences(context: Context) {
         private const val KEY_AI_API_KEY = "ai_api_key"
         private const val KEY_AI_MODEL = "ai_model"
         private const val KEY_BANNER_NOTIFY = "ai_banner_notify"
+
+        // v1.23.0: Auto-Reply Bot (SMS + WhatsApp), Home widget visibility and
+        // launcher aliases. All ride in a backup like the other bot/AI data.
+        private const val KEY_BOT_PROFILES = "bot_profiles_v123"
+        private const val KEY_BOT_MENU = "bot_menu_v123"
+        private const val KEY_BOT_STATES = "bot_states_v123"
+        private const val KEY_BOT_MEMORY = "bot_memory_v123"
+        private const val KEY_BOT_LOGS = "bot_logs_v123"
+        private const val KEY_WIDGET_VIS = "home_widget_visibility_v123"
+        private const val KEY_LAUNCHER_ALIASES = "launcher_aliases_v123"
+
+        /** Bot memory and log caps (v1.23.0): only the newest entries are kept. */
+        const val MAX_BOT_MEMORY = 200
+        const val MAX_BOT_LOGS = 200
 
         /** How much of the conversation is kept. Older turns fall off the top. */
         const val MAX_AI_MESSAGES = 200

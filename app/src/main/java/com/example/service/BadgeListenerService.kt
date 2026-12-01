@@ -39,6 +39,13 @@ class BadgeListenerService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         refreshCounts()
+        // Auto-Reply Bot (v1.23.0): WhatsApp replies. Never let the bot break
+        // badge counting — a failure here is swallowed inside the handler.
+        try {
+            WhatsAppBotHandler.handlePosted(this, sbn)
+        } catch (_: Exception) {
+            // Badge counts are already refreshed; the bot just skips this one.
+        }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {

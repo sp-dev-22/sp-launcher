@@ -50,7 +50,10 @@ fun ProgressBarsCard(
     onOpenAlerts: () -> Unit = {},
     onOpenStudyManager: () -> Unit = {},
     onOpenStudyPopups: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    // v1.23.0: Home Widgets can hide the Checklist and Study Popups rows.
+    showChecklist: Boolean = true,
+    showPopups: Boolean = true
 ) {
     if (days.isEmpty()) return
     // Today sits in the middle of the seven days.
@@ -125,16 +128,20 @@ fun ProgressBarsCard(
                         progress = day.alerts,
                         onClick = onOpenAlerts
                     )
-                    ProgressRow(
-                        label = "Checklist",
-                        progress = day.checklist,
-                        onClick = onOpenTasks
-                    )
-                    ProgressRow(
-                        label = "Study Popups",
-                        progress = day.popups,
-                        onClick = onOpenStudyPopups
-                    )
+                    if (showChecklist) {
+                        ProgressRow(
+                            label = "Checklist",
+                            progress = day.checklist,
+                            onClick = onOpenTasks
+                        )
+                    }
+                    if (showPopups) {
+                        ProgressRow(
+                            label = "Study Popups",
+                            progress = day.popups,
+                            onClick = onOpenStudyPopups
+                        )
+                    }
                 }
             }
 

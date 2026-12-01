@@ -53,6 +53,18 @@
          the fingerprint option, and the PIN always stays available. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
+    <!-- Auto-Reply Bot (v1.23.0): the SMS Study Bot reads incoming SMS and
+         replies from the phone's own SMS balance. Asked lazily, only when the
+         SMS bot is switched on — never up front, and the bot stays off without
+         them. -->
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <uses-permission android:name="android.permission.SEND_SMS" />
+
+    <!-- Auto-Reply Bot (v1.23.0): "Bhai se baat" pauses the bot and vibrates
+         the phone, so the user notices even with the phone in a pocket. A
+         normal permission, granted automatically at install. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -79,6 +91,131 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- v1.23.0: one launcher entry per feature. Each subclass is just
+             MainActivity opening one screen (see MainActivity.handleDeepLink);
+             each alias below is the drawer entry for it. Progress is on by
+             default; the rest are switched on in Settings > Home Widgets. -->
+        <activity android:name=".ProgressActivity" android:exported="true" />
+        <activity android:name=".BannersActivity" android:exported="true" />
+        <activity android:name=".CountdownsActivity" android:exported="true" />
+        <activity android:name=".TasksActivity" android:exported="true" />
+        <activity android:name=".StudyActivity" android:exported="true" />
+        <activity android:name=".AlertsActivity" android:exported="true" />
+        <activity android:name=".PopupsActivity" android:exported="true" />
+        <activity android:name=".GoalsActivity" android:exported="true" />
+
+        <activity-alias
+            android:name=".ProgressAlias"
+            android:targetActivity=".ProgressActivity"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="Progress — SP Launcher">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".BannersAlias"
+            android:targetActivity=".BannersActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="Banners — SP Launcher">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".CountdownsAlias"
+            android:targetActivity=".CountdownsActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="Countdowns — SP Launcher">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".TasksAlias"
+            android:targetActivity=".TasksActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="Tasks — SP Launcher">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".StudyAlias"
+            android:targetActivity=".StudyActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="Study — SP Launcher">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".AlertsAlias"
+            android:targetActivity=".AlertsActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="Alerts — SP Launcher">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".PopupsAlias"
+            android:targetActivity=".PopupsActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="Study Popups — SP Launcher">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".GoalsAlias"
+            android:targetActivity=".GoalsActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="Goals — SP Launcher">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- Fires Study Manager alert / missed-deadline notifications -->
         <receiver
@@ -110,6 +247,24 @@
         <!-- Delivers the Study Popups (MCQ + flashcards) and their answers -->
         <receiver
             android:name=".service.StudyPopupReceiver"
+            android:exported="false" />
+
+        <!-- Auto-Reply Bot (v1.23.0): reads incoming SMS for the Study Bot.
+             Exported because the broadcast comes from the system, and guarded
+             by BROADCAST_SMS so only the system can send it. -->
+        <receiver
+            android:name=".service.SmsBotReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Auto-Reply Bot (v1.23.0): "Bhai se baat" — pauses the bot for one
+             contact and shows the Home banner. Fired only from inside the app. -->
+        <receiver
+            android:name=".service.BhaiActionReceiver"
             android:exported="false" />
 
         <!-- Hands content:// uris for files found by the v1.13 storage walk to the

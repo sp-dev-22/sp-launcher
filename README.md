@@ -170,6 +170,26 @@ Each file is JSON — either a plain list, or an object with a `cards` list:
 `front` is required. Give `back` for the answer, or `options` + `correct` (1-based) for an
 MCQ and the back is filled in as `Answer: 1) Jupiter`. `q`/`a` are accepted as aliases.
 
+## What's new in 1.23.0
+
+- **Auto-Reply Bot**: SMS Study Bot (Pushpendra, RBSE Class 6 — menu: Notes,
+  Quiz, Question, Fun, Bhai se baat) aur WhatsApp Personal Bot — har ek ka
+  alag on/off, trigger aur contacts. Dono **OFF by default** hain.
+- **Bhai se baat**: menu me 5 dabate hi bot us contact ke liye ruk jata hai,
+  phone vibrate hota hai aur Home par ek banner lagta hai — taaki bhai ki
+  baat kabhi miss na ho.
+- **Home Widgets on/off**: Progress, Banners, Countdowns, Tasks, Study,
+  Alerts, Checklist, Popups, Goals — har Home widget alag se chhupaya ya
+  dikhaya ja sakta hai (Settings > Home Widgets).
+- **Har feature ka alag launcher entry**: Progress, Banners, Countdowns,
+  Tasks, Study, Alerts, Study Popups aur Goals — har ek app drawer me apni
+  entry se seedha khulta hai. Progress ki entry pehle se on hai, baaki
+  Settings > Home Widgets se on hoti hain.
+- **Permissions, tabhi jab chahiye**: SMS bot on karne par hi RECEIVE_SMS /
+  SEND_SMS maanga jaata hai (replies SMS balance se jaate hain); WhatsApp
+  bot ko Notification access chahiye. Dono bot band hon to koi naya
+  permission nahi maanga jaata.
+
 ## What's new in 1.22.0
 
 - **Progress Bars** (Aaj ka Task widget ki jagah): Home par 7 din ki progress —
