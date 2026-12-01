@@ -134,8 +134,60 @@ data class AiMessage(
     /** Which session this turn belongs to (v1.22.0). Blank = the old single chat. */
     val sessionId: String = "",
     /** Files attached to this turn (v1.22.0). Empty for plain text turns. */
-    val attachments: List<AiAttachment> = emptyList()
+    val attachments: List<AiAttachment> = emptyList(),
+    /** AI-made content (notes/quiz/flashcards/test) attached to this turn (v1.25.0). */
+    val contentIds: List<String> = emptyList()
 )
+
+/**
+ * One thing the AI made in a chat (v1.25.0): notes, a quiz, flashcards or a
+ * test. It is rendered as a widget card inside the chat (title, item count,
+ * Open button) and runs on its own full screen — [AiNotesScreen],
+ * [AiQuizScreen], [AiFlashcardsScreen] or [AiTestScreen]. Stored in
+ * [LauncherPreferences] like everything else, so it survives a restart.
+ */
+data class AiContentItem(
+    /** Notes: the heading (or the whole line when there is no body). */
+    val text: String,
+    /** Quiz / test: the answer options, in order. */
+    val options: List<String> = emptyList(),
+    /** Flashcards: the back of the card. Notes: the body under the heading. */
+    val answer: String = "",
+    /** Quiz / test: the 0-based index of the correct option (-1 = unknown). */
+    val answerIndex: Int = -1
+)
+
+data class AiContentBlock(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    /** One of [AiContentType]. */
+    val type: String,
+    val title: String,
+    val items: List<AiContentItem> = emptyList(),
+    /** Tests only: the time limit in minutes (0 = no limit). */
+    val durationMinutes: Int = 0,
+    val sessionId: String = "",
+    val createdAtMillis: Long = System.currentTimeMillis()
+) {
+    val itemCount: Int get() = items.size
+}
+
+/** The four kinds of AI-made content. */
+object AiContentType {
+    const val NOTES = "notes"
+    const val QUIZ = "quiz"
+    const val FLASHCARDS = "flashcards"
+    const val TEST = "test"
+
+    val ALL = listOf(NOTES, QUIZ, FLASHCARDS, TEST)
+
+    fun label(type: String): String = when (type) {
+        NOTES -> "Notes"
+        QUIZ -> "Quiz"
+        FLASHCARDS -> "Flashcards"
+        TEST -> "Test"
+        else -> "Content"
+    }
+}
 
 /**
  * One fact the AI should remember about the user (v1.22.0). The user writes,

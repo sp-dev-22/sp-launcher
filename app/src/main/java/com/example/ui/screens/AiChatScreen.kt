@@ -58,6 +58,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AiAttachment
 import com.example.data.model.AiChatSession
+import com.example.data.model.AiContentBlock
+import com.example.data.model.AiContentType
 import com.example.data.model.AiMessage
 import com.example.data.repository.AiClient
 import com.example.ui.LauncherViewModel
@@ -70,7 +72,8 @@ private val STARTERS = listOf(
     "Aaj ka study plan banao",
     "RRB exam ka countdown banao",
     "Ek motivation banner banao",
-    "GK ke 5 flashcards banao"
+    "GK ke 5 flashcards banao",
+    "Maths par 25 min ka focus session shuru karo"
 )
 
 private val MODEL_PRESETS = listOf(
@@ -101,6 +104,8 @@ fun AiChatScreen(
     val enabled by viewModel.aiEnabled.collectAsState()
     val apiKey by viewModel.aiApiKey.collectAsState()
     val globalModel by viewModel.aiModel.collectAsState()
+    // v1.25.0: the notes / quiz / flashcards / test blocks the AI made.
+    val aiContents by viewModel.aiContents.collectAsState()
 
     LaunchedEffect(Unit) { viewModel.ensureAiSession() }
 
@@ -241,7 +246,11 @@ fun AiChatScreen(
             }
 
             items(messages, key = { it.id }) { message ->
-                MessageBubble(message)
+                MessageBubble(
+                    message = message,
+                    contents = aiContents.filter { it.id in message.contentIds },
+                    onOpenContent = { id -> viewModel.openAiContent(id) }
+                )
             }
 
             if (sending) {
@@ -445,7 +454,11 @@ private fun SetupNotice(onOpenSettings: () -> Unit) {
 }
 
 @Composable
-private fun MessageBubble(message: AiMessage) {
+private fun MessageBubble(
+    message: AiMessage,
+    contents: List<AiContentBlock> = emptyList(),
+    onOpenContent: (String) -> Unit = {}
+) {
     val isUser = message.fromUser
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -467,6 +480,12 @@ private fun MessageBubble(message: AiMessage) {
                 fontSize = 14.sp,
                 color = MaterialTheme.colorScheme.onSurface
             )
+            // v1.25.0: the notes / quiz / flashcards / test the AI made in
+            // this turn — each one a widget card with an Open button.
+            contents.forEach { block ->
+                Spacer(modifier = Modifier.height(8.dp))
+                AiContentCard(block, onOpen = { onOpenContent(block.id) })
+            }
             if (message.attachments.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(6.dp))
                 message.attachments.forEach { attachment ->
@@ -499,6 +518,52 @@ private fun MessageBubble(message: AiMessage) {
                 fontSize = 9.sp,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
             )
+        }
+    }
+}
+
+/**
+ * One AI-made content block inside the chat (v1.25.0): its type, title and
+ * item count, with an Open button that runs it on its own full screen.
+ */
+@Composable
+private fun AiContentCard(block: AiContentBlock, onOpen: () -> Unit) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("ai_content_card_${block.type}"),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = AiContentType.label(block.type),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = block.title,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "${block.items.size} items" +
+                        if (block.type == AiContentType.TEST && block.durationMinutes > 0)
+                            " · ${block.durationMinutes} min" else "",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                )
+            }
+            TextButton(onClick = onOpen) { Text("Open", fontSize = 13.sp) }
         }
     }
 }

@@ -103,6 +103,7 @@
         <activity android:name=".AlertsActivity" android:exported="true" />
         <activity android:name=".PopupsActivity" android:exported="true" />
         <activity android:name=".GoalsActivity" android:exported="true" />
+        <activity android:name=".FocusActivity" android:exported="true" />
 
         <activity-alias
             android:name=".BannersAlias"
@@ -195,6 +196,20 @@
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
             android:label="Goals — SP Launcher">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".FocusAlias"
+            android:targetActivity=".FocusActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="Focus — SP Launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

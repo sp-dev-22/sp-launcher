@@ -1,6 +1,9 @@
 package com.example.util
 
 import com.example.data.model.AiBannerColors
+import com.example.data.model.AiContentBlock
+import com.example.data.model.AiContentItem
+import com.example.data.model.AiContentType
 import com.example.data.model.AiMemoryItem
 import com.example.data.model.CountdownItem
 import com.example.data.model.TaskPriority
@@ -59,6 +62,41 @@ sealed class AiAction {
         val title: String,
         val targetValue: Double
     ) : AiAction()
+
+    /** One Study Popups flashcard (deck + front + back). */
+    data class AddStudyPopup(
+        val deck: String,
+        val front: String,
+        val back: String
+    ) : AiAction()
+
+    /** A checklist item — stored as a task, shown in the Home Checklist. */
+    data class AddChecklist(
+        val text: String,
+        val dueMillis: Long?,
+        val reminderMillis: Long?
+    ) : AiAction()
+
+    /** One line for the AI's own memory ("RRB NTPC ki taiyari kar raha hoon"). */
+    data class AddAiMemory(val text: String) : AiAction()
+
+    /** Notification texts for one kind: default + alternates (v1.25.0). */
+    data class SetNotificationText(
+        val kind: String,
+        val defaultText: String,
+        val variants: List<String>
+    ) : AiAction()
+
+    /**
+     * A focus session (v1.25.0). The app first creates a dummy Study Manager
+     * entry (course "AI Focus", subject + topic) and links the session to it,
+     * then tracks the minutes subject/topic-wise inside that entry.
+     */
+    data class AddFocusSession(
+        val subject: String,
+        val topic: String,
+        val durationMinutes: Int
+    ) : AiAction()
 }
 
 /** One flashcard the AI wrote: the question and its answer. */
@@ -91,6 +129,8 @@ object AiActions {
     const val MAX_ALERTS = 10
     const val MAX_STUDY_TASKS = 10
     const val MAX_GOALS = 5
+    const val MAX_CONTENTS = 5
+    const val MAX_CONTENT_ITEMS = 50
 
     /** One data type the AI asked for (see [AiData.TYPES]). */
     data class AiDataRequest(val type: String)
@@ -98,7 +138,9 @@ object AiActions {
     data class Parsed(
         val text: String,
         val actions: List<AiAction>,
-        val dataRequests: List<AiDataRequest> = emptyList()
+        val dataRequests: List<AiDataRequest> = emptyList(),
+        /** Notes / quiz / flashcards / test blocks (v1.25.0). */
+        val contents: List<AiContentBlock> = emptyList()
     )
 
     private val FENCE = Regex("```[a-zA-Z]*\\s*([\\s\\S]*?)```")
@@ -122,7 +164,9 @@ object AiActions {
 
         // 2) No fence: some replies end with the bare JSON object. Walk back from the
         //    last '{' until one parses as an actions object.
-        if (block == null && (raw.contains("\"actions\"") || raw.contains("\"data_requests\""))) {
+        if (block == null && (raw.contains("\"actions\"") || raw.contains("\"data_requests\"") ||
+                raw.contains("\"contents\""))
+        ) {
             var index = raw.lastIndexOf('{')
             var attempts = 0
             while (index >= 0 && attempts < 40) {
@@ -141,9 +185,131 @@ object AiActions {
 
         val actions = readActions(block)
         val requests = readDataRequests(block)
+        val contents = readContents(block)
         val fallback = block.optString("reply", "").ifBlank { block.optString("say", "") }
         val text = display.ifBlank { fallback }.trim()
-        return Parsed(text, actions, requests)
+        return Parsed(text, actions, requests, contents)
+    }
+
+    // ------------------------------------------------------------- contents
+
+    /**
+     * Reads the "contents" array (v1.25.0): one entry per notes / quiz /
+     * flashcards / test block the AI made. Each entry is a widget card in the
+     * chat and opens its own full screen. Validated like actions: a bad type,
+     * an empty title or an empty item list is dropped, never guessed.
+     *
+     * {"contents":[
+     *   {"type":"notes","title":"Sangya ke notes","items":[
+     *     {"heading":"Sangya kya hai?","body":"Naam ko Sangya kehte hain."}]},
+     *   {"type":"quiz","title":"Maths Quiz","items":[
+     *     {"q":"2 + 2 = ?","options":["3","4","5"],"answer":1}]},
+     *   {"type":"flashcards","title":"GK Cards","items":[
+     *     {"front":"Capital of India?","back":"New Delhi"}]},
+     *   {"type":"test","title":"Hindi Test","duration":10,"items":[
+     *     {"q":"...","options":["a","b"],"answer":0}]}
+     * ]}
+     */
+    private fun readContents(block: JSONObject): List<AiContentBlock> {
+        val array = block.optJSONArray("contents") ?: return emptyList()
+        val out = mutableListOf<AiContentBlock>()
+        for (i in 0 until array.length()) {
+            if (out.size >= MAX_CONTENTS) break
+            val entry = array.optJSONObject(i) ?: continue
+            val type = entry.optString("type").trim().lowercase()
+            if (type !in AiContentType.ALL) continue
+            val title = entry.optString("title").trim()
+            if (title.isBlank()) continue
+            val itemsArray = entry.optJSONArray("items") ?: continue
+            val items = mutableListOf<AiContentItem>()
+            for (j in 0 until itemsArray.length()) {
+                if (items.size >= MAX_CONTENT_ITEMS) break
+                val itemObj = itemsArray.optJSONObject(j)
+                if (itemObj == null) {
+                    // Notes accept plain strings: {"items":["Ek line", "Doosri line"]}
+                    val line = itemsArray.optString(j, "").trim()
+                    if (line.isNotBlank()) items.add(AiContentItem(text = line))
+                    continue
+                }
+                when (type) {
+                    AiContentType.NOTES -> {
+                        val heading = firstNonBlank(
+                            itemObj.optString("heading"), itemObj.optString("text"),
+                            itemObj.optString("title")
+                        )?.trim() ?: continue
+                        if (heading.isBlank()) continue
+                        items.add(
+                            AiContentItem(
+                                text = heading,
+                                answer = firstNonBlank(
+                                    itemObj.optString("body"), itemObj.optString("detail"),
+                                    itemObj.optString("back")
+                                ).orEmpty()
+                            )
+                        )
+                    }
+
+                    AiContentType.FLASHCARDS -> {
+                        val front = firstNonBlank(
+                            itemObj.optString("front"), itemObj.optString("q"),
+                            itemObj.optString("text")
+                        )?.trim() ?: continue
+                        if (front.isBlank()) continue
+                        items.add(
+                            AiContentItem(
+                                text = front,
+                                answer = firstNonBlank(
+                                    itemObj.optString("back"), itemObj.optString("a"),
+                                    itemObj.optString("answer")
+                                ).orEmpty()
+                            )
+                        )
+                    }
+
+                    AiContentType.QUIZ, AiContentType.TEST -> {
+                        val question = firstNonBlank(
+                            itemObj.optString("q"), itemObj.optString("question"),
+                            itemObj.optString("text")
+                        )?.trim() ?: continue
+                        if (question.isBlank()) continue
+                        val options = mutableListOf<String>()
+                        val opts = itemObj.optJSONArray("options")
+                        if (opts != null) {
+                            for (k in 0 until opts.length()) {
+                                options.add(opts.optString(k, ""))
+                            }
+                        }
+                        val cleanOptions = options.map { it.trim() }.filter { it.isNotEmpty() }
+                        if (cleanOptions.size < 2) continue
+                        val answerIndex = when {
+                            itemObj.has("answer") && itemObj.opt("answer") is Number ->
+                                itemObj.optInt("answer", -1)
+                            itemObj.optString("answer", "").isNotBlank() ->
+                                cleanOptions.indexOf(itemObj.optString("answer", "").trim())
+                            else -> -1
+                        }
+                        items.add(
+                            AiContentItem(
+                                text = question,
+                                options = cleanOptions,
+                                answerIndex = answerIndex
+                            )
+                        )
+                    }
+                }
+            }
+            if (items.isEmpty()) continue
+            out.add(
+                AiContentBlock(
+                    type = type,
+                    title = title,
+                    items = items,
+                    durationMinutes = entry.optInt("duration", entry.optInt("durationMinutes", 0))
+                        .coerceIn(0, 180)
+                )
+            )
+        }
+        return out
     }
 
     // ------------------------------------------------------------- internals
@@ -151,7 +317,9 @@ object AiActions {
     private fun parseObject(text: String): JSONObject? {
         return try {
             val obj = JSONObject(text)
-            if (obj.optJSONArray("actions") != null || obj.optJSONArray("data_requests") != null) obj else null
+            if (obj.optJSONArray("actions") != null || obj.optJSONArray("data_requests") != null ||
+                obj.optJSONArray("contents") != null
+            ) obj else null
         } catch (_: Exception) {
             null
         }
@@ -304,6 +472,73 @@ object AiActions {
                     )
                     goals++
                 }
+
+                // v1.25.0: save into the rest of the app — study popups,
+                // checklist, AI memory, notification texts, focus sessions.
+                "study_popup", "study-popup", "popup" -> {
+                    val front = firstNonBlank(entry.optString("front"), entry.optString("q"))?.trim()
+                        ?: continue
+                    if (front.isBlank()) continue
+                    actions.add(
+                        AiAction.AddStudyPopup(
+                            deck = entry.optString("deck").trim().ifBlank { "AI Deck" },
+                            front = front,
+                            back = firstNonBlank(entry.optString("back"), entry.optString("a"))
+                                ?.trim().orEmpty()
+                        )
+                    )
+                }
+
+                "checklist" -> {
+                    val text = firstNonBlank(entry.optString("text"), entry.optString("title"))?.trim()
+                        ?: continue
+                    if (text.isBlank()) continue
+                    actions.add(
+                        AiAction.AddChecklist(
+                            text = text,
+                            dueMillis = parseDateField(entry, "due", "dueDate"),
+                            reminderMillis = parseDateField(entry, "reminder", "reminderDate")
+                        )
+                    )
+                }
+
+                "memory" -> {
+                    val text = entry.optString("text").trim()
+                    if (text.isBlank()) continue
+                    actions.add(AiAction.AddAiMemory(text = text))
+                }
+
+                "notification_text", "notification-text", "set_notification_text" -> {
+                    val kind = entry.optString("kind").trim().lowercase()
+                    if (kind.isBlank()) continue
+                    val variants = mutableListOf<String>()
+                    val arr = entry.optJSONArray("variants")
+                    if (arr != null) {
+                        for (v in 0 until arr.length()) variants.add(arr.optString(v, ""))
+                    }
+                    actions.add(
+                        AiAction.SetNotificationText(
+                            kind = kind,
+                            defaultText = entry.optString("default", entry.optString("text", "")).trim(),
+                            variants = variants
+                        )
+                    )
+                }
+
+                "focus", "focus_session", "focus-session" -> {
+                    val subject = entry.optString("subject").trim()
+                    val topic = entry.optString("topic").trim()
+                    if (subject.isBlank() && topic.isBlank()) continue
+                    val minutes = entry.optInt("minutes", entry.optInt("durationMinutes", 25))
+                        .coerceIn(1, 480)
+                    actions.add(
+                        AiAction.AddFocusSession(
+                            subject = subject.ifBlank { "General" },
+                            topic = topic.ifBlank { subject.ifBlank { "General" } },
+                            durationMinutes = minutes
+                        )
+                    )
+                }
             }
         }
         return actions
@@ -379,10 +614,26 @@ object AiPrompts {
         builder.appendLine("  {\"type\":\"alert\",\"title\":\"Fees bharni hai\",\"content\":\"Kal subah 10 baje\",\"reminder\":\"18/12/2026\"},")
         builder.appendLine("  {\"type\":\"study_task\",\"course\":\"RRB NTPC\",\"subject\":\"Maths\",\"topic\":\"Algebra\",\"class\":\"Chapter 3 khatam karo\",\"deadline\":\"22/12/2026\"},")
         builder.appendLine("  {\"type\":\"goal\",\"title\":\"Roz 2 litre paani\",\"target\":2},")
-        builder.appendLine("  {\"type\":\"cards\",\"deck\":\"AI: GK\",\"cards\":[{\"front\":\"Capital of India?\",\"back\":\"New Delhi\"}]}")
+        builder.appendLine("  {\"type\":\"cards\",\"deck\":\"AI: GK\",\"cards\":[{\"front\":\"Capital of India?\",\"back\":\"New Delhi\"}]},")
+        builder.appendLine("  {\"type\":\"study_popup\",\"deck\":\"AI: GK\",\"front\":\"Capital of India?\",\"back\":\"New Delhi\"},")
+        builder.appendLine("  {\"type\":\"checklist\",\"text\":\"Maths ke 20 sawal\",\"due\":\"20/12/2026\"},")
+        builder.appendLine("  {\"type\":\"memory\",\"text\":\"RRB NTPC ki taiyari kar raha hoon, Maths weak hai\"},")
+        builder.appendLine("  {\"type\":\"notification_text\",\"kind\":\"alert_reminder\",\"default\":\"Alert ka time ho gaya: {title}\",\"variants\":[\"Chalo, {title} ka time hai!\",\"Yaad dila raha hoon: {title}\"]},")
+        builder.appendLine("  {\"type\":\"focus\",\"subject\":\"Maths\",\"topic\":\"Algebra\",\"minutes\":25}")
         builder.appendLine("]}")
         builder.appendLine("```")
-        builder.appendLine("Rules for the block: dates as dd/mm/yyyy; colour one of blue, pink, green, orange, purple, grey; at most 10 countdowns, 5 banners, 10 tasks, 10 alerts, 10 study tasks, 5 goals and 60 cards per reply. Never put JSON in the reply when the user did not ask for a change.")
+        builder.appendLine("Rules for the block: dates as dd/mm/yyyy; colour one of blue, pink, green, orange, purple, grey; at most 10 countdowns, 5 banners, 10 tasks, 10 alerts, 10 study tasks, 5 goals and 60 cards per reply. Notification kinds: study_reminder, study_deadline, study_popup, alert_reminder, checklist_reminder, task_reminder, ai_created, ai_banner, bhai — \"{title}\" in a notification text is replaced with the item's title. A focus action first creates a Study Manager entry for the subject/topic and starts a focus session on it. Never put JSON in the reply when the user did not ask for a change.")
+        builder.appendLine()
+        builder.appendLine("When the user asks for notes, a quiz, flashcards or a test, build them as content blocks in the same JSON block, under \"contents\" — they appear as cards in the chat and open on their own screens:")
+        builder.appendLine("```json")
+        builder.appendLine("{\"contents\":[")
+        builder.appendLine("  {\"type\":\"notes\",\"title\":\"Sangya ke notes\",\"items\":[{\"heading\":\"Sangya kya hai?\",\"body\":\"Kisi vyakti, jagah ya cheez ke naam ko Sangya kehte hain.\"}]},")
+        builder.appendLine("  {\"type\":\"quiz\",\"title\":\"Maths Quiz\",\"items\":[{\"q\":\"2 + 2 = ?\",\"options\":[\"3\",\"4\",\"5\"],\"answer\":1}]},")
+        builder.appendLine("  {\"type\":\"flashcards\",\"title\":\"GK Cards\",\"items\":[{\"front\":\"Capital of India?\",\"back\":\"New Delhi\"}]},")
+        builder.appendLine("  {\"type\":\"test\",\"title\":\"Hindi Test\",\"duration\":10,\"items\":[{\"q\":\"...\",\"options\":[\"a\",\"b\"],\"answer\":0}]}")
+        builder.appendLine("]}")
+        builder.appendLine("```")
+        builder.appendLine("Rules for contents: at most 5 blocks and 50 items per reply; quiz/test items need at least 2 options and \"answer\" is the 0-based index of the correct option; test \"duration\" is minutes (0 = no limit).")
         builder.appendLine()
         builder.appendLine("If you need data that was not sent to you, do not guess it — ask for it in the same JSON block, with data_requests, and wait for the answer before you act. Available types: ${AiData.TYPES.joinToString(", ")}. Example: {\"data_requests\":[{\"type\":\"tasks\"},{\"type\":\"study\"}]}. You may combine data_requests and actions in one block only when the actions do not depend on the requested data; otherwise send only data_requests first, then act on the answer in your next reply.")
         return builder.toString()

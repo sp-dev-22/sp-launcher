@@ -12,7 +12,9 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.data.model.NotificationTextKind
 import com.example.data.repository.LauncherPreferences
+import com.example.data.repository.NotificationTextHelper
 import com.example.util.RepeatSchedule
 
 /**
@@ -40,6 +42,12 @@ class AlertReminderReceiver : BroadcastReceiver() {
         val title = intent.getStringExtra(AlertReminderScheduler.EXTRA_TITLE) ?: "Alert"
         val message = intent.getStringExtra(AlertReminderScheduler.EXTRA_MESSAGE).orEmpty()
 
+        // v1.25.0: the message rotates through the stored "alert_reminder"
+        // variants, falling back to the scheduled text when nothing is set.
+        val resolvedMessage = NotificationTextHelper.resolve(
+            LauncherPreferences(context), NotificationTextKind.ALERT_REMINDER, message, title = title
+        )
+
         AlertReminderScheduler.ensureChannel(context)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -62,8 +70,8 @@ class AlertReminderReceiver : BroadcastReceiver() {
         val notification = NotificationCompat.Builder(context, AlertReminderScheduler.CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_focus)
             .setContentTitle(title)
-            .setContentText(message)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setContentText(resolvedMessage)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(resolvedMessage))
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(contentPi)

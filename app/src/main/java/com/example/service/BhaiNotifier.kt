@@ -13,7 +13,9 @@ import androidx.core.app.NotificationManagerCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.data.model.AiBanner
+import com.example.data.model.NotificationTextKind
 import com.example.data.repository.LauncherPreferences
+import com.example.data.repository.NotificationTextHelper
 
 /**
  * "Bhai se baat" (v1.23.0, free text in v1.24.0): when a contact writes
@@ -115,11 +117,15 @@ object BhaiNotifier {
 
         val title = "$contactName baat karna chahta hai"
         val text = "Bhai se baat — bot paused hai. Resume karne ke liye Resume dabao."
+        // v1.25.0: the text rotates through the stored "bhai" variants.
+        val resolvedText = NotificationTextHelper.resolve(
+            LauncherPreferences(context), NotificationTextKind.BHAI, text, title = contactName
+        )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_focus)
             .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentText(resolvedText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(resolvedText))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(openPending)

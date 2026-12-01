@@ -30,19 +30,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Widget settings (v1.23.1): every Home widget on/off, what the Date widget
- * opens, and which features also get their own launcher entry — all in this
- * one sheet, so there is a single Widgets entry in Settings.
+ * Widget settings (v1.25.0): exactly eleven Home widget toggles, in this
+ * order — Date, Time, Date Opens, Study Manager, Tasks, Alerts, Checklist,
+ * Goals, Banners, Countdowns, Progress — plus which features also get their
+ * own launcher entry. Nothing else is a Home widget: the Study Popups toggle
+ * left in v1.25.0 (its rows live inside the Progress Bars card), so Home only
+ * ever shows these eleven.
  *
- * The v1.23.0 widget keys ("progress", "banners", "countdowns", "checklist",
- * "popups") and launcher-alias keys ride in [widgetVisibility] /
- * [launcherAliases] and are toggled through [onToggleWidgetVisible] /
- * [onToggleLauncherAlias]. Clock, Date, Alerts, Tasks, Study Due and Goals
- * keep their own (older) toggles above, which the caller wires to the same
- * stored settings — so a widget appears exactly once here. Progress has no
- * launcher toggle: since v1.23.2 it is not a drawer app at all — it lives in
- * Settings > Apps — so there is no Progress launcher row here. Its Progress
- * Bars widget toggle above is the only Progress switch.
+ * The v1.23.0 widget keys ("progress", "banners", "countdowns", "checklist")
+ * and launcher-alias keys ride in [widgetVisibility] / [launcherAliases]
+ * and are toggled through [onToggleWidgetVisible] / [onToggleLauncherAlias].
+ * Clock, Date, Alerts, Tasks, Study Manager and Goals keep their own (older)
+ * toggles above, which the caller wires to the same stored settings — so a
+ * widget appears exactly once here. Progress has no launcher toggle: since
+ * v1.23.2 it is not a drawer app at all — it lives in Settings > Apps — so
+ * there is no Progress launcher row here. Its Progress Bars widget toggle
+ * above is the only Progress switch.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -116,8 +119,11 @@ fun WidgetsManagementSheet(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            ToggleRow("Show Clock (Time)", showTime, onToggleShowTime)
+            // v1.25.0: exactly these eleven toggles, in this order — Date,
+            // Time, Date Opens, Study Manager, Tasks, Alerts, Checklist,
+            // Goals, Banners, Countdowns, Progress. Nothing else.
             ToggleRow("Show Date", showDate, onToggleShowDate)
+            ToggleRow("Show Clock (Time)", showTime, onToggleShowTime)
             // Date widget tap target (v1.15.0): the in-app Calendar, or the
             // system Calendar app. Only shown while the Date widget is on —
             // the choice means nothing when the widget is hidden.
@@ -137,15 +143,15 @@ fun WidgetsManagementSheet(
                 }
                 Spacer(modifier = Modifier.height(4.dp))
             }
-            ToggleRow("Show Alerts Widget", showAlerts, onToggleShowAlerts)
+            ToggleRow("Show Study Manager", showStudyDue, onToggleShowStudyDue)
             ToggleRow("Show Tasks Widget", showTasks, onToggleShowTasks)
-            ToggleRow("Show Study Manager Status", showStudyDue, onToggleShowStudyDue)
-            ToggleRow("Show Goals Widget", showGoals, onToggleShowGoals)
+            ToggleRow("Show Alerts Widget", showAlerts, onToggleShowAlerts)
             ToggleRow(
-                "Show Progress Bars",
-                widgetVisibility["progress"] ?: true,
-                { onToggleWidgetVisible("progress", it) }
+                "Show Checklist",
+                widgetVisibility["checklist"] ?: true,
+                { onToggleWidgetVisible("checklist", it) }
             )
+            ToggleRow("Show Goals Widget", showGoals, onToggleShowGoals)
             ToggleRow(
                 "Show Banners Widget",
                 widgetVisibility["banners"] ?: true,
@@ -157,14 +163,9 @@ fun WidgetsManagementSheet(
                 { onToggleWidgetVisible("countdowns", it) }
             )
             ToggleRow(
-                "Show Checklist",
-                widgetVisibility["checklist"] ?: true,
-                { onToggleWidgetVisible("checklist", it) }
-            )
-            ToggleRow(
-                "Show Study Popups Widget",
-                widgetVisibility["popups"] ?: true,
-                { onToggleWidgetVisible("popups", it) }
+                "Show Progress Bars",
+                widgetVisibility["progress"] ?: true,
+                { onToggleWidgetVisible("progress", it) }
             )
 
             TextButton(onClick = onOpenGoals) {
@@ -256,6 +257,16 @@ fun WidgetsManagementSheet(
                         checked = launcherAliases["goals"] ?: false,
                         onCheckedChange = { onToggleLauncherAlias("goals", it) },
                         modifier = Modifier.testTag("launcher_switch_goals")
+                    )
+                }
+            )
+            LauncherRow(
+                label = "Focus app",
+                trailing = {
+                    Switch(
+                        checked = launcherAliases["focus"] ?: false,
+                        onCheckedChange = { onToggleLauncherAlias("focus", it) },
+                        modifier = Modifier.testTag("launcher_switch_focus")
                     )
                 }
             )

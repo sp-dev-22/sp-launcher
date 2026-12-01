@@ -14,6 +14,9 @@ import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.data.model.AiBanner
+import com.example.data.model.NotificationTextKind
+import com.example.data.repository.LauncherPreferences
+import com.example.data.repository.NotificationTextHelper
 
 /**
  * The notification banner (v1.21.0): a banner the AI chat wrote, delivered as a
@@ -53,11 +56,21 @@ object BannerNotifier {
         )
 
         val text = banner.body.ifBlank { banner.title }
+        // v1.25.0: an AI-made banner's text rotates through the stored
+        // "ai_banner" variants ("{title}" = the banner title); a banner the
+        // user wrote keeps its own text.
+        val resolvedText = if (banner.createdByAi) {
+            NotificationTextHelper.resolve(
+                LauncherPreferences(context), NotificationTextKind.AI_BANNER, text, title = banner.title
+            )
+        } else {
+            text
+        }
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_focus)
             .setContentTitle(banner.title)
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentText(resolvedText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(resolvedText))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .setContentIntent(pending)

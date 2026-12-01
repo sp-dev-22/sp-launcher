@@ -40,6 +40,7 @@ import com.example.ui.screens.AppLockScreen
 import com.example.ui.screens.AutoAnimationsScreen
 import com.example.ui.screens.AutoReplyBotScreen
 import com.example.ui.screens.AiChatScreen
+import com.example.ui.screens.AiContentScreen
 import com.example.ui.screens.AiMemoryScreen
 import com.example.ui.screens.AiSettingsScreen
 import com.example.ui.screens.BackupRestoreScreen
@@ -48,9 +49,11 @@ import com.example.ui.screens.CalendarScreen
 import com.example.ui.screens.CardsScreen
 import com.example.ui.screens.CountdownsScreen
 import com.example.ui.screens.DrawerScreen
+import com.example.ui.screens.FocusScreen
 import com.example.ui.screens.GoalsScreen
 import com.example.ui.screens.HiddenAppsScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.NotificationTextsScreen
 import com.example.ui.screens.PracticeScreen
 import com.example.ui.screens.ProgressScreen
 import com.example.ui.screens.SearchScreen
@@ -157,6 +160,10 @@ fun MainScreen(
     val showProgress by viewModel.showProgress.collectAsState()
     val widgetVisibility by viewModel.widgetVisibility.collectAsState()
     val launcherAliases by viewModel.launcherAliases.collectAsState()
+    // v1.25.0: Focus, Notification Texts, and the AI content viewer.
+    val showFocus by viewModel.showFocus.collectAsState()
+    val showNotificationTexts by viewModel.showNotificationTexts.collectAsState()
+    val openAiContent by viewModel.openAiContent.collectAsState()
     val studyProgress by viewModel.studyProgress.collectAsState()
     val autoNight by viewModel.autoNightMode.collectAsState()
     val nightStart by viewModel.nightStartMinutes.collectAsState()
@@ -201,7 +208,8 @@ fun MainScreen(
         showAlertsScreen || showTasksScreen || showSupport || showSearch ||
         showHiddenApps || showPractice || showAppLock || showAutoAnimations ||
         showCountdowns || showBanners || showAiChat || showAiSettings || showAiMemory ||
-        showAutoReplyBot || showProgress ||
+        showAutoReplyBot || showProgress || showFocus || showNotificationTexts ||
+        openAiContent != null ||
         unlockedReward != null
 
     val currentTheme = LauncherTheme.fromKey(themeKey)
@@ -219,11 +227,15 @@ fun MainScreen(
             showGoals || showAlertsScreen || showTasksScreen || showSupport || showSearch ||
             showHiddenApps || showPractice || showAutoAnimations || showAppLock ||
             showCountdowns || showBanners || showAiChat || showAiSettings || showAiMemory ||
-            showAutoReplyBot || showProgress ||
+            showAutoReplyBot || showProgress || showFocus || showNotificationTexts ||
+            openAiContent != null ||
             unlockedReward != null
     ) {
         when {
             unlockedReward != null -> viewModel.dismissReward()
+            openAiContent != null -> viewModel.setOpenAiContent(null)
+            showNotificationTexts -> viewModel.setShowNotificationTexts(false)
+            showFocus -> viewModel.setShowFocus(false)
             showAiMemory -> viewModel.setShowAiMemory(false)
             showAiSettings -> viewModel.setShowAiSettings(false)
             showAiChat -> viewModel.setShowAiChat(false)
@@ -293,6 +305,9 @@ fun MainScreen(
                             onOpenAiChat = { viewModel.setShowAiChat(true) },
                             onOpenAiSettings = { viewModel.setShowAiSettings(true) },
                             onOpenAutoReplyBot = { viewModel.setShowAutoReplyBot(true) },
+                            onOpenChecklist = { viewModel.setShowTasksScreen(true) },
+                            onOpenFocus = { viewModel.setShowFocus(true) },
+                            onOpenNotificationTexts = { viewModel.setShowNotificationTexts(true) },
                             onSetDefaultLauncher = onSetDefaultLauncher,
                             backupWarning = backupWarning,
                             badgesEnabled = badgeListenerEnabled,
@@ -364,11 +379,14 @@ fun MainScreen(
                             countdowns = countdowns,
                             onOpenCountdowns = { viewModel.setShowCountdowns(true) },
                             // v1.23.0: widget visibility — off means hidden.
+                            // v1.25.0: the Study Popups rows inside the
+                            // Progress card have no toggle any more — they are
+                            // always part of the Progress widget.
                             showProgress = widgetVisibility["progress"] ?: true,
                             showBannersWidget = widgetVisibility["banners"] ?: true,
                             showCountdownsWidget = widgetVisibility["countdowns"] ?: true,
                             showChecklist = widgetVisibility["checklist"] ?: true,
-                            showPopupsRow = widgetVisibility["popups"] ?: true,
+                            showPopupsRow = true,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -613,7 +631,35 @@ fun MainScreen(
                     onOpenTasks = { viewModel.setShowTasksScreen(true) },
                     onOpenAlerts = { viewModel.setShowAlertsScreen(true) },
                     onOpenStudyManager = { viewModel.setShowStudyManager(true) },
-                    onOpenStudyPopups = { viewModel.setShowStudyPopups(true) }
+                    onOpenStudyPopups = { viewModel.setShowStudyPopups(true) },
+                    onOpenFocus = { viewModel.setShowFocus(true) }
+                )
+            }
+
+            // v1.25.0: Focus, Notification Texts, and the AI content viewer.
+            if (showFocus) {
+                FocusScreen(
+                    viewModel = viewModel,
+                    onBack = { viewModel.setShowFocus(false) },
+                    onOpenProgress = {
+                        viewModel.setShowFocus(false)
+                        viewModel.setShowProgress(true)
+                    }
+                )
+            }
+
+            if (showNotificationTexts) {
+                NotificationTextsScreen(
+                    viewModel = viewModel,
+                    onBack = { viewModel.setShowNotificationTexts(false) }
+                )
+            }
+
+            openAiContent?.let { block ->
+                AiContentScreen(
+                    block = block,
+                    viewModel = viewModel,
+                    onBack = { viewModel.setOpenAiContent(null) }
                 )
             }
 

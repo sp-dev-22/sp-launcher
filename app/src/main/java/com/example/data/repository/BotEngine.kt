@@ -6,7 +6,6 @@ import com.example.data.model.AiMessage
 import com.example.data.model.BotChannel
 import com.example.data.model.BotContactState
 import com.example.data.model.BotLogEntry
-import com.example.data.model.BotMemoryItem
 import com.example.data.model.BotProfile
 import com.example.util.DailyFocus
 import com.example.util.PhoneNumbers
@@ -393,10 +392,6 @@ object BotEngine {
     ): List<String> {
         val memory = memorySummary(prefs, profile.id, state.phone)
         val answer = askGemini(prefs, profile, text, memory)
-        addMemoryIfNew(
-            prefs, profile.id, state.phone,
-            "${state.phone} ne sawaal poochha: ${text.trim().take(60)}"
-        )
         val replies = mutableListOf<String>()
         if (isFirst && profile.channel == BotChannel.WHATSAPP) replies.add(WHATSAPP_INTRO_TEXT)
         replies.add(answer)
@@ -437,24 +432,26 @@ object BotEngine {
     // ------------------------------------------------------------- memory / logs
 
     /**
-     * The memory that shapes one reply: the bot's user-added lines (all of
-     * them — they are the bot's knowledge) first, then the newest notes
-     * about this contact. Bot-level lines have a blank phone, so they apply
+     * The memory that shapes one reply: the bot's user-added lines first
+     * (all of them, newest last, up to 15 — they are the bot's knowledge and
+     * must never be pushed out), then the newest bot notes about this
+     * contact (up to 5). Bot-level lines have a blank phone, so they apply
      * to every contact of the bot.
+     *
+     * v1.25.0 fix: the old code took the last 12 lines of (user lines +
+     * auto lines) together, so the user's oldest lines silently fell out of
+     * the prompt once the list grew — and every question was auto-logged as
+     * a memory line ("X ne sawaal poochha: ..."), which flooded the 200-line
+     * cap and evicted the user's own lines from storage itself. Questions
+     * are conversation, not memory: nothing is auto-written any more, and
+     * user lines always win their prompt slots.
      */
     private fun memorySummary(prefs: LauncherPreferences, profileId: String, phone: String): String {
         val all = prefs.botMemory.value
             .filter { it.profileId == profileId && (it.phone.isBlank() || it.phone == phone) }
-        val userLines = all.filter { it.addedByUser }
+        val userLines = all.filter { it.addedByUser }.takeLast(15)
         val autoLines = all.filter { !it.addedByUser }.takeLast(5)
-        return (userLines + autoLines).takeLast(12).joinToString("; ") { it.text }
-    }
-
-    /** Adds a memory line unless it repeats the contact's last one. */
-    private fun addMemoryIfNew(prefs: LauncherPreferences, profileId: String, phone: String, line: String) {
-        val last = prefs.botMemory.value.lastOrNull { it.profileId == profileId && it.phone == phone }
-        if (last?.text == line) return
-        prefs.addBotMemory(BotMemoryItem(profileId = profileId, phone = phone, text = line))
+        return (userLines + autoLines).joinToString("; ") { it.text }
     }
 
     private fun log(prefs: LauncherPreferences, profileId: String, phone: String, direction: String, text: String) {

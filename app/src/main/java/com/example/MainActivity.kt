@@ -77,6 +77,7 @@ open class MainActivity : ComponentActivity() {
             "AlertsActivity" -> "alerts"
             "PopupsActivity" -> "popups"
             "GoalsActivity" -> "goals"
+            "FocusActivity" -> "focus"
             else -> return
         }
         viewModel.openDeepLink(screen)
@@ -166,3 +167,4 @@ class StudyActivity : MainActivity()
 class AlertsActivity : MainActivity()
 class PopupsActivity : MainActivity()
 class GoalsActivity : MainActivity()
+class FocusActivity : MainActivity()

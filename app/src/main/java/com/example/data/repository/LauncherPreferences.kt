@@ -15,7 +15,12 @@ import com.example.data.model.BotKeys
 import com.example.data.model.BotLogEntry
 import com.example.data.model.BotMemoryItem
 import com.example.data.model.BotProfile
+import com.example.data.model.AiContentBlock
+import com.example.data.model.AiContentItem
 import com.example.data.model.AiMessage
+import com.example.data.model.NotificationTextSet
+import com.example.data.model.FocusPreset
+import com.example.data.model.FocusSession
 import com.example.data.model.AppGroup
 import com.example.data.model.CountdownItem
 import com.example.data.model.FavoriteSlots
@@ -340,6 +345,25 @@ class LauncherPreferences(context: Context) {
 
     private val _launcherAliases = MutableStateFlow(loadLauncherAliases())
     val launcherAliases: StateFlow<Map<String, Boolean>> = _launcherAliases.asStateFlow()
+
+    // ---- Focus (v1.25.0): presets and recorded sessions. ----
+
+    private val _focusPresets = MutableStateFlow(loadFocusPresets())
+    val focusPresets: StateFlow<List<FocusPreset>> = _focusPresets.asStateFlow()
+
+    private val _focusSessions = MutableStateFlow(loadFocusSessions())
+    val focusSessions: StateFlow<List<FocusSession>> = _focusSessions.asStateFlow()
+
+    // ---- AI-made content (v1.25.0): notes / quiz / flashcards / test blocks. ----
+
+    private val _aiContents = MutableStateFlow(loadAiContents())
+    val aiContents: StateFlow<List<AiContentBlock>> = _aiContents.asStateFlow()
+
+    // ---- Notification text variants (v1.25.0): per-kind default + alternates. ----
+
+    private val _notificationTexts = MutableStateFlow(loadNotificationTexts())
+    val notificationTexts: StateFlow<Map<String, NotificationTextSet>> =
+        _notificationTexts.asStateFlow()
 
     fun setNightMode(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_NIGHT_MODE, enabled).apply()
@@ -761,7 +785,10 @@ class LauncherPreferences(context: Context) {
                 list.add(
                     BotMemoryItem(
                         id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
-                        profileId = o.optString("profileId", ""),
+                        // v1.25.0 migration: memory saved before bots had ids
+                        // (blank profileId) belonged to the one SMS bot — it
+                        // now belongs to "sms", so it is not silently lost.
+                        profileId = o.optString("profileId", "").ifBlank { "sms" },
                         phone = o.optString("phone", ""),
                         text = text,
                         addedByUser = o.optBoolean("addedByUser", false),
@@ -889,6 +916,315 @@ class LauncherPreferences(context: Context) {
             while (keys.hasNext()) {
                 val k = keys.next()
                 map[k] = obj.optBoolean(k, false)
+            }
+            map
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    // ---- Focus (v1.25.0) ----
+
+    fun saveFocusPresets(list: List<FocusPreset>) {
+        val array = JSONArray()
+        for (p in list) {
+            array.put(
+                JSONObject().apply {
+                    put("id", p.id)
+                    put("name", p.name)
+                    put("durationMinutes", p.durationMinutes)
+                    put("subject", p.subject)
+                    put("topic", p.topic)
+                    put("createdAtMillis", p.createdAtMillis)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_FOCUS_PRESETS, array.toString()).apply()
+        _focusPresets.value = list
+    }
+
+    fun addFocusPreset(preset: FocusPreset) {
+        saveFocusPresets(_focusPresets.value + preset)
+    }
+
+    fun updateFocusPreset(preset: FocusPreset) {
+        saveFocusPresets(_focusPresets.value.map { if (it.id == preset.id) preset else it })
+    }
+
+    fun deleteFocusPreset(id: String) {
+        saveFocusPresets(_focusPresets.value.filterNot { it.id == id })
+    }
+
+    private fun loadFocusPresets(): List<FocusPreset> {
+        val raw = prefs.getString(KEY_FOCUS_PRESETS, null) ?: return FocusPreset.defaults()
+        return try {
+            val array = JSONArray(raw)
+            val list = mutableListOf<FocusPreset>()
+            for (i in 0 until array.length()) {
+                val o = array.getJSONObject(i)
+                val name = o.optString("name", "")
+                if (name.isBlank()) continue
+                list.add(
+                    FocusPreset(
+                        id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+                        name = name,
+                        durationMinutes = o.optInt("durationMinutes", 25).coerceIn(1, 480),
+                        subject = o.optString("subject", ""),
+                        topic = o.optString("topic", ""),
+                        createdAtMillis = o.optLong("createdAtMillis", 0L)
+                    )
+                )
+            }
+            if (list.isEmpty()) FocusPreset.defaults() else list
+        } catch (_: Exception) {
+            FocusPreset.defaults()
+        }
+    }
+
+    fun saveFocusSessions(list: List<FocusSession>) {
+        val array = JSONArray()
+        for (s in list) {
+            array.put(
+                JSONObject().apply {
+                    put("id", s.id)
+                    s.presetId?.let { put("presetId", it) }
+                    s.studyTaskId?.let { put("studyTaskId", it) }
+                    put("subject", s.subject)
+                    put("topic", s.topic)
+                    put("startedAtMillis", s.startedAtMillis)
+                    s.endedAtMillis?.let { put("endedAtMillis", it) }
+                    put("durationMinutes", s.durationMinutes)
+                    put("completed", s.completed)
+                    put("createdAtMillis", s.createdAtMillis)
+                }
+            )
+        }
+        prefs.edit().putString(KEY_FOCUS_SESSIONS, array.toString()).apply()
+        _focusSessions.value = list
+    }
+
+    fun addFocusSession(session: FocusSession) {
+        saveFocusSessions((_focusSessions.value + session).takeLast(MAX_FOCUS_SESSIONS))
+    }
+
+    fun deleteFocusSession(id: String) {
+        saveFocusSessions(_focusSessions.value.filterNot { it.id == id })
+    }
+
+    private fun loadFocusSessions(): List<FocusSession> {
+        val raw = prefs.getString(KEY_FOCUS_SESSIONS, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            val list = mutableListOf<FocusSession>()
+            for (i in 0 until array.length()) {
+                val o = array.getJSONObject(i)
+                list.add(
+                    FocusSession(
+                        id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+                        presetId = o.optString("presetId", "").ifBlank { null },
+                        studyTaskId = o.optString("studyTaskId", "").ifBlank { null },
+                        subject = o.optString("subject", ""),
+                        topic = o.optString("topic", ""),
+                        startedAtMillis = o.optLong("startedAtMillis", 0L),
+                        endedAtMillis = if (o.has("endedAtMillis")) o.optLong("endedAtMillis") else null,
+                        durationMinutes = o.optInt("durationMinutes", 0),
+                        completed = o.optBoolean("completed", false),
+                        createdAtMillis = o.optLong("createdAtMillis", 0L)
+                    )
+                )
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /**
+     * Adds [minutes] of focus to one Study Manager class (by id) and to its
+     * topic, so the session shows subject/topic-wise inside Study Manager
+     * and in Progress. No-op when the class is gone.
+     */
+    fun addFocusMinutesToStudyClass(classId: String, minutes: Int) {
+        if (classId.isBlank() || minutes <= 0) return
+        saveStudyCourses(_studyCourses.value.map { course ->
+            course.copy(subjects = course.subjects.map { subject ->
+                subject.copy(topics = subject.topics.map { topic ->
+                    var topicMinutes = topic.studiedMinutes
+                    val classes = topic.classes.map { clazz ->
+                        if (clazz.id == classId) {
+                            topicMinutes += minutes
+                            clazz.copy(studiedMinutes = clazz.studiedMinutes + minutes)
+                        } else clazz
+                    }
+                    topic.copy(classes = classes, studiedMinutes = topicMinutes)
+                })
+            })
+        })
+    }
+
+    /**
+     * Creates the dummy Study Manager entry a Focus session (or the AI chat)
+     * needs: a class under [courseName] > subject > topic, named after the
+     * topic. Returns the new class id so the session can link to it.
+     */
+    fun createFocusStudyEntry(courseName: String, subject: String, topic: String): String {
+        val className = "Focus: ${topic.trim().ifBlank { "General" }}"
+        val id = addStudyClassByName(
+            courseName = courseName.trim().ifBlank { "Focus" },
+            subjectName = subject.trim().ifBlank { "General" },
+            topicName = topic.trim().ifBlank { "General" },
+            className = className
+        )
+        return id
+    }
+
+    // ---- AI-made content (v1.25.0) ----
+
+    fun saveAiContents(list: List<AiContentBlock>) {
+        val array = JSONArray()
+        for (b in list) array.put(aiContentToJson(b))
+        prefs.edit().putString(KEY_AI_CONTENTS, array.toString()).apply()
+        _aiContents.value = list
+    }
+
+    fun addAiContents(blocks: List<AiContentBlock>) {
+        if (blocks.isEmpty()) return
+        saveAiContents((_aiContents.value + blocks).takeLast(MAX_AI_CONTENTS))
+    }
+
+    fun deleteAiContent(id: String) {
+        saveAiContents(_aiContents.value.filterNot { it.id == id })
+    }
+
+    fun aiContent(id: String): AiContentBlock? = _aiContents.value.firstOrNull { it.id == id }
+
+    private fun aiContentToJson(b: AiContentBlock): JSONObject = JSONObject().apply {
+        put("id", b.id)
+        put("type", b.type)
+        put("title", b.title)
+        put("durationMinutes", b.durationMinutes)
+        put("sessionId", b.sessionId)
+        put("createdAtMillis", b.createdAtMillis)
+        val items = JSONArray()
+        for (item in b.items) {
+            items.put(
+                JSONObject().apply {
+                    put("text", item.text)
+                    put("options", JSONArray().apply { item.options.forEach { put(it) } })
+                    put("answer", item.answer)
+                    put("answerIndex", item.answerIndex)
+                }
+            )
+        }
+        put("items", items)
+    }
+
+    private fun aiContentFromJson(o: JSONObject): AiContentBlock? {
+        val title = o.optString("title", "")
+        if (title.isBlank()) return null
+        val items = mutableListOf<AiContentItem>()
+        val arr = o.optJSONArray("items")
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val text = item.optString("text", "")
+                if (text.isBlank() && item.optString("answer", "").isBlank()) continue
+                val options = mutableListOf<String>()
+                val opts = item.optJSONArray("options")
+                if (opts != null) {
+                    for (j in 0 until opts.length()) options.add(opts.optString(j, ""))
+                }
+                items.add(
+                    AiContentItem(
+                        text = text,
+                        options = options.filter { it.isNotBlank() },
+                        answer = item.optString("answer", ""),
+                        answerIndex = item.optInt("answerIndex", -1)
+                    )
+                )
+            }
+        }
+        return AiContentBlock(
+            id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+            type = o.optString("type", ""),
+            title = title,
+            items = items,
+            durationMinutes = o.optInt("durationMinutes", 0),
+            sessionId = o.optString("sessionId", ""),
+            createdAtMillis = o.optLong("createdAtMillis", 0L)
+        )
+    }
+
+    private fun loadAiContents(): List<AiContentBlock> {
+        val raw = prefs.getString(KEY_AI_CONTENTS, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            val list = mutableListOf<AiContentBlock>()
+            for (i in 0 until array.length()) {
+                aiContentFromJson(array.optJSONObject(i) ?: continue)?.let { list.add(it) }
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    // ---- Notification text variants (v1.25.0) ----
+
+    /** The stored set for [kind], or null when the user/AI never set one. */
+    fun notificationTextSet(kind: String): NotificationTextSet? = _notificationTexts.value[kind]
+
+    fun setNotificationText(kind: String, defaultText: String, variants: List<String>) {
+        val clean = variants.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(10)
+        val next = _notificationTexts.value.toMutableMap()
+        next[kind] = NotificationTextSet(
+            kind = kind,
+            defaultText = defaultText.trim(),
+            variants = clean
+        )
+        saveNotificationTexts(next)
+    }
+
+    fun deleteNotificationText(kind: String) {
+        val next = _notificationTexts.value.toMutableMap()
+        next.remove(kind)
+        saveNotificationTexts(next)
+    }
+
+    private fun saveNotificationTexts(map: Map<String, NotificationTextSet>) {
+        val obj = JSONObject()
+        for ((kind, set) in map) {
+            obj.put(
+                kind,
+                JSONObject().apply {
+                    put("default", set.defaultText)
+                    put("variants", JSONArray().apply { set.variants.forEach { put(it) } })
+                }
+            )
+        }
+        prefs.edit().putString(KEY_NOTIFICATION_TEXTS, obj.toString()).apply()
+        _notificationTexts.value = map
+    }
+
+    private fun loadNotificationTexts(): Map<String, NotificationTextSet> {
+        val raw = prefs.getString(KEY_NOTIFICATION_TEXTS, null) ?: return emptyMap()
+        return try {
+            val obj = JSONObject(raw)
+            val map = mutableMapOf<String, NotificationTextSet>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val kind = keys.next()
+                val setObj = obj.optJSONObject(kind) ?: continue
+                val variants = mutableListOf<String>()
+                val arr = setObj.optJSONArray("variants")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) variants.add(arr.optString(i, ""))
+                }
+                map[kind] = NotificationTextSet(
+                    kind = kind,
+                    defaultText = setObj.optString("default", ""),
+                    variants = variants.filter { it.isNotBlank() }
+                )
             }
             map
         } catch (_: Exception) {
@@ -1124,6 +1460,9 @@ class LauncherPreferences(context: Context) {
                     put("atMillis", m.atMillis)
                     m.actionsNote?.let { put("actionsNote", it) }
                     if (m.sessionId.isNotBlank()) put("sessionId", m.sessionId)
+                    if (m.contentIds.isNotEmpty()) {
+                        put("contentIds", JSONArray().apply { m.contentIds.forEach { put(it) } })
+                    }
                     if (m.attachments.isNotEmpty()) {
                         val files = JSONArray()
                         for (a in m.attachments) {
@@ -1183,7 +1522,15 @@ class LauncherPreferences(context: Context) {
                         atMillis = o.optLong("atMillis", 0L),
                         actionsNote = o.optString("actionsNote", "").ifBlank { null },
                         sessionId = o.optString("sessionId", ""),
-                        attachments = attachments
+                        attachments = attachments,
+                        contentIds = run {
+                            val ids = mutableListOf<String>()
+                            val arr = o.optJSONArray("contentIds")
+                            if (arr != null) {
+                                for (j in 0 until arr.length()) ids.add(arr.optString(j, ""))
+                            }
+                            ids.filter { it.isNotBlank() }
+                        }
                     )
                 )
             }
@@ -2041,7 +2388,8 @@ class LauncherPreferences(context: Context) {
     /**
      * Adds a study class by names, creating any missing course/subject/topic
      * (v1.22.0, for the AI chat — the AI never knows an id). Matching is by
-     * trimmed, case-insensitive name.
+     * trimmed, case-insensitive name. Returns the new class id ("" when
+     * nothing was added), so a Focus session can link to it (v1.25.0).
      */
     fun addStudyClassByName(
         courseName: String,
@@ -2049,8 +2397,8 @@ class LauncherPreferences(context: Context) {
         topicName: String,
         className: String,
         deadlineMillis: Long? = null
-    ) {
-        if (className.isBlank()) return
+    ): String {
+        if (className.isBlank()) return ""
         val course = courseName.trim().ifBlank { "General" }
         val subject = subjectName.trim().ifBlank { "General" }
         val topic = topicName.trim().ifBlank { "General" }
@@ -2080,6 +2428,7 @@ class LauncherPreferences(context: Context) {
         subjects[subjectIdx] = subjectObj.copy(topics = topics)
         courses[courseIdx] = courseObj.copy(subjects = subjects)
         saveStudyCourses(courses)
+        return clazz.id
     }
 
     fun toggleStudyClass(courseId: String, subjectId: String, topicId: String, classId: String) {
@@ -2823,6 +3172,11 @@ class LauncherPreferences(context: Context) {
         _botLogs.value = loadBotLogs()
         _widgetVisibility.value = loadWidgetVisibility()
         _launcherAliases.value = loadLauncherAliases()
+        // v1.25.0: Focus, AI-made content and notification texts travel too.
+        _focusPresets.value = loadFocusPresets()
+        _focusSessions.value = loadFocusSessions()
+        _aiContents.value = loadAiContents()
+        _notificationTexts.value = loadNotificationTexts()
     }
 
     companion object {
@@ -2900,6 +3254,18 @@ class LauncherPreferences(context: Context) {
         private const val KEY_BOT_RECENT = "bot_recent_v124"
         private const val KEY_WIDGET_VIS = "home_widget_visibility_v123"
         private const val KEY_LAUNCHER_ALIASES = "launcher_aliases_v123"
+
+        // v1.25.0: Focus presets/sessions, AI-made content and notification texts.
+        private const val KEY_FOCUS_PRESETS = "focus_presets_v125"
+        private const val KEY_FOCUS_SESSIONS = "focus_sessions_v125"
+        private const val KEY_AI_CONTENTS = "ai_contents_v125"
+        private const val KEY_NOTIFICATION_TEXTS = "notification_texts_v125"
+
+        /** AI-made content cap (v1.25.0): only the newest blocks are kept. */
+        const val MAX_AI_CONTENTS = 100
+
+        /** Focus session cap (v1.25.0): only the newest sessions are kept. */
+        const val MAX_FOCUS_SESSIONS = 500
 
         /** Bot memory and log caps (v1.23.0): only the newest entries are kept. */
         const val MAX_BOT_MEMORY = 200

@@ -13,8 +13,10 @@ import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.data.model.ComedyMovies
+import com.example.data.model.NotificationTextKind
 import com.example.data.model.RepeatRule
 import com.example.data.repository.LauncherPreferences
+import com.example.data.repository.NotificationTextHelper
 import com.example.util.RepeatSchedule
 
 /**
@@ -121,6 +123,16 @@ class TaskReminderReceiver : BroadcastReceiver() {
     private fun showReminder(context: Context, id: String, text: String) {
         TaskReminderScheduler.ensureChannel(context)
 
+        // v1.25.0: the message rotates through the stored variants — the
+        // task kind first, then the checklist kind (the Home Checklist is
+        // the task list) — falling back to the task text when nothing is set.
+        val resolvedText = NotificationTextHelper.resolveAny(
+            LauncherPreferences(context),
+            listOf(NotificationTextKind.TASK_REMINDER, NotificationTextKind.CHECKLIST_REMINDER),
+            text,
+            title = text
+        )
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -141,8 +153,8 @@ class TaskReminderReceiver : BroadcastReceiver() {
         val notification = NotificationCompat.Builder(context, TaskReminderScheduler.CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_focus)
             .setContentTitle("Task")
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentText(resolvedText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(resolvedText))
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(contentPi)

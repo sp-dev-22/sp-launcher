@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -54,11 +55,16 @@ import com.example.BuildConfig
 /**
  * Settings, in two tabs (v1.15.0, rule tightened in v1.24.0): "Settings"
  * holds ONLY the launcher's own settings (themes, widgets, backup, ...),
- * "Apps" holds the launcher's apps (Study Manager, Alerts, Tasks, Study
- * Popups, Goals, Progress, AI Chat, Auto-Reply Bot, Countdowns, Banners).
- * An app must never live in the Settings tab — Auto-Reply Bot did until
- * v1.24.0, and moved to Apps. Hidden Apps and Locked Apps deliberately
- * live nowhere here — they open from the search screen's menu instead.
+ * "Apps" holds the launcher's apps. An app must never live in the Settings
+ * tab — Auto-Reply Bot did until v1.24.0, and moved to Apps. Hidden Apps
+ * and Locked Apps deliberately live nowhere here — they open from the search
+ * screen's menu instead.
+ *
+ * v1.25.0: the Apps tab holds exactly eleven apps, in this order — Study
+ * Manager, Study Popups, Goals, Alerts, Checklist, Countdowns, Banners,
+ * Progress, Ai Auto Reply, Ai Chats, Focus. Checklist opens the Tasks
+ * screen (the Home Checklist is the task list); Focus is the new timed
+ * study-session app.
  */
 @Composable
 fun SettingsScreen(
@@ -84,6 +90,11 @@ fun SettingsScreen(
     onOpenAiSettings: () -> Unit = {},
     // v1.23.0: Auto-Reply Bot
     onOpenAutoReplyBot: () -> Unit = {},
+    // v1.25.0: Checklist (the Tasks screen) and Focus, both Apps-tab apps.
+    onOpenChecklist: () -> Unit = {},
+    onOpenFocus: () -> Unit = {},
+    // v1.25.0: Notification Texts — a launcher setting, so it lives here.
+    onOpenNotificationTexts: () -> Unit = {},
     backupWarning: String? = null,
     badgesEnabled: Boolean = false,
     onOpenBadgeSettings: () -> Unit = {},
@@ -229,6 +240,25 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
+                // Notification Texts (v1.25.0): one default text + alternates
+                // per notification kind, so the same notification arrives
+                // with different text at different times.
+                SettingsItemRow(
+                    title = "Notification Texts",
+                    subtitle = "Har notification ka text badlo — subah, dopahar, shaam alag-alag",
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.TextFields,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    },
+                    onClick = onOpenNotificationTexts,
+                    testTag = "settings_notification_texts"
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
 
                 // Favorites (pick apps for the Home Screen + drag to reorder)
                 SettingsItemRow(
@@ -332,9 +362,9 @@ fun SettingsScreen(
                         .testTag("settings_version")
                 )
             } else {
-                // ---- Apps tab: the launcher's apps ----
+                // ---- Apps tab: exactly eleven apps, in this order (v1.25.0) ----
 
-                // Study Manager
+                // 1. Study Manager
                 SettingsItemRow(
                     title = "Study Manager",
                     subtitle = "Courses > Subjects > Topics > Classes, deadlines & reminders",
@@ -352,43 +382,7 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Alerts (standalone screen since v1.16.0)
-                SettingsItemRow(
-                    title = "Alerts",
-                    subtitle = "Reminders with optional notifications",
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Default.NotificationsActive,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    },
-                    onClick = onOpenAlerts,
-                    testTag = "settings_alerts"
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Tasks (standalone screen since v1.16.0)
-                SettingsItemRow(
-                    title = "Tasks",
-                    subtitle = "Things to do, with due dates and reminders",
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Default.Checklist,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    },
-                    onClick = onOpenTasks,
-                    testTag = "settings_tasks"
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Study Popups (MCQ & flashcards)
+                // 2. Study Popups (MCQ & flashcards)
                 SettingsItemRow(
                     title = "Study Popups",
                     subtitle = "MCQ & flashcard nudges through the day",
@@ -406,7 +400,7 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Goals (regular activity tracker)
+                // 3. Goals (regular activity tracker)
                 SettingsItemRow(
                     title = "Goals",
                     subtitle = "Track a regular activity and tick it from the Home widget",
@@ -424,63 +418,44 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Progress (v1.23.2): no longer a drawer app — it lives here.
+                // 4. Alerts (standalone screen since v1.16.0)
                 SettingsItemRow(
-                    title = "Progress",
-                    subtitle = "7 din ki progress — Tasks, Study, Alerts, Checklist, Study Popups",
+                    title = "Alerts",
+                    subtitle = "Reminders with optional notifications",
                     icon = {
                         Icon(
-                            imageVector = Icons.Default.BarChart,
+                            imageVector = Icons.Default.NotificationsActive,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(24.dp)
                         )
                     },
-                    onClick = onOpenProgress,
-                    testTag = "settings_progress"
+                    onClick = onOpenAlerts,
+                    testTag = "settings_alerts"
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // AI Chat (v1.21.0)
+                // 5. Checklist — the Home Checklist is the task list, so it
+                // opens the Tasks screen.
                 SettingsItemRow(
-                    title = "AI Chat",
-                    subtitle = "Gemini se padhai, plan aur banners — jab chaho",
+                    title = "Checklist",
+                    subtitle = "Things to do, with due dates and reminders",
                     icon = {
                         Icon(
-                            imageVector = Icons.Default.Chat,
+                            imageVector = Icons.Default.Checklist,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(24.dp)
                         )
                     },
-                    onClick = onOpenAiChat,
-                    testTag = "settings_ai_chat"
+                    onClick = onOpenChecklist,
+                    testTag = "settings_checklist"
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Auto-Reply Bot (v1.23.0, moved to Apps in v1.24.0 — it is
-                // an app, not a setting): one app, many bots — Messages par
-                // Study Bot, WhatsApp par Auto Reply, har bot ki apni memory.
-                SettingsItemRow(
-                    title = "Auto-Reply Bot",
-                    subtitle = "Har app ke alag bots — Messages Study Bot, WhatsApp Auto Reply",
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Default.Message,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    },
-                    onClick = onOpenAutoReplyBot,
-                    testTag = "settings_auto_reply_bot"
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Countdowns (v1.21.0)
+                // 6. Countdowns (v1.21.0)
                 SettingsItemRow(
                     title = "Countdowns",
                     subtitle = "Exam, result, interview — kitne din baaki",
@@ -498,7 +473,7 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Banners (v1.21.0)
+                // 7. Banners (v1.21.0)
                 SettingsItemRow(
                     title = "Banners",
                     subtitle = "AI ke banaye banners — Home par lagao ya notification bhejo",
@@ -514,6 +489,80 @@ fun SettingsScreen(
                     testTag = "settings_banners"
                 )
 
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // 8. Progress (v1.23.2): no longer a drawer app — it lives here.
+                SettingsItemRow(
+                    title = "Progress",
+                    subtitle = "7 din ki progress — Tasks, Study, Alerts, Checklist, Study Popups, Focus",
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.BarChart,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    },
+                    onClick = onOpenProgress,
+                    testTag = "settings_progress"
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // 9. Ai Auto Reply (v1.23.0, moved to Apps in v1.24.0 — it is
+                // an app, not a setting): one app, many bots — Messages par
+                // Study Bot, WhatsApp par Auto Reply, har bot ki apni memory.
+                SettingsItemRow(
+                    title = "Ai Auto Reply",
+                    subtitle = "Har app ke alag bots — Messages Study Bot, WhatsApp Auto Reply",
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.Message,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    },
+                    onClick = onOpenAutoReplyBot,
+                    testTag = "settings_auto_reply_bot"
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // 10. Ai Chats (v1.21.0)
+                SettingsItemRow(
+                    title = "Ai Chats",
+                    subtitle = "Gemini se padhai, plan aur banners — jab chaho",
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.Chat,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    },
+                    onClick = onOpenAiChat,
+                    testTag = "settings_ai_chat"
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // 11. Focus (v1.25.0): timed study sessions from presets, a new
+                // study task, any Study Manager task, or the AI chat.
+                SettingsItemRow(
+                    title = "Focus",
+                    subtitle = "Preset ya study task par timed focus session — minutes Progress me dikhte hain",
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.Timer,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    },
+                    onClick = onOpenFocus,
+                    testTag = "settings_focus"
+                )
             }
 
             Spacer(modifier = Modifier.height(36.dp))

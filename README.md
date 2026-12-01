@@ -56,8 +56,31 @@ nothing ever leaves your phone.
   validated before it is stored. Each chat chooses which data Gemini gets automatically;
   data the AI was not sent, it can ask for by name and the app sends it in the next turn.
 - **Progress Bars** — Home shows 7 days of progress (today, the 3 days before and the
-  3 after) for Tasks, Study Tasks, Alerts, Checklist and Study Popups, each as done/total.
+  3 after) for Tasks, Study Tasks, Alerts, Checklist, Study Popups and Focus, each as done/total.
   Swipe to change the day; tap a row to open its screen.
+- **Focus** — timed study sessions from a preset (15 / 25 / 45 / 60 min, plus your own),
+  from a new study task (created inline in Study Manager), from any Study Manager task,
+  or from the AI chat (which first creates a Study Manager entry and links the session to
+  it). Live timer with pause / resume / stop; finished minutes land on the linked study
+  entry subject/topic-wise and show in Progress per day and per subject.
+- **AI Chat: notes, quiz, flashcards, test** — the AI now builds these as content blocks
+  that appear as widget cards inside the chat (title, item count, Open button) and run on
+  their own full screens: notes to read, a quiz one question at a time with a score, flip
+  flashcards, and a timed, scored test with a result. Saved on the phone, so they survive
+  a restart.
+- **AI saves into more of the app** — Study Popups, Checklist, AI Memory, notification
+  texts and Focus sessions, on top of the countdowns, banners, tasks, alerts, study tasks
+  and goals it already made. No new permission — it reuses the storage that is already there.
+- **Notification Texts** — every notification kind (Study Manager reminders and deadlines,
+  Study Popups, Alerts, Checklist, Tasks, AI-made content, AI banners, Bhai se baat) gets
+  an editable default text plus alternate texts. The same notification arrives with
+  different text at different times of day. "{title}" is replaced with the item's title.
+  Nothing set means the old text, unchanged.
+- **Auto-Reply Bot memory fix** — every question is no longer auto-logged into memory
+  (it used to flood the 200-line cap and push the user's own lines out), the user's lines
+  always keep their place in the prompt, old memory without a bot id migrates to the SMS
+  bot instead of vanishing, and each memory line can now be edited in place from the bot
+  screen.
 - **Home** — a clock with date, the Alerts widget (custom tags + optional reminders), a
   tasks checklist, a Goals widget you can tick from the home screen, a Study Manager status
   card (progress + what is due in the next 7 days), an optional **search bar** above the
@@ -120,10 +143,15 @@ nothing ever leaves your phone.
   Rainbow included. The Rainbow theme offers light animations
   (lamps, rockets and stars) that are off by default, show only on the Home
   screen, and pause automatically when Battery Saver is on.
-- **Widgets** — the Clock, Date, Alerts, Tasks, Study and Goals widgets can each be
-  switched on or off from the Widgets sheet. Tapping the Clock opens the system Clock
+- **Widgets** — exactly eleven Home widgets, each switched on or off from the Widgets
+  sheet, in this order: Date, Time, Date Opens, Study Manager, Tasks, Alerts, Checklist,
+  Goals, Banners, Countdowns, Progress. Tapping the Clock opens the system Clock
   app; tapping the Date opens the in-app Calendar — or the system Calendar app, if
-  that is what "Date opens" is set to in the Widgets sheet.
+  that is what "Date opens" is set to in the Widgets sheet. Each feature can also get
+  its own launcher entry from the same sheet.
+- **Apps tab** — Settings > Apps holds exactly eleven apps, in this order: Study Manager,
+  Study Popups, Goals, Alerts, Checklist, Countdowns, Banners, Progress, Ai Auto Reply,
+  Ai Chats, Focus.
 - **Backup & Restore** — export and import everything as a single JSON file, plus an
   optional daily automatic backup into a folder you pick. If auto-backup is on but its
   folder is missing or no longer accessible, Settings and the Backup screen say so
@@ -169,6 +197,29 @@ Each file is JSON — either a plain list, or an object with a `cards` list:
 
 `front` is required. Give `back` for the answer, or `options` + `correct` (1-based) for an
 MCQ and the back is filled in as `Answer: 1) Jupiter`. `q`/`a` are accepted as aliases.
+
+## What's new in 1.25.0
+
+- **Focus — naya app**: preset (15 / 25 / 45 / 60 min) ya apna preset, naye
+  study task se, ya Study Manager ke kisi bhi task par timed focus session.
+  Pause, resume, stop — minutes Study Manager aur Progress me judte hain.
+- **Progress me Focus section**: 7 din ke sessions, roz ke focus minutes,
+  aur subject-wise breakdown — wahi done/total style.
+- **AI Chat ab notes, quiz, flashcards aur test bhi banata hai**: chat me
+  widget card dikhta hai, tap karte hi apni screen khulti hai — quiz ek-ek
+  sawaal (score ke saath), test timed + scored, flashcards palat kar.
+- **AI ab Study Popups, Checklist, AI Memory, notification texts aur focus
+  sessions me bhi data save kar sakta hai** — bina kisi nayi permission ke.
+- **Notification Texts**: har notification ka default text badlo aur
+  alternate texts likho — wahi notification subah, dopahar, shaam aur raat
+  me alag text ke saath aayega.
+- **Auto-Reply Bot memory fix**: har sawaal ab memory me log nahi hota,
+  tumhari lines hamesha prompt me rehti hain, aur memory ki har line yahin
+  se edit hoti hai.
+- **Widgets sirf 11, Apps bhi 11**: Widgets — Date, Time, Date Opens, Study
+  Manager, Tasks, Alerts, Checklist, Goals, Banners, Countdowns, Progress.
+  Apps — Study Manager, Study Popups, Goals, Alerts, Checklist, Countdowns,
+  Banners, Progress, Ai Auto Reply, Ai Chats, Focus.
 
 ## What's new in 1.24.0
 

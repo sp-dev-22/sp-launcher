@@ -50,6 +50,8 @@ fun ProgressBarsCard(
     onOpenAlerts: () -> Unit = {},
     onOpenStudyManager: () -> Unit = {},
     onOpenStudyPopups: () -> Unit = {},
+    // v1.25.0: Focus — tap opens the Focus app.
+    onOpenFocus: () -> Unit = {},
     modifier: Modifier = Modifier,
     // v1.23.0: widget toggles can hide the Checklist and Study Popups rows.
     showChecklist: Boolean = true,
@@ -142,6 +144,13 @@ fun ProgressBarsCard(
                             onClick = onOpenStudyPopups
                         )
                     }
+                    // Focus (v1.25.0): sessions done/started, with the
+                    // minutes actually spent that day beside it.
+                    ProgressRow(
+                        label = "Focus · ${day.focusMinutes}m",
+                        progress = day.focus,
+                        onClick = onOpenFocus
+                    )
                 }
             }
 

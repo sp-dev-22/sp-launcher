@@ -19,8 +19,13 @@ import com.example.data.model.AlertItem
 import com.example.data.model.AiAttachment
 import com.example.data.model.AiBanner
 import com.example.data.model.AiChatSession
+import com.example.data.model.AiContentBlock
 import com.example.data.model.AiMemoryItem
 import com.example.data.model.AiMessage
+import com.example.data.model.ActiveFocusSession
+import com.example.data.model.FocusPreset
+import com.example.data.model.FocusSession
+import com.example.data.model.StudyClassRef
 import com.example.data.model.BotLogEntry
 import com.example.data.model.BotMemoryItem
 import com.example.data.model.BotProfile
@@ -49,6 +54,7 @@ import com.example.data.model.TimeTableSettings
 import com.example.data.model.StudyPopupSettings
 import com.example.service.AlertReminderScheduler
 import com.example.service.AutoBackupScheduler
+import com.example.service.AiContentNotifier
 import com.example.service.BadgeListenerService
 import com.example.service.BannerNotifier
 import com.example.service.TaskReminderScheduler
@@ -1657,20 +1663,23 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     /**
      * The 7-day progress week (v1.22.0): today, the three days before and the
-     * three after, for tasks, study tasks, alerts, checklist and study popups.
+     * three after, for tasks, study tasks, alerts, checklist, study popups
+     * and Focus sessions (v1.25.0).
      */
     val weekProgress: StateFlow<List<ProgressCalc.ProgressDay>> =
         combine(
             preferences.tasks,
             preferences.studyCourses,
             preferences.alerts,
-            preferences.flashcardBank
-        ) { tasks, courses, alerts, cards ->
+            preferences.flashcardBank,
+            preferences.focusSessions
+        ) { tasks, courses, alerts, cards, sessions ->
             ProgressCalc.computeWeek(
                 tasks = tasks,
                 allClasses = courses.flatMap { it.allClassRefs() }.map { it.clazz },
                 alerts = alerts,
-                cards = cards
+                cards = cards,
+                sessions = sessions
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -1997,12 +2006,23 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private fun storeAiReply(reply: String, sessionId: String) {
         val parsed = AiActions.parse(reply)
         val note = applyAiActions(parsed.actions)
+        // v1.25.0: notes / quiz / flashcards / test the AI made are stored
+        // and pinned to this turn, so the chat can render them as cards.
+        val contentIds = parsed.contents.map { it.id }
+        if (parsed.contents.isNotEmpty()) {
+            val blocks = parsed.contents.map { it.copy(sessionId = sessionId) }
+            preferences.addAiContents(blocks)
+            blocks.forEach { block ->
+                AiContentNotifier.show(getApplication(), block.title, block.type)
+            }
+        }
         preferences.addAiMessage(
             AiMessage(
                 fromUser = false,
                 text = parsed.text.ifBlank { "Done." },
                 actionsNote = note,
-                sessionId = sessionId
+                sessionId = sessionId,
+                contentIds = contentIds
             )
         )
     }
@@ -2050,6 +2070,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         var alerts = 0
         var studyTasks = 0
         var goals = 0
+        var popups = 0
+        var checklist = 0
+        var memories = 0
+        var notificationTexts = 0
+        var focusSessions = 0
 
         for (action in actions) {
             when (action) {
@@ -2137,6 +2162,65 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     )
                     goals++
                 }
+
+                // v1.25.0: the AI can save into the rest of the app too.
+                is AiAction.AddStudyPopup -> {
+                    preferences.saveFlashcardBank(
+                        preferences.flashcardBank.value + FlashcardItem(
+                            front = action.front,
+                            back = action.back,
+                            deck = action.deck
+                        )
+                    )
+                    popups++
+                }
+
+                is AiAction.AddChecklist -> {
+                    preferences.addTaskItem(
+                        TaskItem(
+                            text = action.text,
+                            dueMillis = action.dueMillis,
+                            reminderMillis = action.reminderMillis
+                        )
+                    )
+                    checklist++
+                    if (action.reminderMillis != null) rescheduleTaskReminders()
+                }
+
+                is AiAction.AddAiMemory -> {
+                    preferences.addAiMemory(action.text)
+                    memories++
+                }
+
+                is AiAction.SetNotificationText -> {
+                    preferences.setNotificationText(
+                        action.kind,
+                        action.defaultText,
+                        action.variants
+                    )
+                    notificationTexts++
+                }
+
+                is AiAction.AddFocusSession -> {
+                    // The dummy Study Manager entry first (course "AI Focus"),
+                    // then the session linked to it — the minutes land on that
+                    // entry subject/topic-wise. Counts only when a session
+                    // actually starts (one may already be running).
+                    val studyTaskId = preferences.createFocusStudyEntry(
+                        courseName = "AI Focus",
+                        subject = action.subject,
+                        topic = action.topic
+                    )
+                    if (startFocusSession(
+                            subject = action.subject,
+                            topic = action.topic,
+                            minutes = action.durationMinutes,
+                            studyTaskId = studyTaskId.ifBlank { null }
+                        )
+                    ) {
+                        focusSessions++
+                    }
+                }
             }
         }
 
@@ -2153,6 +2237,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             parts.add("$studyTasks study task${if (studyTasks == 1) "" else "s"}")
         }
         if (goals > 0) parts.add("$goals goal${if (goals == 1) "" else "s"}")
+        if (popups > 0) parts.add("$popups study popup${if (popups == 1) "" else "s"}")
+        if (checklist > 0) parts.add("$checklist checklist item${if (checklist == 1) "" else "s"}")
+        if (memories > 0) parts.add("$memories memor${if (memories == 1) "y" else "ies"}")
+        if (notificationTexts > 0) parts.add("$notificationTexts notification text${if (notificationTexts == 1) "" else "s"}")
+        if (focusSessions > 0) {
+            parts.add("$focusSessions focus session${if (focusSessions == 1) "" else "s"} started")
+        }
         if (parts.isEmpty()) return null
         return "Added " + parts.joinToString(", ")
     }
@@ -2231,6 +2322,180 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _showProgress.value = show
     }
 
+    // v1.25.0: the Focus app.
+    private val _showFocus = MutableStateFlow(false)
+    val showFocus: StateFlow<Boolean> = _showFocus.asStateFlow()
+
+    fun setShowFocus(show: Boolean) {
+        _showFocus.value = show
+    }
+
+    // v1.25.0: Notification Texts settings.
+    private val _showNotificationTexts = MutableStateFlow(false)
+    val showNotificationTexts: StateFlow<Boolean> = _showNotificationTexts.asStateFlow()
+
+    fun setShowNotificationTexts(show: Boolean) {
+        _showNotificationTexts.value = show
+    }
+
+    // ---------------------------------------------------------------------
+    // v1.25.0: Focus — presets, sessions and the live timer
+    // ---------------------------------------------------------------------
+
+    val focusPresets = preferences.focusPresets
+    val focusSessions = preferences.focusSessions
+
+    fun addFocusPreset(preset: FocusPreset) = preferences.addFocusPreset(preset)
+    fun updateFocusPreset(preset: FocusPreset) = preferences.updateFocusPreset(preset)
+    fun deleteFocusPreset(id: String) = preferences.deleteFocusPreset(id)
+    fun deleteFocusSession(id: String) = preferences.deleteFocusSession(id)
+
+    /** The session that is running right now, or null when none is. */
+    private val _activeFocus = MutableStateFlow<ActiveFocusSession?>(null)
+    val activeFocus: StateFlow<ActiveFocusSession?> = _activeFocus.asStateFlow()
+
+    /**
+     * Starts a focus session. Returns false when one is already running —
+     * the running session must be stopped first.
+     */
+    fun startFocusSession(
+        subject: String,
+        topic: String,
+        minutes: Int,
+        studyTaskId: String? = null,
+        presetId: String? = null
+    ): Boolean {
+        if (_activeFocus.value != null) return false
+        val safeMinutes = minutes.coerceIn(1, 480)
+        val now = System.currentTimeMillis()
+        _activeFocus.value = ActiveFocusSession(
+            presetId = presetId,
+            studyTaskId = studyTaskId,
+            subject = subject.trim(),
+            topic = topic.trim(),
+            totalMinutes = safeMinutes,
+            startedAtMillis = now,
+            endsAtMillis = now + safeMinutes * 60_000L
+        )
+        return true
+    }
+
+    /** Starts a session from a preset (its subject/topic ride along). */
+    fun startFocusFromPreset(preset: FocusPreset): Boolean =
+        startFocusSession(
+            subject = preset.subject,
+            topic = preset.topic,
+            minutes = preset.durationMinutes,
+            presetId = preset.id
+        )
+
+    /** Starts a session on any Study Manager class (its subject/topic are the ref's). */
+    fun startFocusFromStudyClass(ref: StudyClassRef, minutes: Int): Boolean =
+        startFocusSession(
+            subject = ref.subject.name,
+            topic = ref.topic.name,
+            minutes = minutes,
+            studyTaskId = ref.clazz.id
+        )
+
+    /**
+     * Starts a session on a brand-new study task: the task is created inline
+     * in Study Manager (course "Focus") and the session links to it.
+     */
+    fun startFocusFromNewTask(subject: String, topic: String, minutes: Int): Boolean {
+        val studyTaskId = preferences.createFocusStudyEntry(
+            courseName = "Focus",
+            subject = subject,
+            topic = topic
+        )
+        return startFocusSession(
+            subject = subject,
+            topic = topic,
+            minutes = minutes,
+            studyTaskId = studyTaskId.ifBlank { null }
+        )
+    }
+
+    fun pauseFocusSession() {
+        val active = _activeFocus.value ?: return
+        if (active.isPaused) return
+        val remaining = (active.endsAtMillis - System.currentTimeMillis()).coerceAtLeast(0L)
+        _activeFocus.value = active.copy(pausedRemainingMillis = remaining)
+    }
+
+    fun resumeFocusSession() {
+        val active = _activeFocus.value ?: return
+        val remaining = active.pausedRemainingMillis ?: return
+        _activeFocus.value = active.copy(
+            endsAtMillis = System.currentTimeMillis() + remaining,
+            pausedRemainingMillis = null
+        )
+    }
+
+    /** Stops the running session early and records the minutes actually spent. */
+    fun stopFocusSession() {
+        val active = _activeFocus.value ?: return
+        _activeFocus.value = null
+        val elapsedMinutes = ((System.currentTimeMillis() - active.startedAtMillis) / 60_000L).toInt()
+        if (elapsedMinutes < 1) return
+        recordFocusSession(active, elapsedMinutes, completed = false)
+    }
+
+    /** The timer hit zero: records the full session as completed. */
+    fun finishActiveFocus() {
+        val active = _activeFocus.value ?: return
+        _activeFocus.value = null
+        recordFocusSession(active, active.totalMinutes, completed = true)
+    }
+
+    private fun recordFocusSession(active: ActiveFocusSession, minutes: Int, completed: Boolean) {
+        val now = System.currentTimeMillis()
+        preferences.addFocusSession(
+            FocusSession(
+                presetId = active.presetId,
+                studyTaskId = active.studyTaskId,
+                subject = active.subject,
+                topic = active.topic,
+                startedAtMillis = active.startedAtMillis,
+                endedAtMillis = now,
+                durationMinutes = minutes,
+                completed = completed
+            )
+        )
+        // The minutes land on the linked Study Manager entry, subject/topic-wise.
+        active.studyTaskId?.let { preferences.addFocusMinutesToStudyClass(it, minutes) }
+    }
+
+    // ---------------------------------------------------------------------
+    // v1.25.0: AI-made content + notification texts
+    // ---------------------------------------------------------------------
+
+    val aiContents = preferences.aiContents
+    val notificationTexts = preferences.notificationTexts
+
+    fun deleteAiContent(id: String) = preferences.deleteAiContent(id)
+
+    fun setNotificationText(kind: String, defaultText: String, variants: List<String>) =
+        preferences.setNotificationText(kind, defaultText, variants)
+
+    fun deleteNotificationText(kind: String) = preferences.deleteNotificationText(kind)
+
+    /** The AI content block currently open on its own screen, if any. */
+    private val _openAiContent = MutableStateFlow<AiContentBlock?>(null)
+    val openAiContent: StateFlow<AiContentBlock?> = _openAiContent.asStateFlow()
+
+    fun setOpenAiContent(block: AiContentBlock?) {
+        _openAiContent.value = block
+    }
+
+    /**
+     * Opens one AI-made block on its own screen, by the id a chat card holds.
+     * Unknown ids are ignored — a deleted block never opens a blank screen.
+     */
+    fun openAiContent(id: String) {
+        _openAiContent.value = preferences.aiContent(id)
+    }
+
     /**
      * Opens one screen straight from a launcher entry (v1.23.0): the alias
      * activities are MainActivity subclasses, and MainActivity maps the entry
@@ -2247,6 +2512,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             "popups" -> setShowStudyPopups(true)
             "goals" -> setShowGoals(true)
             "auto_reply_bot" -> setShowAutoReplyBot(true)
+            "focus" -> setShowFocus(true)
         }
     }
 
@@ -2283,7 +2549,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             "study" to "com.example.StudyAlias",
             "alerts" to "com.example.AlertsAlias",
             "popups" to "com.example.PopupsAlias",
-            "goals" to "com.example.GoalsAlias"
+            "goals" to "com.example.GoalsAlias",
+            "focus" to "com.example.FocusAlias"
         )
 
         /**

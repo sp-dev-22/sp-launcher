@@ -2,6 +2,7 @@ package com.example.util
 
 import com.example.data.model.AlertItem
 import com.example.data.model.FlashcardItem
+import com.example.data.model.FocusSession
 import com.example.data.model.StudyClass
 import com.example.data.model.TaskItem
 import java.text.SimpleDateFormat
@@ -36,7 +37,7 @@ object ProgressCalc {
         val fraction: Float get() = if (total <= 0) 0f else done.toFloat() / total.toFloat()
     }
 
-    /** All five categories for one day. */
+    /** All five categories for one day, plus Focus (v1.25.0). */
     data class ProgressDay(
         val epochDay: Long,
         /** -3..+3, 0 = today. */
@@ -47,7 +48,11 @@ object ProgressCalc {
         val study: DayProgress,
         val alerts: DayProgress,
         val checklist: DayProgress,
-        val popups: DayProgress
+        val popups: DayProgress,
+        /** Focus sessions: completed that day / started that day. */
+        val focus: DayProgress = DayProgress(0, 0),
+        /** Focus minutes actually spent that day (completed sessions only). */
+        val focusMinutes: Int = 0
     ) {
         /** "Aaj", "Kal", "2 din pehle", "3 din baad" — the chip the pager shows. */
         val label: String get() = dayLabel(offset, epochDay)
@@ -72,7 +77,8 @@ object ProgressCalc {
         allClasses: List<StudyClass>,
         alerts: List<AlertItem>,
         cards: List<FlashcardItem>,
-        now: Long = System.currentTimeMillis()
+        now: Long = System.currentTimeMillis(),
+        sessions: List<FocusSession> = emptyList()
     ): List<ProgressDay> {
         val today = DailyFocus.epochDay(now)
         return (-3..3).map { offset ->
@@ -89,9 +95,34 @@ object ProgressCalc {
                 study = studyProgress(allClasses, day),
                 alerts = alertProgress(alerts, day, now),
                 checklist = checklistProgress(tasks, day),
-                popups = popupProgress(cards, day)
+                popups = popupProgress(cards, day),
+                focus = focusProgress(sessions, day),
+                focusMinutes = focusMinutes(sessions, day)
             )
         }
+    }
+
+    /** Focus sessions: completed that day, out of the sessions started that day. */
+    fun focusProgress(sessions: List<FocusSession>, day: Long): DayProgress {
+        var done = 0
+        var total = 0
+        for (session in sessions) {
+            val startedDay = DailyFocus.epochDay(session.startedAtMillis)
+            val endedDay = session.endedAtMillis?.let { DailyFocus.epochDay(it) }
+            if (startedDay == day) total++
+            if (session.completed && endedDay == day) done++
+        }
+        return DayProgress(done, total)
+    }
+
+    /** Focus minutes spent that day (completed sessions ending that day). */
+    fun focusMinutes(sessions: List<FocusSession>, day: Long): Int {
+        var minutes = 0
+        for (session in sessions) {
+            val endedDay = session.endedAtMillis?.let { DailyFocus.epochDay(it) }
+            if (session.completed && endedDay == day) minutes += session.durationMinutes
+        }
+        return minutes
     }
 
     // ------------------------------------------------------------- per category

@@ -41,7 +41,7 @@ fun WhatsNewDialog(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                WHAT_S_NEW_1_24_0.forEach { line ->
+                WHAT_S_NEW_1_25_0.forEach { line ->
                     Text("- $line", fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -67,6 +67,16 @@ private val WHAT_S_NEW_1_21_0 = listOf(
     "AI setup: chat me hi likho \"ek countdown banao\" ya \"5 flashcards banao\" — app khud bana deta hai: countdown Home par, cards Study Popups me, banner Home par.",
     "Model ka naam preset se chuno ya khud likho (gemini-2.5-flash / gemini-2.5-pro). \"Test connection\" se key turant check ho jaati hai.",
     "Internet sirf AI ke liye hai. Jab tak AI on na karo, app bilkul offline rehta hai — key aur chat sirf is phone me."
+)
+
+private val WHAT_S_NEW_1_25_0 = listOf(
+    "Focus — naya app: preset (15 / 25 / 45 / 60 min) ya apna preset, naye study task se, ya Study Manager ke kisi bhi task par timed focus session. Pause, resume, stop — minutes Study Manager aur Progress me judte hain",
+    "Progress me Focus section: 7 din ke sessions, roz ke focus minutes, aur subject-wise breakdown",
+    "AI Chat ab notes, quiz, flashcards aur test bhi banata hai — chat me widget card dikhta hai, tap karte hi apni screen khulti hai (quiz ek-ek sawaal, test timed + scored, flashcards palat kar)",
+    "AI ab Study Popups, Checklist, AI Memory, notification texts aur focus sessions me bhi data save kar sakta hai — bina kisi nayi permission ke",
+    "Notification Texts: har notification ka default text badlo aur alternate texts likho — wahi notification subah, dopahar, shaam aur raat me alag text ke saath aayega",
+    "Auto-Reply Bot memory fix: har sawaal ab memory me log nahi hota (purani lines bahar nahi dhakelti), tumhari lines hamesha prompt me rehti hain, aur memory ki har line yahin se edit hoti hai",
+    "Widgets sirf 11: Date, Time, Date Opens, Study Manager, Tasks, Alerts, Checklist, Goals, Banners, Countdowns, Progress — aur Apps tab me bhi sirf 11 apps, is order me: Study Manager, Study Popups, Goals, Alerts, Checklist, Countdowns, Banners, Progress, Ai Auto Reply, Ai Chats, Focus"
 )
 
 private val WHAT_S_NEW_1_24_0 = listOf(

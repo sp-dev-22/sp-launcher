@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -250,6 +251,9 @@ private fun BotProfileEditor(
     var newContact by remember { mutableStateOf("") }
     var newMemory by remember { mutableStateOf("") }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    // v1.25.0: editing one memory line (view + add + delete already existed).
+    var editingMemory by remember { mutableStateOf<BotMemoryItem?>(null) }
+    var editingMemoryText by remember { mutableStateOf("") }
     var limitText by remember(profile.id) { mutableStateOf(profile.dailyLimit.toString()) }
 
     Column(
@@ -691,6 +695,12 @@ private fun BotProfileEditor(
                             )
                             Text(text = item.text, fontSize = 13.sp)
                         }
+                        IconButton(onClick = {
+                            editingMemory = item
+                            editingMemoryText = item.text
+                        }) {
+                            Icon(Icons.Default.Edit, contentDescription = "Edit memory")
+                        }
                         IconButton(onClick = { viewModel.deleteBotMemory(item.id) }) {
                             Icon(Icons.Default.Delete, contentDescription = "Delete memory")
                         }
@@ -776,6 +786,38 @@ private fun BotProfileEditor(
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    // v1.25.0: edit one memory line — the change saves immediately and the
+    // next reply already uses the new line.
+    editingMemory?.let { item ->
+        AlertDialog(
+            onDismissRequest = { editingMemory = null },
+            title = { Text("Memory badlo", fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = editingMemoryText,
+                    onValueChange = { editingMemoryText = it },
+                    minLines = 2,
+                    maxLines = 5,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val trimmed = editingMemoryText.trim()
+                        if (trimmed.isNotBlank()) {
+                            viewModel.updateBotMemory(item.copy(text = trimmed))
+                        }
+                        editingMemory = null
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingMemory = null }) { Text("Cancel") }
             }
         )
     }
