@@ -14,20 +14,12 @@ data class MovieReward(
     val unlockedAtMillis: Long
 )
 
-/**
- * A focus timer running on one of today's tasks (v1.19.4).
+/* TodayModels.kt — MovieReward only.
  *
- * Only the end time is stored, never a ticking counter: the countdown is
- * recomputed from the clock, so it survives the app being closed, the phone
- * sleeping, or a reboot — and an alarm at [endsAtMillis] rings when it is done.
+ * v1.25.0: the old FocusSession (v1.19.4 Today focus timer) lived here but
+ * was never used anywhere — the Today feature stores its focus state as
+ * primitives (saveFocus(taskId, endsAtMillis, minutes)) and nothing ever
+ * constructed this class. It clashed with the Focus app's own FocusSession
+ * (FocusModels.kt), which broke the build (Redeclaration), so it is gone.
+ * Focus sessions now live only in FocusModels.kt.
  */
-data class FocusSession(
-    val taskId: String,
-    val endsAtMillis: Long,
-    val minutes: Int
-) {
-    fun remainingMillis(now: Long = System.currentTimeMillis()): Long =
-        (endsAtMillis - now).coerceAtLeast(0L)
-
-    fun isFinished(now: Long = System.currentTimeMillis()): Boolean = endsAtMillis <= now
-}
