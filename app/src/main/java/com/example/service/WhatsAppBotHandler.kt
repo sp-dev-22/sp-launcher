@@ -7,10 +7,10 @@ import android.content.Intent
 import android.os.Bundle
 import android.service.notification.StatusBarNotification
 import androidx.core.os.bundleOf
+import com.example.data.model.BotChannel
 import com.example.data.model.BotLogEntry
 import com.example.data.repository.BotEngine
 import com.example.data.repository.LauncherPreferences
-import com.example.util.PhoneNumbers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,17 +19,22 @@ import kotlinx.coroutines.launch
 
 /**
  * The notification-driven side of the Auto-Reply Bot (v1.23.0 WhatsApp,
- * v1.23.1 + Google/Samsung Messages), driven by the [BadgeListenerService]:
- * when a message notification arrives, the bot answers it through the
- * notification's own RemoteInput reply action — the same way a user taps
- * "Reply" in the shade.
+ * v1.23.1 + Google/Samsung Messages, routed in v1.24.0), driven by the
+ * [BadgeListenerService]: when a message notification arrives, the bot
+ * answers it through the notification's own RemoteInput reply action — the
+ * same way a user taps "Reply" in the shade.
  *
- * Which profile answers depends on the app, because the channel decides the
- * bot: WhatsApp messages use the "whatsapp" profile, while Google Messages
- * and Samsung Messages are SMS, so they use the "sms" profile — the same
- * profile the SMS receiver ([SmsBotReceiver]) answers with. Same rules for
- * all three apps:
- * - the profile must be enabled, and it must have contacts set (an empty
+ * Which bot answers depends on the app AND the sender, because one app can
+ * now hold several bots: [BotEngine.findBotForChannel] picks the first
+ * enabled bot on that channel whose contacts match the sender — e.g.
+ * Messages can have a Study Bot for Pushpendra and a separate Auto Reply
+ * bot, WhatsApp its own Auto Reply bot. Only the matching bot answers.
+ * WhatsApp messages use the "whatsapp" channel, while Google Messages
+ * and Samsung Messages are SMS, so they use the "sms" channel — the same
+ * channel the SMS receiver ([SmsBotReceiver]) answers with. The engine's
+ * duplicate claim stops the same message being answered twice (once from
+ * the SMS broadcast, once from here). Same rules for all three apps:
+ * - the bot must be enabled, and it must have contacts set (an empty
  *   contacts list answers nobody — a name is not a phone number, so there
  *   is no safe default);
  * - group summaries and ongoing notifications are skipped;
@@ -59,13 +64,6 @@ object WhatsAppBotHandler {
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
-    /** App package -> the bot profile that answers its messages. */
-    private val PROFILE_BY_PACKAGE = mapOf(
-        "com.whatsapp" to "whatsapp",
-        "com.google.android.apps.messaging" to "sms",
-        "com.samsung.android.messaging" to "sms"
-    )
-
     /** Titles that mean "reply", matched case-insensitively after trimming. */
     private val REPLY_TITLES = setOf("reply", "jawab", "जवाब दें", "उत्तर", "respond")
 
@@ -75,10 +73,8 @@ object WhatsAppBotHandler {
     fun handlePosted(context: Context, sbn: StatusBarNotification) {
         try {
             val appContext = context.applicationContext ?: context
-            val profileId = PROFILE_BY_PACKAGE[sbn.packageName] ?: return
+            val channel = BotChannel.channelForPackage(sbn.packageName) ?: return
             val prefs = LauncherPreferences(appContext)
-            val profile = prefs.botProfile(profileId)
-            if (!profile.enabled) return
             if (sbn.isOngoing) return
             if ((sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
 
@@ -90,9 +86,10 @@ object WhatsAppBotHandler {
             val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
             if (title.isBlank()) return
 
-            // The profile must have contacts set, and the sender must be one of them.
-            if (profile.contacts.isEmpty()) return
-            if (!isListedContact(profile.contacts, title)) return
+            // The bot that answers: first enabled bot on this channel whose
+            // contacts match the sender. Null = nobody may answer — stay silent.
+            val bot = BotEngine.findBotForChannel(prefs, channel, title) ?: return
+            val profileId = bot.id
 
             val replyAction = findReplyAction(sbn.notification) ?: run {
                 try {
@@ -116,7 +113,7 @@ object WhatsAppBotHandler {
                 try {
                     val outcome = BotEngine.processIncoming(prefs, appContext, profileId, title, text)
                     if (outcome.bhaiSeBaat) {
-                        BhaiNotifier.show(appContext, title, profileId)
+                        BhaiNotifier.show(appContext, outcome.bhaiContact ?: title, profileId)
                     }
                     // v1.23.2: each reply is its OWN message — never joined
                     // into one mega-bubble. Sent in order, with a short gap,
@@ -196,20 +193,5 @@ object WhatsAppBotHandler {
     private fun isMarkReadAction(action: Notification.Action): Boolean {
         val title = action.title?.toString()?.trim()?.lowercase().orEmpty()
         return MARK_READ_FRAGMENTS.any { title.contains(it) }
-    }
-
-    /** Exact name match, or a listed number's digits in the sender title. */
-    private fun isListedContact(contacts: List<String>, title: String): Boolean {
-        val titleDigits = PhoneNumbers.digits(title)
-        return contacts.any { contact ->
-            val trimmed = contact.trim()
-            if (trimmed.isEmpty()) return@any false
-            val contactDigits = PhoneNumbers.digits(contact)
-            val nameMatch = trimmed.equals(title.trim(), ignoreCase = true)
-            val digitMatch = contactDigits.length >= 7 &&
-                (title.contains(contactDigits) ||
-                    (titleDigits.length >= 7 && titleDigits.takeLast(10) == contactDigits.takeLast(10)))
-            nameMatch || digitMatch
-        }
     }
 }

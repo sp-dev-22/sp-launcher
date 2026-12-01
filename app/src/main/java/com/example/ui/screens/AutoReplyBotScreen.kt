@@ -16,8 +16,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -44,9 +46,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.BotChannel
 import com.example.data.model.BotLogEntry
-import com.example.data.model.BotMenu
-import com.example.data.model.BotMenuSubject
+import com.example.data.model.BotMemoryItem
 import com.example.data.model.BotProfile
 import com.example.ui.LauncherViewModel
 import java.text.SimpleDateFormat
@@ -61,11 +63,21 @@ private val BOT_MODEL_PRESETS = listOf(
 )
 
 /**
- * Auto-Reply Bot (v1.23.0): two profiles — SMS (Pushpendra's study menu) and
- * WhatsApp (the user's personal auto-reply). Each profile has its own on/off,
- * key/model, prompt, trigger, contacts and paused contacts, plus (SMS only)
- * the study menu, memory and log. Every edit saves immediately; there is no
- * Save button. Both profiles stay OFF until the user turns one on.
+ * Auto-Reply Bot (v1.24.0): no menu any more — a bot is a NAME + an APP +
+ * MEMORY.
+ *
+ * One app can hold MANY bots (Messages: "Study Bot" for Pushpendra and a
+ * second "Auto Reply" bot; WhatsApp: its own "Auto Reply" bot), each with
+ * its own on/off, key/model, prompt, trigger, contacts and memory. The
+ * first enabled bot whose contacts match the sender answers — and only
+ * that one, so a message never gets two replies. Every edit saves
+ * immediately; there is no Save button. All bots stay OFF until the user
+ * turns one on.
+ *
+ * Memory is where the bot's power lives now: the user can add ANYTHING to
+ * a bot's memory ("Pushpendra ko Hindi me Sangya padhni hai"), and every
+ * line goes into that bot's replies. The bot also writes its own short
+ * notes about each contact; both kinds can be deleted any time.
  */
 @Composable
 fun AutoReplyBotScreen(
@@ -73,13 +85,12 @@ fun AutoReplyBotScreen(
     onBack: () -> Unit
 ) {
     val profiles by viewModel.botProfiles.collectAsState()
-    val menu by viewModel.botMenu.collectAsState()
     val memory by viewModel.botMemory.collectAsState()
     val logs by viewModel.botLogs.collectAsState()
     val globalKey by viewModel.aiApiKey.collectAsState()
     val globalModel by viewModel.aiModel.collectAsState()
 
-    // null = profile list; otherwise the id of the profile being edited.
+    // null = bot list; otherwise the id of the bot being edited.
     var selectedId by remember { mutableStateOf<String?>(null) }
     val shownProfiles = if (profiles.isEmpty()) {
         listOf(BotProfile.smsDefault(), BotProfile.whatsappDefault())
@@ -110,8 +121,21 @@ fun AutoReplyBotScreen(
             }
             Text(
                 text = selected?.title ?: "Auto-Reply Bot",
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                modifier = Modifier.weight(1f)
             )
+            if (selected == null) {
+                IconButton(
+                    onClick = {
+                        val bot = BotProfile.newBot()
+                        viewModel.saveBotProfile(bot)
+                        selectedId = bot.id
+                    },
+                    modifier = Modifier.testTag("bot_add_btn")
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Naya bot")
+                }
+            }
         }
 
         if (selected == null) {
@@ -123,11 +147,14 @@ fun AutoReplyBotScreen(
             BotProfileEditor(
                 viewModel = viewModel,
                 profile = selected,
-                menu = menu,
                 memory = memory.filter { it.profileId == selected.id },
                 logs = logs.filter { it.profileId == selected.id },
                 globalKey = globalKey,
-                globalModel = globalModel
+                globalModel = globalModel,
+                onDelete = {
+                    viewModel.deleteBotProfile(selected.id)
+                    selectedId = null
+                }
             )
         }
     }
@@ -144,7 +171,7 @@ private fun BotProfileList(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp)
     ) {
-        // Safety note: SMS costs money, and the bot only ever answers chosen contacts.
+        // Safety note: SMS costs money, and a bot only ever answers chosen contacts.
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
@@ -153,9 +180,11 @@ private fun BotProfileList(
             )
         ) {
             Text(
-                text = "SMS reply me SMS balance lagta hai, phone on aur network chahiye. " +
-                    "Bot sirf chune hue contacts ko reply karta hai. Dono profile band (OFF) " +
-                    "hain jab tak tum on na karo.",
+                text = "Ek app ke kai bots ho sakte hain — jaise Messages par Study Bot " +
+                    "aur WhatsApp par Auto Reply. Jo bot pehle match karega, sirf wahi " +
+                    "jawab dega, doosra chup rahega. SMS reply me SMS balance lagta " +
+                    "hai. Bot sirf chune hue contacts ko reply karta hai, aur sab bots " +
+                    "band (OFF) hain jab tak tum on na karo.",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
                 modifier = Modifier.padding(16.dp)
@@ -170,7 +199,7 @@ private fun BotProfileList(
                     .fillMaxWidth()
                     .padding(vertical = 4.dp)
                     .clickable { onSelect(profile) }
-                    .testTag(if (profile.id == "sms") "bot_profile_sms" else "bot_profile_whatsapp"),
+                    .testTag("bot_profile_${profile.id}"),
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
@@ -185,7 +214,8 @@ private fun BotProfileList(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(profile.title, fontSize = 16.sp, fontWeight = FontWeight.Medium)
                         Text(
-                            text = "${if (profile.enabled) "ON" else "OFF"} · ${triggerLabel(profile.trigger)} · " +
+                            text = "${BotChannel.label(profile.channel)} · " +
+                                "${if (profile.enabled) "ON" else "OFF"} · ${triggerLabel(profile.trigger)} · " +
                                 "${profile.contacts.size} contact${if (profile.contacts.size == 1) "" else "s"}",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
@@ -210,14 +240,16 @@ private fun triggerLabel(trigger: String): String = when (trigger) {
 private fun BotProfileEditor(
     viewModel: LauncherViewModel,
     profile: BotProfile,
-    menu: BotMenu,
-    memory: List<com.example.data.model.BotMemoryItem>,
+    memory: List<BotMemoryItem>,
     logs: List<BotLogEntry>,
     globalKey: String,
-    globalModel: String
+    globalModel: String,
+    onDelete: () -> Unit
 ) {
     var showKey by remember { mutableStateOf(false) }
     var newContact by remember { mutableStateOf("") }
+    var newMemory by remember { mutableStateOf("") }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
     var limitText by remember(profile.id) { mutableStateOf(profile.dailyLimit.toString()) }
 
     Column(
@@ -238,6 +270,77 @@ private fun BotProfileEditor(
                 modifier = Modifier.testTag("bot_enable_switch")
             )
         }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Bot ka naam — user jo chahe naam de sakta hai.
+        SectionTitle("Bot ka naam")
+        OutlinedTextField(
+            value = profile.title,
+            onValueChange = { viewModel.saveBotProfile(profile.copy(title = it)) },
+            placeholder = { Text("Jaise: Study Bot") },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("bot_name_field")
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Ye naam sirf tumhe dikhega — bot khud ko is naam se nahi bulata.",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+        )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Kis app par jawab de — ek app ke kai bots ho sakte hain.
+        SectionTitle("Kis app par")
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+            )
+        ) {
+            Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                BotChannel.OPTIONS.forEach { (channel, label) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                viewModel.saveBotProfile(profile.copy(channel = channel))
+                            }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .testTag("bot_channel_$channel"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = profile.channel == channel,
+                            onClick = {
+                                viewModel.saveBotProfile(profile.copy(channel = channel))
+                            }
+                        )
+                        Column(modifier = Modifier.padding(start = 8.dp)) {
+                            Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text(
+                                text = if (channel == BotChannel.SMS)
+                                    "SMS + Google/Samsung Messages"
+                                else "WhatsApp notifications se reply",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Ek hi app par doosra bot banao to pehle wala bot pehle match karega — " +
+                "ek message ka jawab sirf ek bot dega.",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+        )
 
         Spacer(modifier = Modifier.height(14.dp))
 
@@ -349,7 +452,7 @@ private fun BotProfileEditor(
                 )
                 TriggerRow(
                     label = "Keyword se",
-                    sub = "Sirf jab message me keyword ho",
+                    sub = "Sirf jab pehle message me keyword ho",
                     selected = profile.trigger == "keyword",
                     testTag = "bot_trigger_keyword",
                     onClick = { viewModel.saveBotProfile(profile.copy(trigger = "keyword")) }
@@ -497,23 +600,8 @@ private fun BotProfileEditor(
             }
         }
 
-        // Study menu (SMS profile only): the subjects and sources the brother sees.
-        if (profile.id == "sms") {
-            Spacer(modifier = Modifier.height(14.dp))
-            SectionTitle("Study menu")
-            Text(
-                text = "Book/source ke naam yahin badlo — bhai ko menu me yahi dikhega.",
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            BotMenuEditor(
-                menu = menu,
-                onSave = { viewModel.saveBotMenu(it) }
-            )
-        }
-
-        // Memory
+        // Memory — the bot's power now lives here, not in a menu. The user
+        // can add ANYTHING: it goes into every reply of this bot.
         Spacer(modifier = Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             SectionTitle("Memory")
@@ -528,6 +616,45 @@ private fun BotProfileEditor(
                 modifier = Modifier.testTag("bot_memory_clear_btn")
             ) { Text("Clear memory", fontSize = 12.sp) }
         }
+        Text(
+            text = "Bot ki taakat yahin hai: jo yahan likhoge, bot har jawab me use yaad " +
+                "rakhega. Jaise: \"Pushpendra ko Hindi me Sangya padhni hai\" ya " +
+                "\"Somdatt ka exam 15 Dec ko hai\".",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = newMemory,
+                onValueChange = { newMemory = it },
+                placeholder = { Text("Bot ko kya yaad rakhna hai?") },
+                minLines = 1,
+                maxLines = 4,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("bot_memory_field")
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Button(
+                onClick = {
+                    val trimmed = newMemory.trim()
+                    if (trimmed.isNotEmpty()) {
+                        viewModel.addBotMemory(
+                            BotMemoryItem(
+                                profileId = profile.id,
+                                phone = "",
+                                text = trimmed,
+                                addedByUser = true
+                            )
+                        )
+                    }
+                    newMemory = ""
+                },
+                modifier = Modifier.testTag("bot_memory_add_btn")
+            ) { Text("Add") }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
         if (memory.isEmpty()) {
             Text(
                 text = "Abhi koi memory nahi hai.",
@@ -535,7 +662,10 @@ private fun BotProfileEditor(
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
             )
         } else {
-            memory.forEach { item ->
+            // User-written lines first, then the bot's own notes.
+            val userLines = memory.filter { it.addedByUser }
+            val autoLines = memory.filter { !it.addedByUser }
+            (userLines + autoLines).forEach { item ->
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -552,7 +682,13 @@ private fun BotProfileEditor(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(text = item.phone, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = if (item.addedByUser) "Tumne likha"
+                                else if (item.phone.isBlank()) "Bot ka note"
+                                else item.phone,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
                             Text(text = item.text, fontSize = 13.sp)
                         }
                         IconButton(onClick = { viewModel.deleteBotMemory(item.id) }) {
@@ -613,7 +749,35 @@ private fun BotProfileEditor(
             }
         }
 
+        // Delete this bot.
+        Spacer(modifier = Modifier.height(20.dp))
+        TextButton(
+            onClick = { showDeleteConfirm = true },
+            modifier = Modifier.testTag("bot_delete_btn")
+        ) {
+            Text("Is bot ko delete karo", color = MaterialTheme.colorScheme.error)
+        }
+
         Spacer(modifier = Modifier.height(28.dp))
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Bot delete karein?") },
+            text = { Text("\"${profile.title}\" delete ho jayega. Is bot ki memory aur log reh jayenge, lekin bot kisi ko reply nahi karega.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDelete()
+                    }
+                ) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") }
+            }
+        )
     }
 }
 
@@ -650,128 +814,6 @@ private fun TriggerRow(
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
             )
-        }
-    }
-}
-
-@Composable
-private fun BotMenuEditor(
-    menu: BotMenu,
-    onSave: (BotMenu) -> Unit
-) {
-    var newSubject by remember { mutableStateOf("") }
-
-    Column(modifier = Modifier.testTag("bot_menu_editor")) {
-        menu.subjects.forEachIndexed { index, subject ->
-            BotMenuSubjectEditor(
-                subject = subject,
-                onUpdate = { updated ->
-                    val subjects = menu.subjects.toMutableList()
-                    subjects[index] = updated
-                    onSave(menu.copy(subjects = subjects))
-                },
-                onDelete = {
-                    val subjects = menu.subjects.toMutableList()
-                    subjects.removeAt(index)
-                    onSave(menu.copy(subjects = subjects))
-                }
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-        }
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = newSubject,
-                onValueChange = { newSubject = it },
-                placeholder = { Text("Naya subject, jaise Hindi") },
-                singleLine = true,
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Button(
-                onClick = {
-                    val trimmed = newSubject.trim()
-                    if (trimmed.isNotEmpty()) {
-                        onSave(
-                            menu.copy(
-                                subjects = menu.subjects +
-                                    BotMenuSubject(name = trimmed, sources = emptyList())
-                            )
-                        )
-                    }
-                    newSubject = ""
-                }
-            ) { Text("Add") }
-        }
-    }
-}
-
-@Composable
-private fun BotMenuSubjectEditor(
-    subject: BotMenuSubject,
-    onUpdate: (BotMenuSubject) -> Unit,
-    onDelete: () -> Unit
-) {
-    var newSource by remember(subject.name) { mutableStateOf("") }
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-        )
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = subject.name,
-                    onValueChange = { onUpdate(subject.copy(name = it)) },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(onClick = onDelete) {
-                    Icon(Icons.Default.Delete, contentDescription = "Delete subject")
-                }
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                subject.sources.forEach { source ->
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-                            .clickable {
-                                onUpdate(subject.copy(sources = subject.sources - source))
-                            }
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    ) {
-                        Text(text = "$source ×", fontSize = 11.sp)
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = newSource,
-                    onValueChange = { newSource = it },
-                    placeholder = { Text("Source/book ka naam") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                TextButton(
-                    onClick = {
-                        val trimmed = newSource.trim()
-                        if (trimmed.isNotEmpty() && trimmed !in subject.sources) {
-                            onUpdate(subject.copy(sources = subject.sources + trimmed))
-                        }
-                        newSource = ""
-                    }
-                ) { Text("Add") }
-            }
         }
     }
 }

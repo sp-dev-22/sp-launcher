@@ -16,10 +16,10 @@ import com.example.data.model.AiBanner
 import com.example.data.repository.LauncherPreferences
 
 /**
- * "Bhai se baat" (v1.23.0): when Pushpendra (or a WhatsApp contact) picks
- * menu 5, the bot pauses for that contact and the user is nudged — the phone
- * vibrates, an orange banner lands on Home, and a notification offers
- * "Resume bot" / "Dismiss".
+ * "Bhai se baat" (v1.23.0, free text in v1.24.0): when a contact writes
+ * "bhai se baat", the bot pauses for that contact and the user is nudged —
+ * the phone vibrates, an orange banner lands on Home, and a notification
+ * offers "Resume bot" / "Dismiss".
  *
  * The banner and the vibration always happen; the notification is skipped
  * silently when notifications are off or the permission is missing.

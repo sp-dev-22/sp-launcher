@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Telephony
 import android.telephony.SmsManager
+import com.example.data.model.BotChannel
 import com.example.data.repository.BotEngine
 import com.example.data.repository.LauncherPreferences
 import kotlinx.coroutines.CoroutineScope
@@ -12,8 +13,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * The SMS side of the Auto-Reply Bot (v1.23.0): every incoming SMS goes to
- * [BotEngine], and each reply goes back as its own multipart SMS.
+ * The SMS side of the Auto-Reply Bot (v1.23.0, routed in v1.24.0): every
+ * incoming SMS goes to [BotEngine], and each reply goes back as its own
+ * multipart SMS.
+ *
+ * Routing is by channel, not by a fixed profile: [BotEngine] picks the
+ * first enabled SMS bot whose contacts match the sender, so Messages can
+ * hold several bots (Study Bot, Auto Reply, ...) and only the matching one
+ * answers. The same message also arrives as a notification, so the
+ * engine's duplicate claim stops the second reply (see BotEngine).
  *
  * Never crashes the broadcast: everything is wrapped, and a message the bot
  * ignores (off, not whitelisted, paused, duplicate, over the daily limit)
@@ -42,9 +50,15 @@ class SmsBotReceiver : BroadcastReceiver() {
                         val sender = message.originatingAddress ?: continue
                         val body = message.messageBody ?: continue
                         if (sender.isBlank() || body.isBlank()) continue
-                        val outcome = BotEngine.processIncoming(prefs, appContext, "sms", sender, body)
+                        val outcome = BotEngine.processIncomingForChannel(
+                            prefs, appContext, BotChannel.SMS, sender, body
+                        )
                         if (outcome.bhaiSeBaat) {
-                            BhaiNotifier.show(appContext, "Pushpendra")
+                            BhaiNotifier.show(
+                                appContext,
+                                outcome.bhaiContact ?: sender,
+                                outcome.profileId.ifBlank { "sms" }
+                            )
                         }
                         if (outcome.replies.isNotEmpty()) {
                             val smsManager = try {

@@ -23,7 +23,6 @@ import com.example.data.model.AiMemoryItem
 import com.example.data.model.AiMessage
 import com.example.data.model.BotLogEntry
 import com.example.data.model.BotMemoryItem
-import com.example.data.model.BotMenu
 import com.example.data.model.BotProfile
 import com.example.data.model.CountdownItem
 import com.example.data.model.AppGroup
@@ -2163,7 +2162,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     // ---------------------------------------------------------------------
 
     val botProfiles = preferences.botProfiles
-    val botMenu = preferences.botMenu
     val botMemory = preferences.botMemory
     val botLogs = preferences.botLogs
     val widgetVisibility = preferences.widgetVisibility
@@ -2171,7 +2169,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun saveBotProfile(p: BotProfile) = preferences.saveBotProfile(p)
 
-    fun saveBotMenu(m: BotMenu) = preferences.saveBotMenu(m)
+    fun deleteBotProfile(id: String) = preferences.deleteBotProfile(id)
+
+    fun addBotMemory(item: BotMemoryItem) = preferences.addBotMemory(item)
+
+    fun updateBotMemory(item: BotMemoryItem) = preferences.updateBotMemory(item)
 
     fun setBotPaused(profileId: String, phone: String, paused: Boolean) =
         preferences.setBotPaused(profileId, phone, paused)

@@ -9,12 +9,11 @@ import com.example.data.model.AiBannerColors
 import com.example.data.model.AiChatSession
 import com.example.data.model.AiAutoShare
 import com.example.data.model.AiMemoryItem
+import com.example.data.model.BotChannel
 import com.example.data.model.BotContactState
 import com.example.data.model.BotKeys
 import com.example.data.model.BotLogEntry
 import com.example.data.model.BotMemoryItem
-import com.example.data.model.BotMenu
-import com.example.data.model.BotMenuSubject
 import com.example.data.model.BotProfile
 import com.example.data.model.AiMessage
 import com.example.data.model.AppGroup
@@ -324,14 +323,11 @@ class LauncherPreferences(context: Context) {
     private val _popupSettings = MutableStateFlow(loadPopupSettings())
     val popupSettings: StateFlow<StudyPopupSettings> = _popupSettings.asStateFlow()
 
-    // ---- Auto-Reply Bot (v1.23.0): SMS + WhatsApp profiles, the study menu,
+    // ---- Auto-Reply Bot (v1.23.0, memory-driven in v1.24.0): bot profiles,
     // bot memory and logs, Home widget visibility and launcher aliases. ----
 
     private val _botProfiles = MutableStateFlow(loadBotProfiles())
     val botProfiles: StateFlow<List<BotProfile>> = _botProfiles.asStateFlow()
-
-    private val _botMenu = MutableStateFlow(loadBotMenu())
-    val botMenu: StateFlow<BotMenu> = _botMenu.asStateFlow()
 
     private val _botMemory = MutableStateFlow(loadBotMemory())
     val botMemory: StateFlow<List<BotMemoryItem>> = _botMemory.asStateFlow()
@@ -486,7 +482,7 @@ class LauncherPreferences(context: Context) {
         _lastShownVersionCode.value = code
     }
 
-    // ---- Auto-Reply Bot (v1.23.0) ----
+    // ---- Auto-Reply Bot (v1.23.0, memory-driven in v1.24.0) ----
 
     /** Inserts or replaces one bot profile, matched by id. */
     fun saveBotProfile(p: BotProfile) {
@@ -494,6 +490,11 @@ class LauncherPreferences(context: Context) {
         val idx = current.indexOfFirst { it.id == p.id }
         if (idx >= 0) current[idx] = p else current.add(p)
         saveBotProfiles(current)
+    }
+
+    /** Deletes one bot profile (its memory and logs stay, keyed by profile id). */
+    fun deleteBotProfile(id: String) {
+        saveBotProfiles(_botProfiles.value.filterNot { it.id == id })
     }
 
     private fun saveBotProfiles(list: List<BotProfile>) {
@@ -515,6 +516,7 @@ class LauncherPreferences(context: Context) {
     private fun botProfileToJson(p: BotProfile): JSONObject = JSONObject().apply {
         put("id", p.id)
         put("title", p.title)
+        put("channel", p.channel)
         put("enabled", p.enabled)
         put("apiKey", p.apiKey)
         put("model", p.model)
@@ -525,6 +527,7 @@ class LauncherPreferences(context: Context) {
         put("dailyLimit", p.dailyLimit)
         put("contacts", JSONArray().apply { p.contacts.forEach { put(it) } })
         put("pausedContacts", JSONArray().apply { p.pausedContacts.forEach { put(it) } })
+        put("createdAtMillis", p.createdAtMillis)
     }
 
     private fun botProfileFromJson(o: JSONObject): BotProfile {
@@ -532,9 +535,22 @@ class LauncherPreferences(context: Context) {
             val arr = o.optJSONArray(key) ?: return emptyList()
             return List(arr.length()) { arr.optString(it, "") }.filter { it.isNotBlank() }
         }
+        val id = o.optString("id", "")
+        // v1.24.0 migration: old profiles stored no channel — it follows the
+        // id — and their titles were "Study Bot (SMS)" / "Personal Auto-Reply
+        // Bot (WhatsApp)"; shorten those to the user-facing bot names.
+        val channel = o.optString("channel", "").ifBlank {
+            if (id == "whatsapp") BotChannel.WHATSAPP else BotChannel.SMS
+        }
+        val title = when (o.optString("title", "")) {
+            "Study Bot (SMS)" -> "Study Bot"
+            "Personal Auto-Reply Bot (WhatsApp)" -> "Auto Reply"
+            else -> o.optString("title", "")
+        }
         return BotProfile(
-            id = o.optString("id", ""),
-            title = o.optString("title", ""),
+            id = id,
+            title = title,
+            channel = channel,
             enabled = o.optBoolean("enabled", false),
             apiKey = o.optString("apiKey", ""),
             model = o.optString("model", ""),
@@ -544,7 +560,8 @@ class LauncherPreferences(context: Context) {
             keyword = o.optString("keyword", ""),
             dailyLimit = o.optInt("dailyLimit", 50),
             contacts = strings("contacts"),
-            pausedContacts = strings("pausedContacts")
+            pausedContacts = strings("pausedContacts"),
+            createdAtMillis = o.optLong("createdAtMillis", 0L)
         )
     }
 
@@ -564,41 +581,8 @@ class LauncherPreferences(context: Context) {
         }
     }
 
-    fun saveBotMenu(m: BotMenu) {
-        val array = JSONArray()
-        for (s in m.subjects) {
-            array.put(
-                JSONObject().apply {
-                    put("name", s.name)
-                    val src = JSONArray()
-                    s.sources.forEach { src.put(it) }
-                    put("sources", src)
-                }
-            )
-        }
-        prefs.edit().putString(KEY_BOT_MENU, array.toString()).apply()
-        _botMenu.value = m
-    }
-
-    private fun loadBotMenu(): BotMenu {
-        val raw = prefs.getString(KEY_BOT_MENU, null) ?: return BotMenu.default()
-        return try {
-            val array = JSONArray(raw)
-            val subjects = mutableListOf<BotMenuSubject>()
-            for (i in 0 until array.length()) {
-                val o = array.getJSONObject(i)
-                val name = o.optString("name", "")
-                if (name.isBlank()) continue
-                val srcArr = o.optJSONArray("sources") ?: JSONArray()
-                val sources = List(srcArr.length()) { srcArr.optString(it, "") }
-                    .filter { it.isNotBlank() }
-                subjects.add(BotMenuSubject(name, sources))
-            }
-            if (subjects.isEmpty()) BotMenu.default() else BotMenu(subjects)
-        } catch (_: Exception) {
-            BotMenu.default()
-        }
-    }
+    // v1.24.0: the study menu is gone (bot_menu_v123 is left unread in old
+    // backups — it is simply ignored now), so there is no save/load for it.
 
     // Bot contact states live as one JSON object keyed "profileId|phone" (no
     // StateFlow: they are read and written on demand by the bot engine, and
@@ -677,6 +661,68 @@ class LauncherPreferences(context: Context) {
         saveBotMemory((_botMemory.value + item).takeLast(MAX_BOT_MEMORY))
     }
 
+    /** Replaces one memory line (the user editing their own memory). */
+    fun updateBotMemory(item: BotMemoryItem) {
+        saveBotMemory(_botMemory.value.map { if (it.id == item.id) item else it })
+    }
+
+    /**
+     * The duplicate-reply claim (v1.24.0, the Messages double-reply fix).
+     *
+     * The same incoming message reaches the bot twice — SMS broadcast +
+     * Messages notification — and the two paths spell the sender
+     * differently (phone number vs contact name), so a per-sender check
+     * alone cannot catch it. This claims the reply under TWO fingerprints
+     * at once: sender+body (60s, exact re-delivery) and body-only per bot
+     * (60s, the same message via the other path). Returns false when
+     * either fingerprint was already claimed inside its window — the
+     * caller must then stay silent. The check-and-claim is one
+     * synchronised step, so two racing paths cannot both win.
+     */
+    fun claimBotReply(profileId: String, senderKey: String, body: String): Boolean {
+        val cleanBody = body.trim().lowercase()
+        if (cleanBody.isEmpty()) return false
+        val now = System.currentTimeMillis()
+        synchronized(claimLock) {
+            val kept = loadBotRecentClaims().filter { now - it.second < SENDER_CLAIM_WINDOW_MS }
+            val senderKeyClaim = "$profileId|$senderKey|$cleanBody"
+            val bodyKeyClaim = "$profileId||$cleanBody"
+            if (kept.any { it.first == senderKeyClaim || it.first == bodyKeyClaim }) {
+                saveBotRecentClaims(kept)
+                return false
+            }
+            val next = (kept + (senderKeyClaim to now) + (bodyKeyClaim to now))
+                .takeLast(MAX_BOT_RECENT_CLAIMS)
+            saveBotRecentClaims(next)
+            return true
+        }
+    }
+
+    private fun loadBotRecentClaims(): List<Pair<String, Long>> {
+        val raw = prefs.getString(KEY_BOT_RECENT, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            val list = mutableListOf<Pair<String, Long>>()
+            for (i in 0 until array.length()) {
+                val o = array.optJSONObject(i) ?: continue
+                val key = o.optString("key", "")
+                if (key.isBlank()) continue
+                list.add(key to o.optLong("at", 0L))
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun saveBotRecentClaims(list: List<Pair<String, Long>>) {
+        val array = JSONArray()
+        for ((key, at) in list) {
+            array.put(JSONObject().apply { put("key", key); put("at", at) })
+        }
+        prefs.edit().putString(KEY_BOT_RECENT, array.toString()).apply()
+    }
+
     private fun saveBotMemory(list: List<BotMemoryItem>) {
         val array = JSONArray()
         for (m in list) {
@@ -686,6 +732,7 @@ class LauncherPreferences(context: Context) {
                     put("profileId", m.profileId)
                     put("phone", m.phone)
                     put("text", m.text)
+                    put("addedByUser", m.addedByUser)
                     put("createdAtMillis", m.createdAtMillis)
                 }
             )
@@ -717,6 +764,7 @@ class LauncherPreferences(context: Context) {
                         profileId = o.optString("profileId", ""),
                         phone = o.optString("phone", ""),
                         text = text,
+                        addedByUser = o.optBoolean("addedByUser", false),
                         createdAtMillis = o.optLong("createdAtMillis", 0L)
                     )
                 )
@@ -2766,11 +2814,11 @@ class LauncherPreferences(context: Context) {
         _timeTable.value = loadTimeTable()
         _flashcardBank.value = loadFlashcardBank()
         _popupSettings.value = loadPopupSettings()
-        // v1.23.0: bot profiles, menu, memory, logs, widget visibility and
+        // v1.23.0: bot profiles, memory, logs, widget visibility and
         // launcher aliases travel in a backup too. (Bot contact states have no
         // StateFlow — they are read fresh from prefs on every message.)
+        // v1.24.0: the study menu is gone, so it is no longer reloaded.
         _botProfiles.value = loadBotProfiles()
-        _botMenu.value = loadBotMenu()
         _botMemory.value = loadBotMemory()
         _botLogs.value = loadBotLogs()
         _widgetVisibility.value = loadWidgetVisibility()
@@ -2843,17 +2891,27 @@ class LauncherPreferences(context: Context) {
 
         // v1.23.0: Auto-Reply Bot (SMS + WhatsApp), Home widget visibility and
         // launcher aliases. All ride in a backup like the other bot/AI data.
+        // v1.24.0: the study menu key (bot_menu_v123) is no longer read, and
+        // bot_recent_v124 holds the duplicate-reply claims.
         private const val KEY_BOT_PROFILES = "bot_profiles_v123"
-        private const val KEY_BOT_MENU = "bot_menu_v123"
         private const val KEY_BOT_STATES = "bot_states_v123"
         private const val KEY_BOT_MEMORY = "bot_memory_v123"
         private const val KEY_BOT_LOGS = "bot_logs_v123"
+        private const val KEY_BOT_RECENT = "bot_recent_v124"
         private const val KEY_WIDGET_VIS = "home_widget_visibility_v123"
         private const val KEY_LAUNCHER_ALIASES = "launcher_aliases_v123"
 
         /** Bot memory and log caps (v1.23.0): only the newest entries are kept. */
         const val MAX_BOT_MEMORY = 200
         const val MAX_BOT_LOGS = 200
+
+        /** Duplicate-reply claims (v1.24.0): both fingerprints live 60s. */
+        private const val SENDER_CLAIM_WINDOW_MS = 60_000L
+        private const val MAX_BOT_RECENT_CLAIMS = 100
+
+        /** Guards [claimBotReply]: the SMS receiver and the notification
+         * listener run on different threads and must not both win a claim. */
+        private val claimLock = Any()
 
         /** How much of the conversation is kept. Older turns fall off the top. */
         const val MAX_AI_MESSAGES = 200

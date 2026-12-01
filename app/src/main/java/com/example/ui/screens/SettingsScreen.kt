@@ -52,10 +52,13 @@ import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 
 /**
- * Settings, in two tabs (v1.15.0): "Settings" holds the launcher's own settings,
- * "Apps" holds the launcher's apps (Study Manager, Alerts, Tasks, Study Popups,
- * Goals, Progress). Hidden Apps and Locked Apps deliberately live nowhere here — they open
- * from the search screen's menu instead.
+ * Settings, in two tabs (v1.15.0, rule tightened in v1.24.0): "Settings"
+ * holds ONLY the launcher's own settings (themes, widgets, backup, ...),
+ * "Apps" holds the launcher's apps (Study Manager, Alerts, Tasks, Study
+ * Popups, Goals, Progress, AI Chat, Auto-Reply Bot, Countdowns, Banners).
+ * An app must never live in the Settings tab — Auto-Reply Bot did until
+ * v1.24.0, and moved to Apps. Hidden Apps and Locked Apps deliberately
+ * live nowhere here — they open from the search screen's menu instead.
  */
 @Composable
 fun SettingsScreen(
@@ -264,25 +267,6 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Auto-Reply Bot (v1.23.0): SMS Study Bot (Pushpendra) +
-                // WhatsApp personal auto-reply. Dono OFF by default.
-                SettingsItemRow(
-                    title = "Auto-Reply Bot",
-                    subtitle = "SMS Study Bot + WhatsApp auto-reply — dono OFF by default",
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Default.Message,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    },
-                    onClick = onOpenAutoReplyBot,
-                    testTag = "settings_auto_reply_bot"
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
                 // Backup & Restore (warning replaces the subtitle when auto-backup is
                 // on but its folder is missing or unusable — v1.13 hint)
                 SettingsItemRow(
@@ -472,6 +456,26 @@ fun SettingsScreen(
                     },
                     onClick = onOpenAiChat,
                     testTag = "settings_ai_chat"
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Auto-Reply Bot (v1.23.0, moved to Apps in v1.24.0 — it is
+                // an app, not a setting): one app, many bots — Messages par
+                // Study Bot, WhatsApp par Auto Reply, har bot ki apni memory.
+                SettingsItemRow(
+                    title = "Auto-Reply Bot",
+                    subtitle = "Har app ke alag bots — Messages Study Bot, WhatsApp Auto Reply",
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.Message,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    },
+                    onClick = onOpenAutoReplyBot,
+                    testTag = "settings_auto_reply_bot"
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))

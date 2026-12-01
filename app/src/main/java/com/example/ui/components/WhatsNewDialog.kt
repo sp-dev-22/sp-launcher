@@ -41,7 +41,7 @@ fun WhatsNewDialog(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                WHAT_S_NEW_1_23_2.forEach { line ->
+                WHAT_S_NEW_1_24_0.forEach { line ->
                     Text("- $line", fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -67,6 +67,14 @@ private val WHAT_S_NEW_1_21_0 = listOf(
     "AI setup: chat me hi likho \"ek countdown banao\" ya \"5 flashcards banao\" — app khud bana deta hai: countdown Home par, cards Study Popups me, banner Home par.",
     "Model ka naam preset se chuno ya khud likho (gemini-2.5-flash / gemini-2.5-pro). \"Test connection\" se key turant check ho jaati hai.",
     "Internet sirf AI ke liye hai. Jab tak AI on na karo, app bilkul offline rehta hai — key aur chat sirf is phone me."
+)
+
+private val WHAT_S_NEW_1_24_0 = listOf(
+    "Auto-Reply Bot ab Settings > Apps me hai — wo ek app hai, setting nahi",
+    "Menu khatam: bot ab 1/2/3 menu nahi dikhata — seedha baat-cheet, memory se jawab",
+    "Ek app, kai bots: Messages par Study Bot + doosra Auto Reply bot, WhatsApp par apna bot — har bot ka apna naam, contacts aur memory. Ek message ka jawab sirf ek bot dega",
+    "Memory tumhare haath me: bot ki memory me kuch bhi add karo — bot har jawab me use yaad rakhega",
+    "Messages double reply fix: ek hi SMS ka do baar jawab nahi aayega"
 )
 
 private val WHAT_S_NEW_1_23_2 = listOf(

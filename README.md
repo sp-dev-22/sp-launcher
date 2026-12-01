@@ -170,6 +170,32 @@ Each file is JSON — either a plain list, or an object with a `cards` list:
 `front` is required. Give `back` for the answer, or `options` + `correct` (1-based) for an
 MCQ and the back is filled in as `Answer: 1) Jupiter`. `q`/`a` are accepted as aliases.
 
+## What's new in 1.24.0
+
+- **Auto-Reply Bot ab Settings > Apps me hai**: wo ek app hai, setting
+  nahi — isliye Apps tab me chala gaya. Settings tab me ab sirf launcher
+  ki apni settings hain.
+- **Menu khatam, memory hi taakat hai**: bot ab 1/2/3 menu, Notes/Quiz
+  options aur quiz bank nahi dikhata. Har bot seedha free-text baat-cheet
+  karta hai, aur jawab uski **memory** se banta hai — system prompt,
+  about-user aur memory lines Gemini ko bheji jaati hain. "Mujhe Hindi ka
+  quiz do" likho to bot quiz bana dega, bina menu ke.
+- **Ek app, kai bots**: Messages par "Study Bot" (Pushpendra) ke saath ek
+  doosra bot bhi bana sakte ho, WhatsApp par apna "Auto Reply" bot — har
+  bot ka apna naam, app, on/off, contacts aur memory. Jo bot pehle match
+  karega, sirf wahi jawab dega.
+- **Memory tumhare haath me**: bot ki Memory me kuch bhi add karo — jaise
+  "Pushpendra ko Hindi me Sangya padhni hai" — bot har jawab me use yaad
+  rakhega. Apni likhi memory aur bot ke apne notes, dono delete kiye ja
+  sakte hain.
+- **Messages double reply fix**: ek hi SMS ka do baar jawab aata tha,
+  kyunki SMS broadcast aur Messages notification dono bot ko jagate the.
+  Ab har reply ek claim ke saath aata hai — doosra rasta chup rehta hai.
+- **"Bhai se baat" ab free text hai**: "bhai se baat karni hai" likhte hi
+  bot ruk jata hai aur tumhe nudge milta hai — menu me 5 dabane ki
+  zaroorat nahi. Purane bots aur unki memory apne aap naye system me aa
+  jayenge.
+
 ## What's new in 1.23.2
 
 - **Progress ab Settings > Apps me hai**: app drawer se "Progress" app hata
