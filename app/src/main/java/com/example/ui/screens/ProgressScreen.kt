@@ -27,7 +27,7 @@ import com.example.ui.components.ProgressBarsCard
 
 /**
  * Progress (v1.23.0): the 7-day Progress Bars as their own screen, opened from
- * the Progress launcher entry. Tapping a row opens the screen behind it.
+ * Settings > Apps (since v1.23.2). Tapping a row opens the screen behind it.
  */
 @Composable
 fun ProgressScreen(

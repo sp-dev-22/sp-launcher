@@ -40,8 +40,9 @@ import androidx.compose.ui.unit.sp
  * [onToggleLauncherAlias]. Clock, Date, Alerts, Tasks, Study Due and Goals
  * keep their own (older) toggles above, which the caller wires to the same
  * stored settings — so a widget appears exactly once here. Progress has no
- * launcher toggle: it is a real activity now (v1.23.1) and always in the
- * drawer, so its row says so instead of offering a switch.
+ * launcher toggle: since v1.23.2 it is not a drawer app at all — it lives in
+ * Settings > Apps — so there is no Progress launcher row here. Its Progress
+ * Bars widget toggle above is the only Progress switch.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -67,8 +68,8 @@ fun WidgetsManagementSheet(
     // now toggled here instead of on the old separate screen).
     widgetVisibility: Map<String, Boolean> = emptyMap(),
     onToggleWidgetVisible: (String, Boolean) -> Unit = { _, _ -> },
-    // v1.23.0 launcher entries, by the same widget keys (Progress excluded:
-    // always in the drawer — see the static row below).
+    // v1.23.0 launcher entries, by the same widget keys (Progress has no
+    // entry since v1.23.2 — it lives in Settings > Apps).
     launcherAliases: Map<String, Boolean> = emptyMap(),
     onToggleLauncherAlias: (String, Boolean) -> Unit = { _, _ -> }
 ) {
@@ -188,18 +189,6 @@ fun WidgetsManagementSheet(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Progress is a real activity now (v1.23.1): always in the drawer,
-            // so this is information, not a switch.
-            LauncherRow(
-                label = "Progress app",
-                trailing = {
-                    Text(
-                        text = "always in drawer",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                    )
-                }
-            )
             LauncherRow(
                 label = "Banners app",
                 trailing = {

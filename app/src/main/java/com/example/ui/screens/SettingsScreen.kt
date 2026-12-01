@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Favorite
@@ -53,7 +54,7 @@ import com.example.BuildConfig
 /**
  * Settings, in two tabs (v1.15.0): "Settings" holds the launcher's own settings,
  * "Apps" holds the launcher's apps (Study Manager, Alerts, Tasks, Study Popups,
- * Goals). Hidden Apps and Locked Apps deliberately live nowhere here — they open
+ * Goals, Progress). Hidden Apps and Locked Apps deliberately live nowhere here — they open
  * from the search screen's menu instead.
  */
 @Composable
@@ -66,6 +67,8 @@ fun SettingsScreen(
     onOpenTasks: () -> Unit,
     onOpenStudyPopups: () -> Unit,
     onOpenGoals: () -> Unit,
+    // v1.23.2: Progress lives in the Apps tab now, not in the drawer.
+    onOpenProgress: () -> Unit = {},
     onOpenWidgetsManagement: () -> Unit,
     onOpenFavorites: () -> Unit,
     onOpenBackupRestore: () -> Unit,
@@ -433,6 +436,24 @@ fun SettingsScreen(
                     },
                     onClick = onOpenGoals,
                     testTag = "settings_goals"
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Progress (v1.23.2): no longer a drawer app — it lives here.
+                SettingsItemRow(
+                    title = "Progress",
+                    subtitle = "7 din ki progress — Tasks, Study, Alerts, Checklist, Study Popups",
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.BarChart,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    },
+                    onClick = onOpenProgress,
+                    testTag = "settings_progress"
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))

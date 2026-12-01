@@ -41,7 +41,7 @@ fun WhatsNewDialog(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                WHAT_S_NEW_1_23_1.forEach { line ->
+                WHAT_S_NEW_1_23_2.forEach { line ->
                     Text("- $line", fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -67,6 +67,14 @@ private val WHAT_S_NEW_1_21_0 = listOf(
     "AI setup: chat me hi likho \"ek countdown banao\" ya \"5 flashcards banao\" — app khud bana deta hai: countdown Home par, cards Study Popups me, banner Home par.",
     "Model ka naam preset se chuno ya khud likho (gemini-2.5-flash / gemini-2.5-pro). \"Test connection\" se key turant check ho jaati hai.",
     "Internet sirf AI ke liye hai. Jab tak AI on na karo, app bilkul offline rehta hai — key aur chat sirf is phone me."
+)
+
+private val WHAT_S_NEW_1_23_2 = listOf(
+    "Progress ab drawer app nahi hai — Settings > Apps me \"Progress\" se khulta hai, seedha 7-din Progress Bars",
+    "WhatsApp bot ab alag hai: study menu sirf SMS (Pushpendra) ke liye, WhatsApp par sirf personal baat-cheet — kabhi menu nahi",
+    "Bot ab menu repeat nahi karta: Notes ke baad wahi subject, sawaal ke baad wahi sawaal — aage ke liye 0 bhejne ki zaroorat nahi",
+    "Lambe jawab ab alag-alag messages me aate hain — WhatsApp par ek bada bubble nahi, chhote hisse",
+    "SMS par free text ab menu nahi dikhata — seedha sawaal ka jawab milta hai"
 )
 
 private val WHAT_S_NEW_1_23_1 = listOf(

@@ -283,6 +283,7 @@ fun MainScreen(
                             onOpenTasks = { viewModel.setShowTasksScreen(true) },
                             onOpenStudyPopups = { viewModel.setShowStudyPopups(true) },
                             onOpenGoals = { viewModel.setShowGoals(true) },
+                            onOpenProgress = { viewModel.setShowProgress(true) },
                             onOpenWidgetsManagement = { viewModel.setShowWidgetsDialog(true) },
                             onOpenFavorites = { viewModel.setShowAddFavoritesScreen(true) },
                             onOpenBackupRestore = { viewModel.setShowBackupRestore(true) },

@@ -14,6 +14,7 @@ import com.example.util.PhoneNumbers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -45,6 +46,11 @@ import kotlinx.coroutines.launch
  * with remote inputs win. Actions are collected from the notification
  * itself and from its WearableExtender, so a Reply that only lives in the
  * wearable actions is still found.
+ *
+ * Sending (v1.23.2): each reply in the outcome is sent as its OWN message,
+ * in order, with a short pause between sends — long answers arrive as
+ * separate bubbles, never one joined mega-bubble. The reply action is
+ * re-found before every send; if it is gone, sending stops silently.
  *
  * Never throws: [BadgeListenerService] calls this after its badge counting,
  * and a bot failure must never take the badges down with it.
@@ -112,17 +118,27 @@ object WhatsAppBotHandler {
                     if (outcome.bhaiSeBaat) {
                         BhaiNotifier.show(appContext, title, profileId)
                     }
-                    // SMS chunking does not apply here: one joined reply.
-                    val replyText = outcome.replies.joinToString("\n").trim()
-                    if (replyText.isBlank()) return@launch
-                    val remoteInputs = replyAction.remoteInputs ?: return@launch
-                    val results: Bundle = bundleOf(remoteInputs[0].resultKey to replyText)
-                    val replyIntent = Intent()
-                    RemoteInput.addResultsToIntent(remoteInputs, replyIntent, results)
-                    try {
-                        replyAction.actionIntent.send(appContext, 0, replyIntent)
-                    } catch (_: Exception) {
-                        // The reply action is gone (notification dismissed) — nothing to do.
+                    // v1.23.2: each reply is its OWN message — never joined
+                    // into one mega-bubble. Sent in order, with a short gap,
+                    // re-finding the reply action each time; if it is gone,
+                    // stop silently.
+                    var sentAny = false
+                    for (reply in outcome.replies) {
+                        val replyText = reply.trim()
+                        if (replyText.isBlank()) continue
+                        if (sentAny) delay(700)
+                        val action = findReplyAction(sbn.notification) ?: break
+                        val remoteInputs = action.remoteInputs ?: break
+                        val results: Bundle = bundleOf(remoteInputs[0].resultKey to replyText)
+                        val replyIntent = Intent()
+                        RemoteInput.addResultsToIntent(remoteInputs, replyIntent, results)
+                        try {
+                            action.actionIntent.send(appContext, 0, replyIntent)
+                            sentAny = true
+                        } catch (_: Exception) {
+                            // The reply action is gone (notification dismissed).
+                            break
+                        }
                     }
                 } catch (_: Exception) {
                     // A failed reply must never crash the listener.

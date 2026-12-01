@@ -170,6 +170,22 @@ Each file is JSON — either a plain list, or an object with a `cards` list:
 `front` is required. Give `back` for the answer, or `options` + `correct` (1-based) for an
 MCQ and the back is filled in as `Answer: 1) Jupiter`. `q`/`a` are accepted as aliases.
 
+## What's new in 1.23.2
+
+- **Progress ab Settings > Apps me hai**: app drawer se "Progress" app hata
+  diya gaya — ab Settings ke Apps tab me "Progress" se 7-din Progress Bars
+  khulte hain. Home widget on/off waise hi Settings > Widgets me hai.
+- **WhatsApp bot aur SMS bot bilkul alag**: study menu (Notes, Quiz,
+  Question, Fun, Bhai se baat) sirf SMS par Pushpendra ke liye hai. WhatsApp
+  par sirf personal baat-cheet hoti hai — kabhi menu nahi aata.
+- **Menu repeat band**: Notes ke baad wahi subject/source, sawaal ke baad
+  wahi question mode, Fun ke baad wahi fun mode rehta hai. Menu sirf pehli
+  baar, "0", "MENU" ya START par aata hai.
+- **Lambe jawab, alag messages**: WhatsApp par lambe notes ab chhote hisso
+  me, alag-alag messages me aate hain — ek bada bubble nahi.
+- **SMS par free text**: menu par kuch bhi likho to seedha uska jawab milta
+  hai — menu dobara nahi dikhta.
+
 ## What's new in 1.23.1
 
 - **Progress ab ek asli app hai**: app drawer me "Progress" naam se, apne

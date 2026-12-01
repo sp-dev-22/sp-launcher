@@ -11,12 +11,15 @@ import com.example.util.DailyFocus
 import com.example.util.PhoneNumbers
 
 /**
- * The Auto-Reply Bot engine (v1.23.0): pure menu logic plus Gemini calls.
+ * The Auto-Reply Bot engine (v1.23.0, workflows split in v1.23.2): pure menu
+ * logic plus Gemini calls.
  *
  * One entry point, [processIncoming], serves both channels — the SMS receiver
- * and the WhatsApp notification handler — so the menu, limits and memory
- * behave the same wherever the message came from. Replies come back already
- * chunked ([chunkSms]) for SMS; the WhatsApp caller joins them with newlines.
+ * and the WhatsApp notification handler — but the workflows are strictly
+ * separate: SMS runs the Study menu (Notes/Quiz/Question/Fun/Bhai se baat)
+ * for Pushpendra, while WhatsApp is a free conversational personal auto-reply
+ * that never sees a menu. Replies come back already chunked ([chunkSms]) for
+ * SMS and split into separate chat messages ([splitForChat]) for WhatsApp.
  *
  * Nothing here touches the UI, the network directly (only [AiClient]), or any
  * new dependency. All state goes through [LauncherPreferences].
@@ -29,6 +32,12 @@ object BotEngine {
     /** A reply is never sent as more than this many parts. */
     private const val MAX_CHUNKS = 3
 
+    /** One WhatsApp chat message holds at most this many characters. */
+    private const val MAX_CHAT_CHUNK = 900
+
+    /** A WhatsApp reply is never sent as more than this many messages. */
+    private const val MAX_CHAT_CHUNKS = 4
+
     /** Marker stored as [BotContactState.lastBody] once the daily-limit reply went out. */
     private const val LIMIT_SENTINEL = "__limit__"
 
@@ -38,6 +47,13 @@ object BotEngine {
     private const val LIMIT_TEXT = "Aaj ki limit poori ho gayi."
     private const val STOP_TEXT = "Bot band kar diya. START bhejkar dobara chalu karo."
     private const val BHAI_TEXT = "Bhai ko bata diya hai, thodi der me baat karenge. Menu ke liye 0 bhejo."
+    /** WhatsApp only: sent once per conversation, before the first answer. */
+    private const val WHATSAPP_INTRO_TEXT =
+        "Namaste! Main Somdatt ka auto-bot hun, Somdatt abhi vyast hain — aapka message mil gaya hai."
+
+    /** WhatsApp only: the START-resume reply — conversational, never a menu. */
+    private const val WHATSAPP_RESUME_TEXT =
+        "Namaste! Main wapas aa gaya — Somdatt abhi vyast hain, aapka message un tak pahuncha dunga."
     private const val NO_KEY_TEXT = "Gemini key nahi hai — Settings > Auto-Reply Bot me key dalo."
     private const val GEMINI_FAIL_TEXT = "Abhi jawab nahi mil paya, thodi der me dobara bhejo."
 
@@ -52,31 +68,18 @@ object BotEngine {
     /**
      * Splits [text] into at most [MAX_CHUNKS] parts of at most [MAX_CHUNK]
      * characters, cutting at a sentence end or a space where one fits. Anything
-     * past the third part is dropped with a "send 0 for more" note.
+     * past the third part is dropped with an ellipsis.
      */
     fun chunkSms(text: String): List<String> {
         val clean = text.trim()
         if (clean.isEmpty()) return emptyList()
         if (clean.length <= MAX_CHUNK) return listOf(clean)
-        val suffix = "… (aage ke liye 0 bhejo)"
+        val suffix = "…"
         val chunks = mutableListOf<String>()
         var rest = clean
         while (rest.length > MAX_CHUNK && chunks.size < MAX_CHUNKS - 1) {
             val window = rest.substring(0, MAX_CHUNK)
-            val sentenceEnd = maxOf(
-                window.lastIndexOf(". "),
-                window.lastIndexOf("। "),
-                window.lastIndexOf("! "),
-                window.lastIndexOf("? "),
-                window.lastIndexOf("\n")
-            )
-            val cut = when {
-                sentenceEnd > MAX_CHUNK / 2 -> sentenceEnd + 1
-                else -> {
-                    val space = window.lastIndexOf(' ')
-                    if (space > MAX_CHUNK / 2) space else MAX_CHUNK
-                }
-            }
+            val cut = sentenceCut(window, MAX_CHUNK)
             chunks.add(rest.substring(0, cut).trim())
             rest = rest.substring(cut).trim()
         }
@@ -87,6 +90,57 @@ object BotEngine {
             chunks.add(rest)
         }
         return chunks
+    }
+
+    /**
+     * Splits [text] into at most [MAX_CHAT_CHUNKS] WhatsApp messages of at
+     * most [MAX_CHAT_CHUNK] characters, cutting at a sentence end where one
+     * fits, so each message is a complete sentence/point group — never cut
+     * mid-sentence when a sentence end is available. Anything past the last
+     * message is dropped with an ellipsis. WhatsApp path only; SMS keeps
+     * [chunkSms].
+     */
+    fun splitForChat(text: String): List<String> {
+        val clean = text.trim()
+        if (clean.isEmpty()) return emptyList()
+        if (clean.length <= MAX_CHAT_CHUNK) return listOf(clean)
+        val parts = mutableListOf<String>()
+        var rest = clean
+        while (rest.length > MAX_CHAT_CHUNK && parts.size < MAX_CHAT_CHUNKS - 1) {
+            val window = rest.substring(0, MAX_CHAT_CHUNK)
+            val cut = sentenceCut(window, MAX_CHAT_CHUNK)
+            parts.add(rest.substring(0, cut).trim())
+            rest = rest.substring(cut).trim()
+        }
+        if (rest.length > MAX_CHAT_CHUNK) {
+            val cut = sentenceCut(rest.substring(0, MAX_CHAT_CHUNK), MAX_CHAT_CHUNK)
+            parts.add(rest.substring(0, cut).trim() + "…")
+        } else if (rest.isNotEmpty()) {
+            parts.add(rest)
+        }
+        return parts
+    }
+
+    /**
+     * Where to cut [window] (at most [max] chars): a sentence end (". ", "। ",
+     * "! ", "? " or a newline) past the halfway mark wins; else the last
+     * space past halfway; else the hard limit. Returns an index in 1..[max].
+     */
+    private fun sentenceCut(window: String, max: Int): Int {
+        val sentenceEnd = maxOf(
+            window.lastIndexOf(". "),
+            window.lastIndexOf("। "),
+            window.lastIndexOf("! "),
+            window.lastIndexOf("? "),
+            window.lastIndexOf("\n")
+        )
+        return when {
+            sentenceEnd > max / 2 -> sentenceEnd + 1
+            else -> {
+                val space = window.lastIndexOf(' ')
+                if (space > max / 2) space else max
+            }
+        }
     }
 
     // ------------------------------------------------------------- entry point
@@ -119,11 +173,18 @@ object BotEngine {
         val upper = trimmed.uppercase()
 
         // Paused (STOP / "Bhai se baat"): only START resumes the bot.
+        // WhatsApp resumes conversationally — it never gets the study menu.
         if (isPaused(profile, sender)) {
             if (upper == "START") {
                 prefs.setBotPaused(profileId, sender, false)
                 var state = prefs.botState(profileId, sender)
                     ?: BotContactState(profileId = profileId, phone = sender)
+                if (profileId == "whatsapp") {
+                    state = state.copy(menu = "chat", seenFirst = true)
+                    prefs.saveBotState(state)
+                    log(prefs, profileId, sender, "out", WHATSAPP_RESUME_TEXT)
+                    return Outcome(splitForChat(WHATSAPP_RESUME_TEXT))
+                }
                 state = state.copy(menu = "main", seenFirst = true)
                 prefs.saveBotState(state)
                 log(prefs, profileId, sender, "out", MAIN_MENU_TEXT)
@@ -172,6 +233,10 @@ object BotEngine {
             return Outcome(emptyList(), ignored = "duplicate")
         }
 
+        // Whether this is the contact's first message (seenFirst is set true
+        // just below, so remember it now): the first message gets the menu
+        // (SMS) or the one-time intro (WhatsApp).
+        val isFirst = !state.seenFirst
         state = state.copy(
             dayCount = state.dayCount + 1,
             lastBody = trimmed,
@@ -180,31 +245,88 @@ object BotEngine {
         )
         log(prefs, profileId, sender, "in", trimmed)
 
+        // Strict workflow split (v1.23.2): WhatsApp is a free conversation and
+        // never reaches the study-menu dispatch; SMS runs the menu only.
         val digit = normaliseDigits(trimmed).toIntOrNull()
-        val (replies, nextState, bhaiSeBaat) = dispatch(prefs, profile, state, trimmed, digit)
+        val (replies, nextState, bhaiSeBaat) = if (profileId == "whatsapp") {
+            processWhatsAppConversation(prefs, profile, state, trimmed, isFirst)
+        } else {
+            dispatch(prefs, profile, state, trimmed, digit, isFirst)
+        }
         prefs.saveBotState(nextState)
-        val chunked = replies.flatMap { chunkSms(it) }
+        // SMS keeps 300-char chunks; WhatsApp replies are split into separate
+        // ~900-char chat messages, never joined into one bubble.
+        val chunked = if (profileId == "whatsapp") {
+            replies.flatMap { splitForChat(it) }
+        } else {
+            replies.flatMap { chunkSms(it) }
+        }
         chunked.forEach { log(prefs, profileId, sender, "out", it) }
         return Outcome(chunked, bhaiSeBaat = bhaiSeBaat)
+    }
+
+    // ------------------------------------------------------------- WhatsApp conversation
+
+    /**
+     * WhatsApp only (v1.23.2): a free personal conversation — no study menu,
+     * no Notes/Quiz/Bhai se baat, no [MAIN_MENU_TEXT] ever. "0" and "MENU"
+     * arrive here as plain text and are answered like any other message.
+     * The short intro goes out once per conversation ([isFirst]); after that
+     * Gemini answers in the sender's language from the profile's system
+     * prompt, about-user and memory. Returns the replies as separate
+     * messages (intro, then answer) — [processIncoming] splits the answer
+     * further with [splitForChat].
+     */
+    private suspend fun processWhatsAppConversation(
+        prefs: LauncherPreferences,
+        profile: BotProfile,
+        state: BotContactState,
+        text: String,
+        isFirst: Boolean
+    ): Triple<List<String>, BotContactState, Boolean> {
+        val memory = memorySummary(prefs, profile.id, state.phone)
+        val answer = askGeminiChat(prefs, profile, text, memory)
+        addMemoryIfNew(
+            prefs, profile.id, state.phone,
+            "${displayName(profile, state.phone)} se WhatsApp par baat: ${text.trim().take(60)}"
+        )
+        val replies = mutableListOf<String>()
+        if (isFirst) replies.add(WHATSAPP_INTRO_TEXT)
+        replies.add(answer)
+        return Triple(replies, state.copy(menu = "chat"), false)
     }
 
     // ------------------------------------------------------------- menu dispatch
 
     /**
-     * Runs one menu step. Returns the reply texts, the state to store, and
-     * whether this was a "Bhai se baat" request (the caller notifies the user).
+     * Runs one menu step (SMS only — WhatsApp never reaches this). Returns the
+     * reply texts, the state to store, and whether this was a "Bhai se baat"
+     * request (the caller notifies the user). [isFirst] is true for the
+     * contact's first message, which gets the menu instead of a question
+     * answer. Since v1.23.2 the conversation continues after Notes/Question/
+     * Fun instead of resetting to the main menu.
      */
     private suspend fun dispatch(
         prefs: LauncherPreferences,
         profile: BotProfile,
         state: BotContactState,
         text: String,
-        digit: Int?
+        digit: Int?,
+        isFirst: Boolean
     ): Triple<List<String>, BotContactState, Boolean> {
         val subjects = prefs.botMenu.value.subjects
 
         // "0" always returns to the main menu, from any menu.
         if (digit == 0) {
+            return Triple(
+                listOf(MAIN_MENU_TEXT),
+                state.copy(menu = "main", subject = "", source = ""),
+                false
+            )
+        }
+
+        // "MENU" (any case) always shows the main menu, from any menu.
+        if (text.trim().equals("MENU", ignoreCase = true)) {
             return Triple(
                 listOf(MAIN_MENU_TEXT),
                 state.copy(menu = "main", subject = "", source = ""),
@@ -245,7 +367,29 @@ object BotEngine {
                     prefs.setBotPaused(profile.id, state.phone, true)
                     Triple(listOf(BHAI_TEXT), state.copy(menu = "main"), true)
                 }
-                else -> Triple(listOf(MAIN_MENU_TEXT), state.copy(menu = "main"), false)
+                else -> if (digit == null) {
+                    // Free text on the main menu is a question, not a menu
+                    // repeat (v1.23.2) — except the very first message, which
+                    // gets the menu so the contact learns the options.
+                    if (isFirst) {
+                        Triple(listOf(MAIN_MENU_TEXT), state.copy(menu = "main"), false)
+                    } else {
+                        val memory = memorySummary(prefs, profile.id, state.phone)
+                        val answer = askGemini(prefs, profile, "Sawaal: $text", memory)
+                        addMemoryIfNew(
+                            prefs, profile.id, state.phone,
+                            "${displayName(profile, state.phone)} ne sawaal poochha: ${text.trim().take(60)}"
+                        )
+                        Triple(
+                            listOf(answer, "Aur koi sawaal? Bhejo. (Menu: 0)"),
+                            state.copy(menu = "question"),
+                            false
+                        )
+                    }
+                } else {
+                    // A digit with no menu option (6, 7, 8, ...) — re-show the menu.
+                    Triple(listOf(MAIN_MENU_TEXT), state.copy(menu = "main"), false)
+                }
             }
 
             "notes_subject" -> {
@@ -294,9 +438,11 @@ object BotEngine {
                     prefs, profile.id, state.phone,
                     "${displayName(profile, state.phone)} ne ${state.subject} notes: $topic padha"
                 )
+                // Stay in notes_topic with the same subject/source (v1.23.2):
+                // the next message is another topic, not the main menu.
                 Triple(
-                    listOf("$notes\nAage ke liye 0 bhejo."),
-                    state.copy(menu = "main", subject = "", source = ""),
+                    listOf(notes, "Aur koi topic? Topic ka naam bhejo."),
+                    state.copy(menu = "notes_topic"),
                     false
                 )
             }
@@ -332,7 +478,9 @@ object BotEngine {
                     prefs, profile.id, state.phone,
                     "${displayName(profile, state.phone)} ne sawaal poochha: ${text.trim().take(60)}"
                 )
-                Triple(listOf("$answer\nAage ke liye 0 bhejo."), state.copy(menu = "main"), false)
+                // Stay in question mode (v1.23.2): the next message is
+                // another question, not the main menu.
+                Triple(listOf(answer, "Aur koi sawaal? Bhejo."), state.copy(menu = "question"), false)
             }
 
             "fun" -> {
@@ -352,7 +500,13 @@ object BotEngine {
                 } else {
                     val memory = memorySummary(prefs, profile.id, state.phone)
                     val reply = askGemini(prefs, profile, "$kind.", memory)
-                    Triple(listOf("$reply\nAage ke liye 0 bhejo."), state.copy(menu = "main"), false)
+                    // Stay in fun mode (v1.23.2): the next message picks
+                    // another one, not the main menu.
+                    Triple(
+                        listOf(reply, "Aur kya chahiye? 1.Kahani 2.Joke 3.Paheli 4.Rochak Tathya"),
+                        state.copy(menu = "fun"),
+                        false
+                    )
                 }
             }
 
@@ -377,8 +531,10 @@ object BotEngine {
         }
         val index = state.quizIndex.coerceIn(0, questions.lastIndex)
         if (digit == null || digit !in 1..4) {
+            // Non-digit text (or an out-of-range digit): re-show the current
+            // question with a hint, without resetting the quiz (v1.23.2).
             return Triple(
-                listOf(formatQuestion(state.quizSubject, index, questions.size, questions[index])),
+                listOf(formatQuestion(state.quizSubject, index, questions.size, questions[index]) + "\n1-4 me jawab bhejo."),
                 state,
                 false
             )
@@ -459,6 +615,32 @@ object BotEngine {
     }
 
     // ------------------------------------------------------------- Gemini
+
+    /**
+     * Asks Gemini for one short conversational answer (WhatsApp only, v1.23.2).
+     * Unlike the study [askGemini], this is not a Class 6 teacher: it answers
+     * in the sender's own language, briefly and politely, as Somdatt's
+     * personal auto-reply bot — and never writes a menu, a numbered list or
+     * "0 bhejo". Never throws.
+     */
+    private suspend fun askGeminiChat(
+        prefs: LauncherPreferences,
+        profile: BotProfile,
+        userText: String,
+        memorySummary: String
+    ): String {
+        val apiKey = profile.apiKey.ifBlank { prefs.aiApiKey.value }
+        val model = profile.model.ifBlank { prefs.aiModel.value }
+        if (apiKey.isBlank()) return NO_KEY_TEXT
+        val systemPrompt = profile.systemPrompt +
+            "\nAbout: " + profile.aboutUser +
+            "\nMemory: " + memorySummary +
+            "\nRules: Sawaal jis bhasha me hai (Hindi/Hinglish), jawab usi bhasha me do. Chhota, vinamr aur saaf jawab do, 600 characters se zyada lamba nahi. Kabhi menu, number wali list, ya '0 bhejo' mat likho."
+        return when (val result = AiClient.send(apiKey, model, systemPrompt, listOf(AiMessage(fromUser = true, text = userText)))) {
+            is AiClient.AiResult.Ok -> result.text.trim().take(1500).ifBlank { GEMINI_FAIL_TEXT }
+            is AiClient.AiResult.Error -> GEMINI_FAIL_TEXT
+        }
+    }
 
     /**
      * Asks Gemini for one short answer. The profile's own key/model win; when

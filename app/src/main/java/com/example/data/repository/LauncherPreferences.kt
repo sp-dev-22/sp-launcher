@@ -813,7 +813,8 @@ class LauncherPreferences(context: Context) {
 
     /**
      * Launcher aliases (separate launcher entries per widget feature): a
-     * missing key means enabled only for "progress", disabled for the rest.
+     * missing key means disabled. (Progress used to default to enabled here,
+     * but since v1.23.2 it has no launcher entry at all.)
      */
     fun setLauncherAlias(key: String, enabled: Boolean) {
         val next = _launcherAliases.value.toMutableMap()
@@ -822,7 +823,7 @@ class LauncherPreferences(context: Context) {
     }
 
     fun isLauncherAliasEnabled(key: String): Boolean =
-        _launcherAliases.value[key] ?: (key == BotKeys.WIDGET_PROGRESS)
+        _launcherAliases.value[key] ?: false
 
     private fun saveLauncherAliases(map: Map<String, Boolean>) {
         val obj = JSONObject()
