@@ -24,6 +24,7 @@ import com.example.data.model.FocusSession
 import com.example.data.model.AppGroup
 import com.example.data.model.CountdownItem
 import com.example.data.model.FavoriteSlots
+import com.example.data.model.LauncherApps
 import com.example.data.model.FlashcardItem
 import com.example.data.model.StudyPopupSettings
 import com.example.data.model.SubjectPlanSettings
@@ -142,10 +143,24 @@ class LauncherPreferences(context: Context) {
     private val _themeKey = MutableStateFlow(prefs.getString(KEY_THEME, "default") ?: "default")
     val themeKey: StateFlow<String> = _themeKey.asStateFlow()
 
-    // Favourites bar slots: a package name for an app, or "group:<id>" for an app group.
-    // Five slots in total, apps and groups together.
+    // Favourites bar slots: a package name for an app, a Launcher app's
+    // "sp-launcher:<key>" identity, or "group:<id>" for an app group.
+    // Ten slots in total (v1.26.0: 2 rows x 5), apps and groups together.
     private val _favorites = MutableStateFlow(loadFavorites())
     val favorites: StateFlow<List<String>> = _favorites.asStateFlow()
+
+    // v1.26.0: whether the favourites bar shows both rows (expanded) or
+    // just the first row of 5. Persisted, so it survives a restart — and it
+    // travels in a backup like every other preference. Collapsing never
+    // drops slots: only what is shown changes, never what is stored.
+    private val _favoritesExpanded =
+        MutableStateFlow(prefs.getBoolean(KEY_FAVORITES_EXPANDED, false))
+    val favoritesExpanded: StateFlow<Boolean> = _favoritesExpanded.asStateFlow()
+
+    fun setFavoritesExpanded(expanded: Boolean) {
+        prefs.edit().putBoolean(KEY_FAVORITES_EXPANDED, expanded).apply()
+        _favoritesExpanded.value = expanded
+    }
 
     // App groups (only ever shown in the favourites bar)
     private val _groups = MutableStateFlow(loadGroups())
@@ -343,8 +358,13 @@ class LauncherPreferences(context: Context) {
     private val _widgetVisibility = MutableStateFlow(loadWidgetVisibility())
     val widgetVisibility: StateFlow<Map<String, Boolean>> = _widgetVisibility.asStateFlow()
 
-    private val _launcherAliases = MutableStateFlow(loadLauncherAliases())
-    val launcherAliases: StateFlow<Map<String, Boolean>> = _launcherAliases.asStateFlow()
+    // v1.26.0: the "Drawer Apps Entries" (launcher-alias) options are gone
+    // from Settings > Widgets, and the alias toggles with them — the 11
+    // Launcher apps must not be shown in the app drawer, so there is nothing
+    // left to toggle. The old stored map (launcher_aliases_v123) is simply
+    // never read again; the alias components themselves are disabled at
+    // launch by LauncherViewModel, so a previously switched-on entry leaves
+    // the drawer too.
 
     // ---- Focus (v1.25.0): presets and recorded sessions. ----
 
@@ -886,42 +906,9 @@ class LauncherPreferences(context: Context) {
         }
     }
 
-    /**
-     * Launcher aliases (separate launcher entries per widget feature): a
-     * missing key means disabled. (Progress used to default to enabled here,
-     * but since v1.23.2 it has no launcher entry at all.)
-     */
-    fun setLauncherAlias(key: String, enabled: Boolean) {
-        val next = _launcherAliases.value.toMutableMap()
-        next[key] = enabled
-        saveLauncherAliases(next)
-    }
-
-    fun isLauncherAliasEnabled(key: String): Boolean =
-        _launcherAliases.value[key] ?: false
-
-    private fun saveLauncherAliases(map: Map<String, Boolean>) {
-        val obj = JSONObject()
-        for ((k, v) in map) obj.put(k, v)
-        prefs.edit().putString(KEY_LAUNCHER_ALIASES, obj.toString()).apply()
-        _launcherAliases.value = map
-    }
-
-    private fun loadLauncherAliases(): Map<String, Boolean> {
-        val raw = prefs.getString(KEY_LAUNCHER_ALIASES, null) ?: return emptyMap()
-        return try {
-            val obj = JSONObject(raw)
-            val map = mutableMapOf<String, Boolean>()
-            val keys = obj.keys()
-            while (keys.hasNext()) {
-                val k = keys.next()
-                map[k] = obj.optBoolean(k, false)
-            }
-            map
-        } catch (_: Exception) {
-            emptyMap()
-        }
-    }
+    // v1.26.0: setLauncherAlias / loadLauncherAliases deleted with the
+    // "Drawer Apps Entries" options in Settings > Widgets (see the note
+    // above the widget-visibility flow).
 
     // ---- Focus (v1.25.0) ----
 
@@ -1799,7 +1786,7 @@ class LauncherPreferences(context: Context) {
      * Creates a group of up to four apps.
      *
      * The group is NOT put in the bar here: the Favourites screen holds the bar's working
-     * copy and places the new group through its own slot path, so the 5-slot limit is
+     * copy and places the new group through its own slot path, so the 10-slot limit is
      * judged by the bar on screen, not by a saved list the user cannot see. (Before
      * v1.11.5 this checked and filled the saved bar directly, which is why a second
      * group so often refused to be made.)
@@ -1848,7 +1835,9 @@ class LauncherPreferences(context: Context) {
         var groupsChanged = false
         val keptGroups = mutableListOf<AppGroup>()
         for (group in _groups.value) {
-            val kept = group.packages.filter { it in installed }
+            // v1.26.0: a Launcher app ("sp-launcher:<key>") is never an
+            // installed package, so it must never be pruned from a group.
+            val kept = group.packages.filter { LauncherApps.isLauncherApp(it) || it in installed }
             if (kept.size != group.packages.size) groupsChanged = true
             if (kept.isEmpty()) {
                 // Empty group: drop it and its bar slot entirely.
@@ -1858,8 +1847,11 @@ class LauncherPreferences(context: Context) {
             }
         }
         if (groupsChanged) saveGroups(keptGroups)
+        // v1.26.0: Launcher-app favorites ("sp-launcher:<key>") are not
+        // installed packages — never prune them, or a favorite added from
+        // Settings > Apps would vanish on the next app-list refresh.
         val keptFavorites =
-            _favorites.value.filter { FavoriteSlots.isGroup(it) || it in installed }
+            _favorites.value.filter { FavoriteSlots.isGroup(it) || LauncherApps.isLauncherApp(it) || it in installed }
         if (keptFavorites.size != _favorites.value.size) saveFavorites(keptFavorites)
     }
 
@@ -1869,6 +1861,8 @@ class LauncherPreferences(context: Context) {
      * prunes just the package the system reports instead of re-scanning.
      */
     fun pruneUninstalledPackage(packageName: String) {
+        // v1.26.0: a Launcher app is never uninstalled — nothing to prune.
+        if (LauncherApps.isLauncherApp(packageName)) return
         var groupsChanged = false
         val keptGroups = mutableListOf<AppGroup>()
         for (group in _groups.value) {
@@ -3112,6 +3106,7 @@ class LauncherPreferences(context: Context) {
         _backupFolderUri.value = prefs.getString(KEY_BACKUP_URI, null)
         _lastBackupMillis.value = prefs.getLong(KEY_LAST_BACKUP, 0L)
         _favorites.value = loadFavorites()
+        _favoritesExpanded.value = prefs.getBoolean(KEY_FAVORITES_EXPANDED, false)
         _groups.value = loadGroups()
         _autoThemeMode.value = prefs.getString(KEY_AUTO_THEME, "off") ?: "off"
         _showTime.value = prefs.getBoolean(KEY_SHOW_TIME, true)
@@ -3171,7 +3166,8 @@ class LauncherPreferences(context: Context) {
         _botMemory.value = loadBotMemory()
         _botLogs.value = loadBotLogs()
         _widgetVisibility.value = loadWidgetVisibility()
-        _launcherAliases.value = loadLauncherAliases()
+        // v1.26.0: launcher aliases are gone (see the note above the
+        // widget-visibility flow) — nothing to reload here.
         // v1.25.0: Focus, AI-made content and notification texts travel too.
         _focusPresets.value = loadFocusPresets()
         _focusSessions.value = loadFocusSessions()
@@ -3194,6 +3190,8 @@ class LauncherPreferences(context: Context) {
         private const val KEY_BACKUP_URI = "backup_folder_uri"
         private const val KEY_LAST_BACKUP = "last_backup_millis"
         private const val KEY_FAVORITES = "favorite_packages"
+        // v1.26.0: favorites bar expanded (2 rows) or collapsed (1 row).
+        private const val KEY_FAVORITES_EXPANDED = "favorites_expanded_v126"
         private const val KEY_SHOW_TIME = "show_time"
         private const val KEY_SEARCH_CONTACTS = "search_contacts"
         private const val KEY_SEARCH_FILES = "search_files"
@@ -3253,7 +3251,8 @@ class LauncherPreferences(context: Context) {
         private const val KEY_BOT_LOGS = "bot_logs_v123"
         private const val KEY_BOT_RECENT = "bot_recent_v124"
         private const val KEY_WIDGET_VIS = "home_widget_visibility_v123"
-        private const val KEY_LAUNCHER_ALIASES = "launcher_aliases_v123"
+        // v1.26.0: KEY_LAUNCHER_ALIASES ("launcher_aliases_v123") deleted
+        // with the "Drawer Apps Entries" options in Settings > Widgets.
 
         // v1.25.0: Focus presets/sessions, AI-made content and notification texts.
         private const val KEY_FOCUS_PRESETS = "focus_presets_v125"

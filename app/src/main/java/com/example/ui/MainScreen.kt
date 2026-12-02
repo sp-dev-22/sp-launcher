@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import com.example.BuildConfig
+import com.example.data.model.LauncherApps
 import com.example.service.openBadgeListenerSettings
 import com.example.ui.anim.RainbowBackground
 import com.example.ui.components.AppActionBottomSheet
@@ -95,6 +96,13 @@ fun MainScreen(
     val favoriteAppInfos by viewModel.favoriteAppInfos.collectAsState()
     val favoritePackages by viewModel.favorites.collectAsState()
     val groups by viewModel.groups.collectAsState()
+    // v1.26.0: the favorites picker lists installed apps AND the 11
+    // Launcher apps (Settings > Apps), so any of them can be added to the
+    // bar. The drawer itself is untouched — it still lists only installed
+    // apps (drawerApps below).
+    val pickerApps = remember(allApps) { allApps + LauncherApps.appInfos }
+    // v1.26.0: favorites bar expanded (2 rows) or collapsed (1 row).
+    val favoritesExpanded by viewModel.favoritesExpanded.collectAsState()
 
     val showTime by viewModel.showTime.collectAsState()
     val showDate by viewModel.showDate.collectAsState()
@@ -159,7 +167,6 @@ fun MainScreen(
     val showAutoReplyBot by viewModel.showAutoReplyBot.collectAsState()
     val showProgress by viewModel.showProgress.collectAsState()
     val widgetVisibility by viewModel.widgetVisibility.collectAsState()
-    val launcherAliases by viewModel.launcherAliases.collectAsState()
     // v1.25.0: Focus, Notification Texts, and the AI content viewer.
     val showFocus by viewModel.showFocus.collectAsState()
     val showNotificationTexts by viewModel.showNotificationTexts.collectAsState()
@@ -308,6 +315,11 @@ fun MainScreen(
                             onOpenChecklist = { viewModel.setShowTasksScreen(true) },
                             onOpenFocus = { viewModel.setShowFocus(true) },
                             onOpenNotificationTexts = { viewModel.setShowNotificationTexts(true) },
+                            // v1.26.0: Add to Favorites from the Apps tab.
+                            favorites = favoritePackages,
+                            onAddLauncherAppToFavorites = { key ->
+                                viewModel.addLauncherAppToFavorites(key)
+                            },
                             onSetDefaultLauncher = onSetDefaultLauncher,
                             backupWarning = backupWarning,
                             badgesEnabled = badgeListenerEnabled,
@@ -319,7 +331,7 @@ fun MainScreen(
                         // Center Page: Home
                         HomeScreen(
                             favoriteApps = favoriteAppInfos,
-                            allApps = allApps,
+                            allApps = pickerApps,
                             favorites = favoritePackages,
                             groups = groups,
                             showTime = showTime,
@@ -370,6 +382,12 @@ fun MainScreen(
                                 viewModel.startFocus(taskId, minutes)
                             },
                             onStopFocus = { viewModel.stopFocus() },
+                            // v1.26.0: favorites bar expansion — the rainbow
+                            // line between the search bar and the bar toggles it.
+                            favoritesExpanded = favoritesExpanded,
+                            onToggleFavoritesExpanded = {
+                                viewModel.setFavoritesExpanded(!favoritesExpanded)
+                            },
                             // v1.22.0: progress bars + several Home banners
                             weekProgress = weekProgress,
                             onOpenStudyPopups = { viewModel.setShowStudyPopups(true) },
@@ -780,10 +798,6 @@ fun MainScreen(
             widgetVisibility = widgetVisibility,
             onToggleWidgetVisible = { key, visible ->
                 viewModel.setWidgetVisible(key, visible)
-            },
-            launcherAliases = launcherAliases,
-            onToggleLauncherAlias = { key, enabled ->
-                viewModel.setLauncherAliasEnabled(key, enabled)
             }
         )
     }

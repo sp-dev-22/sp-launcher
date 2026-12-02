@@ -1,7 +1,9 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,22 +27,27 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Message
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,6 +58,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
+import com.example.data.model.FavoriteSlots
+import com.example.data.model.LauncherApps
 
 /**
  * Settings, in two tabs (v1.15.0, rule tightened in v1.24.0): "Settings"
@@ -95,6 +104,10 @@ fun SettingsScreen(
     onOpenFocus: () -> Unit = {},
     // v1.25.0: Notification Texts — a launcher setting, so it lives here.
     onOpenNotificationTexts: () -> Unit = {},
+    // v1.26.0: Add to Favorites from the Apps tab — the bar's current slots
+    // (to show "already in Favorites") and the add action (false = full).
+    favorites: List<String> = emptyList(),
+    onAddLauncherAppToFavorites: (String) -> Boolean = { false },
     backupWarning: String? = null,
     badgesEnabled: Boolean = false,
     onOpenBadgeSettings: () -> Unit = {},
@@ -102,6 +115,15 @@ fun SettingsScreen(
 ) {
     val scrollState = rememberScrollState()
     var selectedTab by remember { mutableIntStateOf(0) }
+
+    // v1.26.0: which Launcher app's actions are open (⋮ or long-press on
+    // its Apps-tab row), and whether its Add just hit a full favorites bar.
+    var launcherActionsKey by remember { mutableStateOf<String?>(null) }
+    var launcherAddFailed by remember { mutableStateOf(false) }
+    fun openLauncherActions(key: String) {
+        launcherActionsKey = key
+        launcherAddFailed = false
+    }
 
     Column(
         modifier = modifier
@@ -377,6 +399,8 @@ fun SettingsScreen(
                         )
                     },
                     onClick = onOpenStudyManager,
+                    onLongClick = { openLauncherActions("study") },
+                    onMoreClick = { openLauncherActions("study") },
                     testTag = "settings_study_manager"
                 )
 
@@ -395,6 +419,8 @@ fun SettingsScreen(
                         )
                     },
                     onClick = onOpenStudyPopups,
+                    onLongClick = { openLauncherActions("popups") },
+                    onMoreClick = { openLauncherActions("popups") },
                     testTag = "settings_study_popups"
                 )
 
@@ -413,6 +439,8 @@ fun SettingsScreen(
                         )
                     },
                     onClick = onOpenGoals,
+                    onLongClick = { openLauncherActions("goals") },
+                    onMoreClick = { openLauncherActions("goals") },
                     testTag = "settings_goals"
                 )
 
@@ -431,6 +459,8 @@ fun SettingsScreen(
                         )
                     },
                     onClick = onOpenAlerts,
+                    onLongClick = { openLauncherActions("alerts") },
+                    onMoreClick = { openLauncherActions("alerts") },
                     testTag = "settings_alerts"
                 )
 
@@ -450,6 +480,8 @@ fun SettingsScreen(
                         )
                     },
                     onClick = onOpenChecklist,
+                    onLongClick = { openLauncherActions("checklist") },
+                    onMoreClick = { openLauncherActions("checklist") },
                     testTag = "settings_checklist"
                 )
 
@@ -468,6 +500,8 @@ fun SettingsScreen(
                         )
                     },
                     onClick = onOpenCountdowns,
+                    onLongClick = { openLauncherActions("countdowns") },
+                    onMoreClick = { openLauncherActions("countdowns") },
                     testTag = "settings_countdowns"
                 )
 
@@ -486,6 +520,8 @@ fun SettingsScreen(
                         )
                     },
                     onClick = onOpenBanners,
+                    onLongClick = { openLauncherActions("banners") },
+                    onMoreClick = { openLauncherActions("banners") },
                     testTag = "settings_banners"
                 )
 
@@ -504,6 +540,8 @@ fun SettingsScreen(
                         )
                     },
                     onClick = onOpenProgress,
+                    onLongClick = { openLauncherActions("progress") },
+                    onMoreClick = { openLauncherActions("progress") },
                     testTag = "settings_progress"
                 )
 
@@ -524,6 +562,8 @@ fun SettingsScreen(
                         )
                     },
                     onClick = onOpenAutoReplyBot,
+                    onLongClick = { openLauncherActions("auto_reply") },
+                    onMoreClick = { openLauncherActions("auto_reply") },
                     testTag = "settings_auto_reply_bot"
                 )
 
@@ -542,6 +582,8 @@ fun SettingsScreen(
                         )
                     },
                     onClick = onOpenAiChat,
+                    onLongClick = { openLauncherActions("ai_chat") },
+                    onMoreClick = { openLauncherActions("ai_chat") },
                     testTag = "settings_ai_chat"
                 )
 
@@ -561,6 +603,8 @@ fun SettingsScreen(
                         )
                     },
                     onClick = onOpenFocus,
+                    onLongClick = { openLauncherActions("focus") },
+                    onMoreClick = { openLauncherActions("focus") },
                     testTag = "settings_focus"
                 )
             }
@@ -568,8 +612,46 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(36.dp))
         }
     }
+
+    // v1.26.0: Launcher-app actions — Add to Favorites. The row tap itself
+    // still opens the app; this dialog is only for the shortcut. Adding
+    // respects the 10-slot bar: when it is full the dialog says so instead
+    // of dropping the tap silently. Removing the favorite later (from the
+    // Favorites screen) never deletes the app or its data.
+    launcherActionsKey?.let { key ->
+        val entry = LauncherApps.BY_KEY[key]
+        val label = entry?.label ?: key
+        val alreadyFavorite = LauncherApps.packageFor(key) in favorites
+        AlertDialog(
+            onDismissRequest = { launcherActionsKey = null },
+            title = { Text(label) },
+            text = {
+                Text(
+                    when {
+                        alreadyFavorite -> "Already in Favorites — tap its icon on Home to open $label in one tap."
+                        launcherAddFailed -> "Favorites bar is full (${FavoriteSlots.MAX_SLOTS} slots). Remove one first, then add $label."
+                        else -> "Add $label to the Home favorites bar — one tap on Home opens it."
+                    }
+                )
+            },
+            confirmButton = {
+                if (alreadyFavorite) {
+                    TextButton(onClick = { launcherActionsKey = null }) { Text("In Favorites") }
+                } else {
+                    TextButton(onClick = {
+                        if (onAddLauncherAppToFavorites(key)) launcherActionsKey = null
+                        else launcherAddFailed = true
+                    }) { Text("Add to Favorites") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { launcherActionsKey = null }) { Text("Cancel") }
+            }
+        )
+    }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SettingsItemRow(
     title: String,
@@ -577,13 +659,22 @@ private fun SettingsItemRow(
     icon: @Composable () -> Unit,
     onClick: () -> Unit,
     enabled: Boolean = true,
-    testTag: String
+    testTag: String,
+    // v1.26.0: Apps-tab rows open the Launcher-app actions (Add to
+    // Favorites) on long-press or on the ⋮ button. Settings-tab rows pass
+    // neither, so they look and behave exactly as before.
+    onLongClick: (() -> Unit)? = null,
+    onMoreClick: (() -> Unit)? = null
 ) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .clickable(enabled = enabled) { onClick() }
+            .combinedClickable(
+                enabled = enabled,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
             .testTag(testTag),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
@@ -618,6 +709,19 @@ private fun SettingsItemRow(
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = if (enabled) 0.65f else 0.35f)
                 )
+            }
+
+            if (onMoreClick != null) {
+                IconButton(
+                    onClick = onMoreClick,
+                    modifier = Modifier.testTag("${testTag}_more")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = "More actions for $title",
+                        tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+                    )
+                }
             }
         }
     }

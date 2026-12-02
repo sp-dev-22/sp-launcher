@@ -41,7 +41,7 @@ fun WhatsNewDialog(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                WHAT_S_NEW_1_25_0.forEach { line ->
+                WHAT_S_NEW_1_26_0.forEach { line ->
                     Text("- $line", fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -67,6 +67,14 @@ private val WHAT_S_NEW_1_21_0 = listOf(
     "AI setup: chat me hi likho \"ek countdown banao\" ya \"5 flashcards banao\" — app khud bana deta hai: countdown Home par, cards Study Popups me, banner Home par.",
     "Model ka naam preset se chuno ya khud likho (gemini-2.5-flash / gemini-2.5-pro). \"Test connection\" se key turant check ho jaati hai.",
     "Internet sirf AI ke liye hai. Jab tak AI on na karo, app bilkul offline rehta hai — key aur chat sirf is phone me."
+)
+
+private val WHAT_S_NEW_1_26_0 = listOf(
+    "Favorites bar ab 10 slots ka hai: saat rang ki line par tap karte hi 2 rows (10 slots) khul jaati hain, dobara tap par wapas 1 row — pehle wale 5 favorites waise hi rehte hain",
+    "Ek group me 4 apps, 10 groups tak — matlab favorites bar me zyada se zyada 40 apps",
+    "Settings > Apps me har app ke ⋮ ya long-press se \"Add to Favorites\": Ai Chats ko Favorites me daalo to Home se ek tap me AI Chat khulta hai",
+    "Settings > Widgets se \"Drawer Apps Entries\" wale options hata diye gaye — Launcher apps ab app drawer me nahi dikhte, isliye unke toggle ka koi matlab nahi tha; pehle se on ki hui entries bhi band ho jaati hain",
+    "AI Auto Reply aur Progress waise hi hain — kuch hataaya nahi gaya"
 )
 
 private val WHAT_S_NEW_1_25_0 = listOf(

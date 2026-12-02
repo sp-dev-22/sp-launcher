@@ -4,12 +4,14 @@ package com.example.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -57,8 +59,10 @@ data class BarSlot(
  * The Home-screen taskbar.
  *
  * It sits at the very bottom of Home, on top of the scrolling widget column, so it never moves
- * when the widgets scroll. Five slots at most — apps and groups together — plus a "+" that
- * opens the Favorites screen when there is still room.
+ * when the widgets scroll. Ten slots at most (v1.26.0: 2 rows x 5 columns) — apps and groups
+ * together — plus a "+" that opens the Favorites screen when there is still room. Collapsed
+ * (the default) only the first row of 5 shows; the rainbow line above the bar expands it to
+ * both rows. Collapsing hides the second row, it never deletes it.
  */
 @Composable
 fun FavoritesBar(
@@ -69,6 +73,8 @@ fun FavoritesBar(
     onLaunchApp: (AppInfo) -> Unit,
     onEdit: () -> Unit,
     badgeCounts: Map<String, Int> = emptyMap(),
+    // v1.26.0: true shows both rows (10 slots), false only the first row (5).
+    expanded: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val appMap = remember(apps) { apps.associateBy { it.packageName } }
@@ -96,6 +102,17 @@ fun FavoritesBar(
     val barColor = if (isDarkTheme) Color(0xFF1B1B1F) else Color(0xFFFFFFFF)
     val outline = MaterialTheme.colorScheme.onBackground.copy(alpha = if (isDarkTheme) 0.16f else 0.10f)
 
+    // v1.26.0: collapsed shows only the first 5 slots; expanded shows all
+    // 10 in 2 rows of 5. The stored list is never cut here — hiding the
+    // second row must not lose its entries.
+    val visibleSlots = if (expanded) slots else slots.take(5)
+    val rows = visibleSlots.chunked(5)
+    // The "+" lives in the last visible row, but only when that row has a
+    // free cell: collapsed with a full first row (5 slots) shows no "+"
+    // until the bar is expanded — the rainbow line above is the way there.
+    val showAdd = favorites.size < FavoriteSlots.MAX_SLOTS &&
+        (expanded || slots.size < 5)
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -104,31 +121,43 @@ fun FavoritesBar(
             .padding(horizontal = 8.dp, vertical = 6.dp)
             .testTag("favorites_bar")
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            slots.forEach { slot ->
-                if (slot.group != null) {
-                    GroupSlot(
-                        slot = slot,
-                        isDarkTheme = isDarkTheme,
-                        badgeCount = slot.groupApps.sumOf { badgeCounts[it.packageName] ?: 0 },
-                        onClick = { openGroup = slot }
-                    )
-                } else {
-                    AppSlot(
-                        app = slot.app!!,
-                        isDarkTheme = isDarkTheme,
-                        badgeCount = badgeCounts[slot.app.packageName] ?: 0,
-                        onClick = { onLaunchApp(slot.app) },
-                        onLongClick = onEdit
-                    )
+        rows.forEachIndexed { rowIndex, rowSlots ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                rowSlots.forEach { slot ->
+                    if (slot.group != null) {
+                        GroupSlot(
+                            slot = slot,
+                            isDarkTheme = isDarkTheme,
+                            badgeCount = slot.groupApps.sumOf { badgeCounts[it.packageName] ?: 0 },
+                            onClick = { openGroup = slot }
+                        )
+                    } else {
+                        AppSlot(
+                            app = slot.app!!,
+                            isDarkTheme = isDarkTheme,
+                            badgeCount = badgeCounts[slot.app.packageName] ?: 0,
+                            onClick = { onLaunchApp(slot.app) },
+                            onLongClick = onEdit
+                        )
+                    }
+                }
+
+                if (showAdd && rowIndex == rows.lastIndex) {
+                    AddSlot(isDarkTheme = isDarkTheme, onClick = onEdit)
                 }
             }
-
-            if (favorites.size < FavoriteSlots.MAX_SLOTS) {
+        }
+        // An empty bar has no rows at all — the "+" is the whole bar.
+        if (rows.isEmpty() && showAdd) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 AddSlot(isDarkTheme = isDarkTheme, onClick = onEdit)
             }
         }
@@ -379,6 +408,59 @@ private fun GroupSheet(
                     .combinedClickable(onClick = onEdit, onLongClick = onEdit)
                     .padding(vertical = 8.dp, horizontal = 4.dp)
             )
+        }
+    }
+}
+
+/**
+ * The rainbow line between the Home search bar and the favorites bar
+ * (v1.26.0): seven colour segments, only 3dp tall to look at, but a full
+ * 24dp tall to tap — a 3dp line on its own is nearly untappable. Tapping
+ * it expands the favorites bar to 2 rows (10 slots) or collapses it back
+ * to 1 row (5 slots). The state lives in LauncherPreferences, so it
+ * survives a restart.
+ */
+@Composable
+fun RainbowFavoritesDivider(
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = listOf(
+        Color(0xFFE53935), // red
+        Color(0xFFFF9800), // orange
+        Color(0xFFFFEB3B), // yellow
+        Color(0xFF43A047), // green
+        Color(0xFF1E88E5), // blue
+        Color(0xFF5E35B1), // indigo
+        Color(0xFF8E24AA) // violet
+    )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(24.dp)
+            .clickable(
+                onClickLabel = if (expanded) "Collapse favorites bar" else "Expand favorites bar",
+                onClick = onToggle
+            )
+            .testTag("favorites_expand_line"),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .height(3.dp)
+                .clip(RoundedCornerShape(2.dp))
+        ) {
+            colors.forEach { color ->
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .background(color)
+                )
+            }
         }
     }
 }

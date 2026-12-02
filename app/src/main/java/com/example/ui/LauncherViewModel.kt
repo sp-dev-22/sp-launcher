@@ -35,6 +35,7 @@ import com.example.data.model.AppInfo
 import com.example.data.model.ContactEntry
 import com.example.data.model.DeviceFile
 import com.example.data.model.FavoriteSlots
+import com.example.data.model.LauncherApps
 import com.example.data.model.CardStats
 import com.example.data.model.FlashcardItem
 import com.example.data.model.StudyProgress
@@ -520,10 +521,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             if (hidden.isEmpty()) apps else apps.filter { it.packageName !in hidden }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // Favorite apps for the Home Screen
+    // Favorite apps for the Home Screen (installed apps + the 11 Launcher
+    // apps, resolved by the same map — a Launcher app's "sp-launcher:<key>"
+    // identity is looked up in LauncherApps, never in the package manager).
     val favoriteAppInfos: StateFlow<List<AppInfo>> =
         combine(_installedApps, favorites) { apps, favPkgs ->
-            val appMap = apps.associateBy { it.packageName }
+            val appMap = (apps + LauncherApps.appInfos).associateBy { it.packageName }
             favPkgs.mapNotNull { appMap[it] }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -546,6 +549,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     init {
         loadApps()
+        // v1.26.0: the "Drawer Apps Entries" options are gone, so no alias
+        // entry may stay switched on — a previously enabled one would keep
+        // showing its app in the drawer. Disabling is idempotent and cheap.
+        disableLauncherAliasEntries()
         // Keep the backup-folder validity in step with the stored folder (the
         // validity check touches the content resolver, so it runs on IO).
         viewModelScope.launch {
@@ -717,8 +724,36 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     /** True when the favourites bar still has a free slot. */
     fun canAddFavorite(): Boolean = preferences.canAddFavorite()
 
-    /** Returns false when the bar is already full (five apps and groups together). */
+    /** Returns false when the bar is already full (ten slots in v1.26.0). */
     fun addFavorite(packageName: String): Boolean = preferences.addFavorite(packageName)
+
+    // ---- v1.26.0: favorites bar expansion + Launcher apps as favorites ----
+
+    /** Whether the bar shows both rows (true) or just the first row (false). */
+    val favoritesExpanded = preferences.favoritesExpanded
+
+    fun setFavoritesExpanded(expanded: Boolean) = preferences.setFavoritesExpanded(expanded)
+
+    /**
+     * Adds one of the 11 Launcher apps (Settings > Apps) to the favorites
+     * bar, as a one-tap shortcut to its screen. Returns false — and says so
+     * in the undo bar — when the bar is already full (10 slots); nothing is
+     * silently dropped. Already there counts as success. Removing the
+     * favorite later never touches the app or its data: the shortcut is
+     * only a "sp-launcher:<key>" entry in the favorites list.
+     */
+    fun addLauncherAppToFavorites(key: String): Boolean {
+        val entry = LauncherApps.BY_KEY[key] ?: return false
+        val packageName = LauncherApps.packageFor(key)
+        if (packageName in preferences.favorites.value) return true
+        val added = preferences.addFavorite(packageName)
+        if (!added) {
+            offerUndo("Favorites bar is full (${FavoriteSlots.MAX_SLOTS} slots)") { }
+        } else {
+            offerUndo("${entry.label} added to Favorites") { }
+        }
+        return added
+    }
 
     fun removeFavorite(packageName: String) {
         preferences.removeFavorite(packageName)
@@ -1180,6 +1215,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     // Smart App Launching (no usage limits any more — just launch, unless the app is locked)
     fun launchApp(app: AppInfo) {
+        // v1.26.0: a Launcher app is not an installed app — its tap opens
+        // its screen inside this launcher (Ai Chats opens the AI chat in
+        // one tap), never through the PackageManager.
+        LauncherApps.entryFor(app.packageName)?.let { entry ->
+            openDeepLink(entry.screen)
+            return
+        }
         if (app.packageName in preferences.lockedApps.value) {
             _appLockDialog.value = AppLockDialog.VerifyToLaunch(app)
             return
@@ -2256,7 +2298,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val botMemory = preferences.botMemory
     val botLogs = preferences.botLogs
     val widgetVisibility = preferences.widgetVisibility
-    val launcherAliases = preferences.launcherAliases
 
     fun saveBotProfile(p: BotProfile) = preferences.saveBotProfile(p)
 
@@ -2283,27 +2324,30 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         preferences.setWidgetVisible(key, visible)
 
     /**
-     * Turns one feature's launcher entry on or off: the choice is stored, and
-     * the matching activity-alias component is enabled/disabled in the
-     * PackageManager, so the entry appears in / leaves the app drawer.
-     * Checklist has no entry — only the stored choice changes.
+     * v1.26.0: the "Drawer Apps Entries" options are gone from Settings >
+     * Widgets, so the alias toggle (setLauncherAliasEnabled) is gone too.
+     * What remains is the clean-up: every alias component is switched off
+     * at launch, so an entry a user switched on in an older version leaves
+     * the drawer instead of lingering there with no way to turn it off.
+     * The manifest aliases stay declared but disabled; the features
+     * themselves still open from Settings > Apps and from Favorites.
      */
-    fun setLauncherAliasEnabled(key: String, enabled: Boolean) {
-        preferences.setLauncherAlias(key, enabled)
-        val aliasClass = ALIAS_COMPONENTS[key] ?: return
-        try {
-            // The component lives under the manifest package (com.example),
-            // which is not the applicationId — so the package comes from the
-            // class name itself, not from the app's packageName.
-            val component = ComponentName(aliasClass.substringBeforeLast('.'), aliasClass)
-            getApplication<Application>().packageManager.setComponentEnabledSetting(
-                component,
-                if (enabled) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                PackageManager.DONT_KILL_APP
-            )
-        } catch (_: Exception) {
-            // The stored choice stands; the drawer entry just does not change.
+    private fun disableLauncherAliasEntries() {
+        val app = getApplication<Application>()
+        for (aliasClass in ALIAS_COMPONENTS.values) {
+            try {
+                // The component lives under the manifest package (com.example),
+                // which is not the applicationId — so the package comes from the
+                // class name itself, not from the app's packageName.
+                val component = ComponentName(aliasClass.substringBeforeLast('.'), aliasClass)
+                app.packageManager.setComponentEnabledSetting(
+                    component,
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    PackageManager.DONT_KILL_APP
+                )
+            } catch (_: Exception) {
+                // One entry failing to switch off changes nothing else.
+            }
         }
     }
 
@@ -2506,12 +2550,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             "progress" -> setShowProgress(true)
             "banners" -> setShowBanners(true)
             "countdowns" -> setShowCountdowns(true)
-            "tasks" -> setShowTasksScreen(true)
+            "tasks", "checklist" -> setShowTasksScreen(true)
             "study" -> setShowStudyManager(true)
             "alerts" -> setShowAlertsScreen(true)
             "popups" -> setShowStudyPopups(true)
             "goals" -> setShowGoals(true)
             "auto_reply_bot" -> setShowAutoReplyBot(true)
+            "ai_chat" -> setShowAiChat(true)
             "focus" -> setShowFocus(true)
         }
     }
@@ -2537,10 +2582,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         private const val FILE_RESULTS_CAP = 50
 
         /**
-         * The launcher-entry alias for each feature (v1.23.0), by widget key.
-         * Checklist has no entry, and Progress has none either (v1.23.1): it
-         * is a real activity now, always in the drawer. The class names are
-         * the manifest package's (com.example), not the applicationId's.
+         * The launcher-entry aliases (v1.23.0), by widget key. v1.26.0: the
+         * "Drawer Apps Entries" options are gone, so these are only ever
+         * switched OFF now (see [disableLauncherAliasEntries]) — the 11
+         * Launcher apps must not be shown in the app drawer. Checklist has
+         * no entry, and Progress has none either.
          */
         private val ALIAS_COMPONENTS = mapOf(
             "banners" to "com.example.BannersAlias",

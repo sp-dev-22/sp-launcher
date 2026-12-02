@@ -198,6 +198,33 @@ Each file is JSON — either a plain list, or an object with a `cards` list:
 `front` is required. Give `back` for the answer, or `options` + `correct` (1-based) for an
 MCQ and the back is filled in as `Answer: 1) Jupiter`. `q`/`a` are accepted as aliases.
 
+## What's new in 1.26.0
+
+- **Favorites bar ab 10 slots ka**: search bar aur favorites bar ke beech
+  saat rang ki patli line hai — us par tap karte hi bar 2 rows (10 slots)
+  me khul jaata hai, dobara tap par wapas 1 row (5 slots). Line dikhne me
+  patli hai, par uska tap area 24dp hai, to tap karna aasan hai. Pehle wale
+  5 favorites waise hi slots 1-5 me rehte hain, aur collapse karne par
+  doosri row ki entries kabhi delete nahi hoti.
+- **10 groups, 40 apps**: ek group me 4 apps, 10 groups tak — favorites
+  bar me zyada se zyada 40 apps. Expanded/collapsed state aur saare slots
+  save hote hain, restart aur backup/restore ke baad bhi.
+- **Apps tab se Add to Favorites**: Settings > Apps me har ek 11 Launcher
+  apps (Study Manager, Study Popups, Goals, Alerts, Checklist, Countdowns,
+  Banners, Progress, Ai Auto Reply, Ai Chats, Focus) ki row par ⋮ ya
+  long-press karo — "Add to Favorites" se wo Home bar me ek tap ka shortcut
+  ban jaata hai. Ai Chats ko Favorites me daalo to Home se ek tap me AI
+  Chat khulta hai. Bar full (10 slots) ho to message dikhta hai, tap chup
+  chaap drop nahi hota. Favorite hatane se app ya uska data kabhi delete
+  nahi hota.
+- **Drawer Apps Entries hata diye**: Settings > Widgets se "Launcher
+  Entries" wale options poori tarah hata diye gaye — Launcher apps app
+  drawer me dikhte hi nahi, isliye unke toggle ka koi matlab nahi tha.
+  Pehle se on ki hui entries bhi is version me band ho jaati hain. Baaki
+  saare 11 widget toggles waise hi hain.
+- **Kuch hataaya nahi**: AI Auto Reply aur Progress poori tarah waise hi
+  kaam karte hain.
+
 ## What's new in 1.25.0
 
 - **Focus — naya app**: preset (15 / 25 / 45 / 60 min) ya apna preset, naye

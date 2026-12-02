@@ -61,7 +61,7 @@ import com.example.data.model.FavoriteSlots
 /**
  * The single "Favorites" screen, and the only place app groups are made.
  *
- * The top section is the Home taskbar itself: at most five slots, each either an app or a group,
+ * The top section is the Home taskbar itself: at most ten slots (v1.26.0: 2 rows x 5), each either an app or a group,
  * drag to reorder. Below it are the groups, then every installed app.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -373,7 +373,7 @@ fun FavoritesScreen(
                 creatingGroup = false
                 if (created != null) {
                     // The new group takes its bar slot through the same path as every
-                    // other slot, so the 5-slot limit is judged by the bar on this
+                    // other slot, so the 10-slot limit is judged by the bar on this
                     // screen. If the bar is full the group still exists below, with
                     // its own Add button, ready for when a slot frees up.
                     addSlot(FavoriteSlots.forGroup(created.id))
@@ -400,7 +400,7 @@ fun FavoritesScreen(
  * Pick the apps that share one slot.
  *
  * A group has no name: it is just up to four apps packed into a single favourites slot, which is
- * how five slots can hold twenty apps.
+ * how ten slots can hold forty apps (v1.26.0).
  */
 @Composable
 private fun GroupEditorDialog(

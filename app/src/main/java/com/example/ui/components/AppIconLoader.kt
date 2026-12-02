@@ -80,6 +80,10 @@ object AppIconLoader {
 /**
  * One app icon at [size]: the real launcher icon when the app is installed, otherwise the old
  * coloured circle with the app's initial, so nothing ever renders as a blank square.
+ *
+ * A Launcher app ("sp-launcher:<key>", v1.26.0) is not installed, so it has
+ * no icon of its own — it shows the SP Launcher icon itself, the same icon
+ * its old drawer entry used to show.
  */
 @Composable
 fun RealAppIcon(
@@ -90,8 +94,13 @@ fun RealAppIcon(
 ) {
     val context = LocalContext.current
     val targetPx = with(androidx.compose.ui.platform.LocalDensity.current) { size.roundToPx() }
-    val icon by produceState<ImageBitmap?>(initialValue = null, app.packageName, targetPx) {
-        value = AppIconLoader.iconFor(context, app.packageName, targetPx)
+    val iconPackage = if (com.example.data.model.LauncherApps.isLauncherApp(app.packageName)) {
+        context.packageName
+    } else {
+        app.packageName
+    }
+    val icon by produceState<ImageBitmap?>(initialValue = null, iconPackage, targetPx) {
+        value = AppIconLoader.iconFor(context, iconPackage, targetPx)
     }
 
     val bitmap = icon

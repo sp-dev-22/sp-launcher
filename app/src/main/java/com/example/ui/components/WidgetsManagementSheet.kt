@@ -32,20 +32,20 @@ import androidx.compose.ui.unit.sp
 /**
  * Widget settings (v1.25.0): exactly eleven Home widget toggles, in this
  * order — Date, Time, Date Opens, Study Manager, Tasks, Alerts, Checklist,
- * Goals, Banners, Countdowns, Progress — plus which features also get their
- * own launcher entry. Nothing else is a Home widget: the Study Popups toggle
- * left in v1.25.0 (its rows live inside the Progress Bars card), so Home only
- * ever shows these eleven.
+ * Goals, Banners, Countdowns, Progress. Nothing else is a Home widget: the
+ * Study Popups toggle left in v1.25.0 (its rows live inside the Progress
+ * Bars card), so Home only ever shows these eleven.
  *
  * The v1.23.0 widget keys ("progress", "banners", "countdowns", "checklist")
- * and launcher-alias keys ride in [widgetVisibility] / [launcherAliases]
- * and are toggled through [onToggleWidgetVisible] / [onToggleLauncherAlias].
+ * ride in [widgetVisibility] and are toggled through [onToggleWidgetVisible].
  * Clock, Date, Alerts, Tasks, Study Manager and Goals keep their own (older)
  * toggles above, which the caller wires to the same stored settings — so a
- * widget appears exactly once here. Progress has no launcher toggle: since
- * v1.23.2 it is not a drawer app at all — it lives in Settings > Apps — so
- * there is no Progress launcher row here. Its Progress Bars widget toggle
- * above is the only Progress switch.
+ * widget appears exactly once here.
+ *
+ * v1.26.0: the "LAUNCHER ENTRIES" (Drawer Apps Entries) section is gone —
+ * the 11 Launcher apps must not be shown in the app drawer, so there is
+ * nothing left to toggle there. The apps still open from Settings > Apps
+ * and from the Home favorites bar.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -70,11 +70,7 @@ fun WidgetsManagementSheet(
     // v1.23.0 Home widgets that live in the widgetVisibility map (v1.23.1:
     // now toggled here instead of on the old separate screen).
     widgetVisibility: Map<String, Boolean> = emptyMap(),
-    onToggleWidgetVisible: (String, Boolean) -> Unit = { _, _ -> },
-    // v1.23.0 launcher entries, by the same widget keys (Progress has no
-    // entry since v1.23.2 — it lives in Settings > Apps).
-    launcherAliases: Map<String, Boolean> = emptyMap(),
-    onToggleLauncherAlias: (String, Boolean) -> Unit = { _, _ -> }
+    onToggleWidgetVisible: (String, Boolean) -> Unit = { _, _ -> }
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -172,105 +168,6 @@ fun WidgetsManagementSheet(
                 Text(text = "Manage goals", fontSize = 13.sp)
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Text(
-                text = "LAUNCHER ENTRIES",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.sp),
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = "On karne par wo feature app drawer me apne icon se bhi khulega.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            LauncherRow(
-                label = "Banners app",
-                trailing = {
-                    Switch(
-                        checked = launcherAliases["banners"] ?: false,
-                        onCheckedChange = { onToggleLauncherAlias("banners", it) },
-                        modifier = Modifier.testTag("launcher_switch_banners")
-                    )
-                }
-            )
-            LauncherRow(
-                label = "Countdowns app",
-                trailing = {
-                    Switch(
-                        checked = launcherAliases["countdowns"] ?: false,
-                        onCheckedChange = { onToggleLauncherAlias("countdowns", it) },
-                        modifier = Modifier.testTag("launcher_switch_countdowns")
-                    )
-                }
-            )
-            LauncherRow(
-                label = "Tasks app",
-                trailing = {
-                    Switch(
-                        checked = launcherAliases["tasks"] ?: false,
-                        onCheckedChange = { onToggleLauncherAlias("tasks", it) },
-                        modifier = Modifier.testTag("launcher_switch_tasks")
-                    )
-                }
-            )
-            LauncherRow(
-                label = "Study app",
-                trailing = {
-                    Switch(
-                        checked = launcherAliases["study"] ?: false,
-                        onCheckedChange = { onToggleLauncherAlias("study", it) },
-                        modifier = Modifier.testTag("launcher_switch_study")
-                    )
-                }
-            )
-            LauncherRow(
-                label = "Alerts app",
-                trailing = {
-                    Switch(
-                        checked = launcherAliases["alerts"] ?: false,
-                        onCheckedChange = { onToggleLauncherAlias("alerts", it) },
-                        modifier = Modifier.testTag("launcher_switch_alerts")
-                    )
-                }
-            )
-            LauncherRow(
-                label = "Study Popups app",
-                trailing = {
-                    Switch(
-                        checked = launcherAliases["popups"] ?: false,
-                        onCheckedChange = { onToggleLauncherAlias("popups", it) },
-                        modifier = Modifier.testTag("launcher_switch_popups")
-                    )
-                }
-            )
-            LauncherRow(
-                label = "Goals app",
-                trailing = {
-                    Switch(
-                        checked = launcherAliases["goals"] ?: false,
-                        onCheckedChange = { onToggleLauncherAlias("goals", it) },
-                        modifier = Modifier.testTag("launcher_switch_goals")
-                    )
-                }
-            )
-            LauncherRow(
-                label = "Focus app",
-                trailing = {
-                    Switch(
-                        checked = launcherAliases["focus"] ?: false,
-                        onCheckedChange = { onToggleLauncherAlias("focus", it) },
-                        modifier = Modifier.testTag("launcher_switch_focus")
-                    )
-                }
-            )
-
             Spacer(modifier = Modifier.height(24.dp))
         }
     }
@@ -290,16 +187,4 @@ private fun ToggleRow(label: String, checked: Boolean, onToggle: (Boolean) -> Un
     }
 }
 
-@Composable
-private fun LauncherRow(label: String, trailing: @Composable () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyLarge)
-        trailing()
-    }
-}
+// v1.26.0: LauncherRow deleted with the LAUNCHER ENTRIES section.
