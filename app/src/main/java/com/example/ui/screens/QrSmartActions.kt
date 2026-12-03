@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -9,6 +11,7 @@ import android.net.Uri
 import android.net.wifi.WifiManager
 import android.net.wifi.WifiNetworkSuggestion
 import android.os.Build
+import android.provider.Settings
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 
@@ -263,12 +266,27 @@ fun qrConnectWifi(context: Context, wifi: QrWifiInfo): String {
     return try {
         val manager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
             ?: return "WiFi service nahi mila"
+        if (wifi.security.uppercase() == "WEP") {
+            // WifiNetworkSuggestion does NOT support WEP — there is no
+            // setWepPassphrase API at all. Copy the password and open WiFi
+            // settings so the user can join the network manually.
+            if (!wifi.password.isNullOrBlank()) {
+                val clipboard =
+                    context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                clipboard?.setPrimaryClip(ClipData.newPlainText("WiFi password", wifi.password))
+            }
+            try {
+                context.startActivity(
+                    Intent(Settings.ACTION_WIFI_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } catch (_: Exception) {
+            }
+            return "WEP network auto-connect nahi hota — password copy ho gaya hai, WiFi settings me \"${wifi.ssid}\" se manually connect karein"
+        }
         val builder = WifiNetworkSuggestion.Builder().setSsid(wifi.ssid)
         if (!wifi.password.isNullOrBlank()) {
-            when (wifi.security.uppercase()) {
-                "WEP" -> builder.setWepPassphrase(wifi.password)
-                else -> builder.setWpa2Passphrase(wifi.password)
-            }
+            builder.setWpa2Passphrase(wifi.password)
         }
         val status = manager.addNetworkSuggestions(listOf(builder.build()))
         if (status == WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS) {

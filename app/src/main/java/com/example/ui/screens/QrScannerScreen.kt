@@ -216,8 +216,10 @@ fun QrScannerScreen(onBack: () -> Unit) {
         lastResult?.let { result ->
             // v1.30.0 smart actions: the type chip + the action that fits.
             // WiFi shows its password masked; Copy/Share still use the raw text.
-            val detected = remember(result) { detectQrResult(result) }
+            // NOTE: detection must run inside item{} — the let{} block is not a
+            // @Composable context, so remember() cannot be called here.
             item {
+                val detected = detectQrResult(result)
                 Spacer(modifier = Modifier.height(16.dp))
                 Card(
                     modifier = Modifier.fillMaxWidth(),
