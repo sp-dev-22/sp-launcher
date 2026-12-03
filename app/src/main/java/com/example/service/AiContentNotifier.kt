@@ -46,7 +46,7 @@ object AiContentNotifier {
         if (!canNotify(context)) return
         ensureChannel(context)
 
-        val prefs = LauncherPreferences(context)
+        val prefs = LauncherPreferences.getInstance(context)
         val kindLabel = AiContentType.label(type)
         val fallback = "AI ne $kindLabel banaye: $title"
         val text = NotificationTextHelper.resolve(

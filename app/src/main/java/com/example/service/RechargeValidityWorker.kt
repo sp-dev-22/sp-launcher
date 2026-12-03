@@ -87,7 +87,7 @@ class RechargeValidityWorker(
             ) {
                 return
             }
-            val prefs = LauncherPreferences(context)
+            val prefs = LauncherPreferences.getInstance(context)
             val today = todayIso()
             val notified = context.getSharedPreferences(NOTIFY_PREFS, Context.MODE_PRIVATE)
             val editor = notified.edit()

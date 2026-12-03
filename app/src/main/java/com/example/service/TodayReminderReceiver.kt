@@ -29,7 +29,7 @@ class TodayReminderReceiver : BroadcastReceiver() {
         val kind = intent.getStringExtra(TodayReminderScheduler.EXTRA_KIND).orEmpty()
         if (kind.isEmpty()) return
 
-        val prefs = LauncherPreferences(context)
+        val prefs = LauncherPreferences.getInstance(context)
         when (kind) {
             TodayReminderScheduler.KIND_MORNING -> {
                 val picks = pickedTasks(prefs)

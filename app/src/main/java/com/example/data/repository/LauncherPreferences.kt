@@ -55,7 +55,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 
-class LauncherPreferences(context: Context) {
+class LauncherPreferences private constructor(context: Context) {
 
     private val prefs: SharedPreferences =
         context.getSharedPreferences("focus_launcher_prefs", Context.MODE_PRIVATE)
@@ -3279,6 +3279,32 @@ class LauncherPreferences(context: Context) {
     }
 
     companion object {
+        /**
+         * The single LauncherPreferences for this process (v1.32.0).
+         * Before this, every caller built its own copy — the UI's
+         * [LauncherViewModel], the bot's [WhatsAppBotHandler]/[SmsBotReceiver]
+         * and every receiver/scheduler — each with its own in-memory
+         * StateFlows (_botLogs, _botMemory, _alerts, ...). The bot saved
+         * memory/logs/alerts to disk through its copy, but the UI copy's
+         * flows never updated (no SharedPreferences listener anywhere, and
+         * reloadAll() only runs after a backup import) — so logs/memory
+         * never appeared immediately, and after an update (fresh process)
+         * all old logs appeared at once. That is exactly the symptom the
+         * user reported for 5-7 versions: no keyword change could fix it,
+         * because the bug was two copies, not detection. Now everyone
+         * shares one instance, so a bot write updates the same flow
+         * objects the screens collect with collectAsState — logs, memory
+         * and alerts appear instantly, no restart needed.
+         */
+        @Volatile
+        private var INSTANCE: LauncherPreferences? = null
+
+        fun getInstance(context: Context): LauncherPreferences {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: LauncherPreferences(context.applicationContext).also { INSTANCE = it }
+            }
+        }
+
         private const val KEY_NIGHT_MODE = "is_night_mode"
         private const val KEY_AUTO_NIGHT = "auto_night"
         private const val KEY_NIGHT_START = "night_start_minutes"

@@ -113,7 +113,7 @@ sealed interface AppLockDialog {
 class LauncherViewModel(application: Application) : AndroidViewModel(application) {
 
     private val appRepository = AppRepository(application)
-    private val preferences = LauncherPreferences(application)
+    private val preferences = LauncherPreferences.getInstance(application)
 
     private val _installedApps = MutableStateFlow<List<AppInfo>>(emptyList())
     val installedApps: StateFlow<List<AppInfo>> = _installedApps.asStateFlow()

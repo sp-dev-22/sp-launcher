@@ -53,6 +53,7 @@ import com.example.data.model.BotLogEntry
 import com.example.data.model.BotMemoryItem
 import com.example.data.model.BotProfile
 import com.example.ui.LauncherViewModel
+import com.example.ui.components.ExactAlarmStatusCard
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -394,6 +395,14 @@ private fun BotProfileEditor(
                 modifier = Modifier.testTag("bot_auto_save_important_switch")
             )
         }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Exact-alarm status (v1.32.0): the 1-minute auto-save reminder
+        // needs exact alarms to fire on time — without them Doze can delay
+        // it, which is half of "alert not working". The card shows the
+        // status and opens system settings to allow them.
+        ExactAlarmStatusCard()
 
         Spacer(modifier = Modifier.height(14.dp))
 

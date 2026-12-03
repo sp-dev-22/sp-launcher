@@ -41,7 +41,7 @@ fun WhatsNewDialog(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                WHAT_S_NEW_1_31_0.forEach { line ->
+                WHAT_S_NEW_1_32_0.forEach { line ->
                     Text("- $line", fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -67,6 +67,13 @@ private val WHAT_S_NEW_1_21_0 = listOf(
     "AI setup: chat me hi likho \"ek countdown banao\" ya \"5 flashcards banao\" — app khud bana deta hai: countdown Home par, cards Study Popups me, banner Home par.",
     "Model ka naam preset se chuno ya khud likho (gemini-2.5-flash / gemini-2.5-pro). \"Test connection\" se key turant check ho jaati hai.",
     "Internet sirf AI ke liye hai. Jab tak AI on na karo, app bilkul offline rehta hai — key aur chat sirf is phone me."
+)
+
+private val WHAT_S_NEW_1_32_0 = listOf(
+    "Auto Reply Memory/Alert/Logs ka asli bug theek hua: ab app me LauncherPreferences ki sirf ek copy banti hai — bot jo memory/log/alert likhta hai, wahi turant screen par dikhta hai, restart kiye bina. Pehle do alag copies thi, isliye logs turant nahi dikhti thi aur update ke baad purani logs ek saath dikhti thi",
+    "Auto-save ab aur chauda hai: \"kal milna hai\", \"kal jaana hai\" jaisi baatein bhi save hoti hain aur 1 minute baad Alert aata hai — date word abhi bhi chahiye",
+    "Bot ki settings me exact-alarm status card: dikhta hai exact alarms on hain ya off, aur ek tap se system settings khul jati hain. Bina exact alarms ke 1 minute wala reminder Doze me late ho sakta hai",
+    "Boot par alerts pehle jaise hi reschedule hote hain — phone restart ke baad bhi reminder chhootta nahi"
 )
 
 private val WHAT_S_NEW_1_31_0 = listOf(

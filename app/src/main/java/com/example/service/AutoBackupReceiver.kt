@@ -10,7 +10,7 @@ import com.example.util.AutoBackup
 class AutoBackupReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        val prefs = LauncherPreferences(context)
+        val prefs = LauncherPreferences.getInstance(context)
         if (prefs.autoBackupEnabled.value) {
             AutoBackup.perform(context, prefs)
         }

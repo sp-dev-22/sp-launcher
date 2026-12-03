@@ -43,7 +43,7 @@ class SmsBotReceiver : BroadcastReceiver() {
                 } catch (_: Exception) {
                     null
                 } ?: return@launch
-                val prefs = LauncherPreferences(appContext)
+                val prefs = LauncherPreferences.getInstance(appContext)
                 for (message in messages) {
                     try {
                         val sender = message.originatingAddress ?: continue

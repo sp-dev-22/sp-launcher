@@ -42,7 +42,7 @@ class StudyPopupReceiver : BroadcastReceiver() {
     // ---------------------------------------------------------------- tick
 
     private fun deliver(context: Context) {
-        val prefs = LauncherPreferences(context)
+        val prefs = LauncherPreferences.getInstance(context)
         val settings = prefs.popupSettings.value
         if (!settings.enabled) return
 
@@ -74,7 +74,7 @@ class StudyPopupReceiver : BroadcastReceiver() {
         // popup never hides what it is asking).
         val deckTitle = if (card.deck.isBlank()) "Card" else card.deck
         val title = NotificationTextHelper.resolve(
-            LauncherPreferences(context), NotificationTextKind.STUDY_POPUP, deckTitle, title = deckTitle
+            LauncherPreferences.getInstance(context), NotificationTextKind.STUDY_POPUP, deckTitle, title = deckTitle
         )
         val notif = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_focus)
@@ -90,7 +90,7 @@ class StudyPopupReceiver : BroadcastReceiver() {
     }
 
     private fun showBack(context: Context, id: String) {
-        val prefs = LauncherPreferences(context)
+        val prefs = LauncherPreferences.getInstance(context)
         val card = prefs.flashcardBank.value.firstOrNull { it.id == id }
             ?: prefs.flashcardBank.value.firstOrNull { !it.locked }
             ?: return
@@ -111,7 +111,7 @@ class StudyPopupReceiver : BroadcastReceiver() {
     }
 
     private fun mark(context: Context, id: String, correct: Boolean) {
-        val prefs = LauncherPreferences(context)
+        val prefs = LauncherPreferences.getInstance(context)
         val card = prefs.flashcardBank.value.firstOrNull { it.id == id }
             ?: prefs.flashcardBank.value.firstOrNull { !it.locked }
             ?: return

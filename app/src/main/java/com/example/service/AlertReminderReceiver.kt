@@ -31,7 +31,7 @@ class AlertReminderReceiver : BroadcastReceiver() {
         if (intent.action == ACTION_SNOOZE) {
             if (id.isEmpty()) return
             val minutes = intent.getIntExtra(EXTRA_SNOOZE_MIN, 10)
-            val prefs = LauncherPreferences(context)
+            val prefs = LauncherPreferences.getInstance(context)
             val alert = prefs.alerts.value.firstOrNull { it.id == id } ?: return
             prefs.updateAlert(alert.copy(reminderMillis = System.currentTimeMillis() + minutes * 60_000L))
             AlertReminderScheduler.rescheduleAll(context, prefs.alerts.value)
@@ -45,7 +45,7 @@ class AlertReminderReceiver : BroadcastReceiver() {
         // v1.25.0: the message rotates through the stored "alert_reminder"
         // variants, falling back to the scheduled text when nothing is set.
         val resolvedMessage = NotificationTextHelper.resolve(
-            LauncherPreferences(context), NotificationTextKind.ALERT_REMINDER, message, title = title
+            LauncherPreferences.getInstance(context), NotificationTextKind.ALERT_REMINDER, message, title = title
         )
 
         AlertReminderScheduler.ensureChannel(context)
@@ -86,7 +86,7 @@ class AlertReminderReceiver : BroadcastReceiver() {
         }
 
         // A repeating alert re-arms itself for the next occurrence.
-        val prefs = LauncherPreferences(context)
+        val prefs = LauncherPreferences.getInstance(context)
         val alert = prefs.alerts.value.firstOrNull { it.id == id }
         if (alert != null) {
             val next = RepeatSchedule.next(alert.repeat, System.currentTimeMillis())

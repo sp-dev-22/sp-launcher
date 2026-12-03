@@ -11,7 +11,7 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
-                val prefs = LauncherPreferences(context)
+                val prefs = LauncherPreferences.getInstance(context)
                 StudyReminderScheduler.rescheduleAll(context, prefs.studyCourses.value)
                 AlertReminderScheduler.rescheduleAll(context, prefs.alerts.value)
                 TaskReminderScheduler.rescheduleAll(context, prefs.tasks.value)

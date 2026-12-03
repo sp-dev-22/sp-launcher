@@ -73,7 +73,7 @@ object WhatsAppBotHandler {
         try {
             val appContext = context.applicationContext ?: context
             val channel = BotChannel.channelForPackage(sbn.packageName) ?: return
-            val prefs = LauncherPreferences(appContext)
+            val prefs = LauncherPreferences.getInstance(appContext)
             if (sbn.isOngoing) return
             if ((sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
 

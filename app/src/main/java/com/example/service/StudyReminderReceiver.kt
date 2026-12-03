@@ -45,7 +45,7 @@ class StudyReminderReceiver : BroadcastReceiver() {
         val kind = if (type == StudyReminderScheduler.TYPE_DEADLINE)
             NotificationTextKind.STUDY_DEADLINE else NotificationTextKind.STUDY_REMINDER
         val resolvedMessage = NotificationTextHelper.resolve(
-            LauncherPreferences(context), kind, message, title = title
+            LauncherPreferences.getInstance(context), kind, message, title = title
         )
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -84,7 +84,7 @@ class StudyReminderReceiver : BroadcastReceiver() {
 
     private fun isItemCompleted(context: Context, itemId: String, level: String): Boolean {
         if (itemId.isEmpty()) return false
-        val courses = LauncherPreferences(context).studyCourses.value
+        val courses = LauncherPreferences.getInstance(context).studyCourses.value
         for (course in courses) {
             for (subject in course.subjects) {
                 for (topic in subject.topics) {

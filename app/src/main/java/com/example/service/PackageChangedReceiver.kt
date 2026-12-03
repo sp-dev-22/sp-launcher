@@ -34,7 +34,7 @@ class PackageChangedReceiver : BroadcastReceiver() {
                 AppRepository(context).clearCachedApps()
                 if (intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return
                 val packageName = intent.data?.schemeSpecificPart ?: return
-                LauncherPreferences(context).pruneUninstalledPackage(packageName)
+                LauncherPreferences.getInstance(context).pruneUninstalledPackage(packageName)
                 AppIconLoader.evict(packageName)
             }
         }

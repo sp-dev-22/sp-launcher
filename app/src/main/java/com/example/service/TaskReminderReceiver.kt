@@ -49,7 +49,7 @@ class TaskReminderReceiver : BroadcastReceiver() {
     }
 
     private fun markDone(context: Context, id: String) {
-        val prefs = LauncherPreferences(context)
+        val prefs = LauncherPreferences.getInstance(context)
         val task = prefs.tasks.value.firstOrNull { it.id == id } ?: return
         prefs.updateTaskItem(
             task.copy(
@@ -102,7 +102,7 @@ class TaskReminderReceiver : BroadcastReceiver() {
     }
 
     private fun snooze(context: Context, id: String, minutes: Int) {
-        val prefs = LauncherPreferences(context)
+        val prefs = LauncherPreferences.getInstance(context)
         val task = prefs.tasks.value.firstOrNull { it.id == id } ?: return
         prefs.updateTaskItem(
             task.copy(reminderMillis = System.currentTimeMillis() + minutes * 60_000L)
@@ -112,7 +112,7 @@ class TaskReminderReceiver : BroadcastReceiver() {
     }
 
     private fun advanceIfRepeating(context: Context, id: String) {
-        val prefs = LauncherPreferences(context)
+        val prefs = LauncherPreferences.getInstance(context)
         val task = prefs.tasks.value.firstOrNull { it.id == id } ?: return
         if (task.repeat == RepeatRule.NONE) return
         val next = RepeatSchedule.next(task.repeat, System.currentTimeMillis()) ?: return
@@ -127,7 +127,7 @@ class TaskReminderReceiver : BroadcastReceiver() {
         // task kind first, then the checklist kind (the Home Checklist is
         // the task list) — falling back to the task text when nothing is set.
         val resolvedText = NotificationTextHelper.resolveAny(
-            LauncherPreferences(context),
+            LauncherPreferences.getInstance(context),
             listOf(NotificationTextKind.TASK_REMINDER, NotificationTextKind.CHECKLIST_REMINDER),
             text,
             title = text

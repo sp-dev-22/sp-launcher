@@ -197,6 +197,28 @@ Each file is JSON — either a plain list, or an object with a `cards` list:
 `front` is required. Give `back` for the answer, or `options` + `correct` (1-based) for an
 MCQ and the back is filled in as `Answer: 1) Jupiter`. `q`/`a` are accepted as aliases.
 
+## What's new in 1.32.0
+
+- **Auto Reply Memory/Alert/Logs — the real root cause, fixed**: there
+  used to be two copies of `LauncherPreferences` — one for the UI, one for
+  the bot — each with its own in-memory StateFlows, and no
+  SharedPreferences listener anywhere, so the bot's writes never reached
+  the screen until a restart or a backup import. That is why logs never
+  appeared immediately and all old logs appeared at once after an update,
+  for 5-7 versions. Now there is exactly one instance per process
+  (`getInstance()` with double-checked locking): the bot's writes update
+  the same flow objects the screens collect, so logs, memory and alerts
+  appear instantly, no restart needed.
+- **Auto-save detection widened**: "kal milna hai", "kal jaana hai",
+  "kal lena/bharna/pahunchna/bulana/bhejna/kharidna hai" now save too
+  (a date word is still required).
+- **Exact-alarm status card in bot settings**: shows whether exact alarms
+  are allowed, with a button to the system settings. Without them the
+  1-minute reminder runs on an inexact alarm and Doze can delay it. The
+  Alerts screen already has the same hint next to reminder pickers.
+- **Boot reschedule verified unchanged**: BootReceiver still re-arms
+  alerts (and study/task/popup reminders) on boot and app update.
+
 ## What's new in 1.31.0
 
 - **Auto Reply bot redesign — per-contact chat**: every contact is its own

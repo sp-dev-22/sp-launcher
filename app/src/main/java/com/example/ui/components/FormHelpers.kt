@@ -7,9 +7,11 @@ import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,6 +23,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.util.ExactAlarms
@@ -83,6 +87,57 @@ fun ExactAlarmHint(reminderSet: Boolean) {
         Spacer(modifier = Modifier.width(4.dp))
         TextButton(onClick = { ExactAlarms.openSettings(context) }) {
             Text("Allow")
+        }
+    }
+}
+
+/**
+ * The exact-alarm status card (v1.32.0): shown in the Auto Reply bot
+ * settings so the user can see whether exact alarms are allowed. Without
+ * them the 1-minute auto-save reminder runs on an inexact alarm and Doze
+ * can delay it — the second half of "alert not working". One tap opens
+ * the system page to allow them. Below Android 12 exact alarms need no
+ * permission, so the card always shows ON there.
+ */
+@Composable
+fun ExactAlarmStatusCard() {
+    val context = LocalContext.current
+    val allowed = ExactAlarms.canScheduleExact(context)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                if (allowed) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+                else MaterialTheme.colorScheme.error.copy(alpha = 0.10f)
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Text(
+            text = if (allowed) {
+                "Exact alarms ON hain — 1 minute wala reminder time par aayega"
+            } else {
+                "Exact alarms OFF hain — 1 minute wala reminder late ho sakta hai"
+            },
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold
+        )
+        if (!allowed) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Settings me jaakar exact alarms allow karein, warna Doze me reminder delay ho sakta hai.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    onClick = { ExactAlarms.openSettings(context) },
+                    modifier = Modifier.testTag("exact_alarm_allow_btn")
+                ) {
+                    Text("Allow", fontSize = 12.sp)
+                }
+            }
         }
     }
 }

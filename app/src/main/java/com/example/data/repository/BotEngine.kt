@@ -542,7 +542,9 @@ object BotEngine {
 
     /** Action words: the thing to do. With a date word, no trigger is needed. */
     private val DATED_ACTION_WORDS = listOf(
-        "fees", "exam", "test", "recharge", "meeting", "call", "jama", "dena", "aana"
+        "fees", "exam", "test", "recharge", "meeting", "call", "jama", "dena", "aana",
+        // v1.32.0: widened — "kal milna hai" must save too.
+        "milna", "jaana", "lena", "bharna", "pahunchna", "bulana", "bhejna", "kharidna"
     )
 
     /** The reminder for an auto-saved Alert fires this long after the message arrived. */
