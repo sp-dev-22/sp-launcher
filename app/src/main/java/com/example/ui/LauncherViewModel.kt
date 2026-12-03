@@ -126,6 +126,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _installedApps = MutableStateFlow<List<AppInfo>>(emptyList())
     val installedApps: StateFlow<List<AppInfo>> = _installedApps.asStateFlow()
 
+    // v1.28.1 hotfix: these two MUST live here, before the init block
+    // below. init calls refreshSuggestions(), which touches both of them,
+    // and Kotlin initialises properties in declaration order — when they
+    // sat down at line ~1285 (after init), the init call hit them while
+    // they were still null and the app crashed on every launch
+    // (NullPointerException in refreshUsageAccess). v1.27.0 survived only
+    // because its refreshSuggestions() returned early on the empty app
+    // list before touching _suggestions; v1.28.0 added the
+    // refreshUsageAccess() call first, so the crash fired every time,
+    // on update and on fresh install alike.
+    private val _suggestions = MutableStateFlow<List<SuggestionItem>>(emptyList())
+    val suggestions: StateFlow<List<SuggestionItem>> = _suggestions.asStateFlow()
+
+    private val _usageAccessGranted = MutableStateFlow(false)
+    val usageAccessGranted: StateFlow<Boolean> = _usageAccessGranted.asStateFlow()
+
     /** True while the app list is (re)loading — screens show a loading sign, not an empty state. */
     private val _isLoadingApps = MutableStateFlow(false)
     val isLoadingApps: StateFlow<Boolean> = _isLoadingApps.asStateFlow()
@@ -1282,12 +1298,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val suggestionWindows = preferences.suggestionWindows
     val suggestionsEnabled = preferences.suggestionsEnabled
 
-    private val _suggestions = MutableStateFlow<List<SuggestionItem>>(emptyList())
-    val suggestions: StateFlow<List<SuggestionItem>> = _suggestions.asStateFlow()
-
-    private val _usageAccessGranted = MutableStateFlow(false)
-    val usageAccessGranted: StateFlow<Boolean> = _usageAccessGranted.asStateFlow()
-
     fun setSuggestionsEnabled(enabled: Boolean) {
         preferences.setSuggestionsEnabled(enabled)
         refreshSuggestions()
@@ -1352,12 +1362,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun refreshSuggestions(nowMillis: Long = System.currentTimeMillis()) {
-        refreshUsageAccess()
         val apps = _installedApps.value
         if (apps.isEmpty() || !preferences.suggestionsEnabled.value) {
             _suggestions.value = emptyList()
             return
         }
+        // v1.28.1: this stays AFTER the early return above. At ViewModel
+        // init the app list is still empty, so init's refreshSuggestions()
+        // must never reach the Usage Access check first — that ordering
+        // is what crashed v1.28.0 on every launch.
+        refreshUsageAccess()
         val selfPackage = getApplication<Application>().packageName
         val hidden = preferences.hiddenApps.value
         val inFavorites = preferences.favorites.value.toSet() +

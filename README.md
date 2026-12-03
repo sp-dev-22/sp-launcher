@@ -200,6 +200,17 @@ Each file is JSON — either a plain list, or an object with a `cards` list:
 `front` is required. Give `back` for the answer, or `options` + `correct` (1-based) for an
 MCQ and the back is filled in as `Answer: 1) Jupiter`. `q`/`a` are accepted as aliases.
 
+## What's new in 1.28.1 (crash hotfix)
+
+- **v1.28.0 khulte hi crash hota tha — fix ho gaya**: update ho ya fresh
+  install, app open karte hi band ho jaata tha. Wajah: ViewModel ke
+  `init` me `refreshSuggestions()` chalta tha, jo Usage Access check
+  (`_usageAccessGranted`) ko chhoota tha — lekin wo state `init` ke
+  **baad** declare thi, isliye launch par `NullPointerException` aata
+  tha. Ab dono states `init` se pehle declare hain, aur khaali app list
+  par suggestion refresh Usage Access check se pehle hi ruk jaata hai.
+  Iske alawa kuch nahi badla — v1.28.0 ke saare features waise hi hain.
+
 ## What's new in 1.28.0
 
 - **Smart App Suggestion ab asli usage se seekhta hai**: pehle sirf
