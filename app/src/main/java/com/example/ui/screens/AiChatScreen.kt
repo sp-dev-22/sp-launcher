@@ -70,8 +70,8 @@ import com.example.util.DateText
 /** Four openers for an empty chat — each one shows what the AI can actually do. */
 private val STARTERS = listOf(
     "Aaj ka study plan banao",
-    "RRB exam ka countdown banao",
-    "Ek motivation banner banao",
+    "RRB exam ka alert banao — 15 March 2027",
+    "Ek motivation alert banao",
     "GK ke 5 flashcards banao",
     "Maths par 25 min ka focus session shuru karo"
 )

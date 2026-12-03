@@ -5,13 +5,7 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesCondition" />
 
-    <!-- Smart App Suggestion (v1.28.0): real usage, not a guess. This is a
-         system-level permission — the user grants it once in the system
-         Usage Access screen, never through a runtime prompt, and the data
-         (which apps were used, and for how long) never leaves the phone. -->
-    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
 
-    <!-- AI chat (v1.21.0): the only network use in the whole app, and it is off
          by default. With AI switched off nothing is ever sent, and even when it
          is on only a chat message goes out, to Google's Gemini API with the
          user's own key. The key and the conversation stay on the phone. -->
@@ -66,11 +60,6 @@
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.SEND_SMS" />
 
-    <!-- Auto-Reply Bot (v1.23.0): "Bhai se baat" pauses the bot and vibrates
-         the phone, so the user notices even with the phone in a pocket. A
-         normal permission, granted automatically at install. -->
-    <uses-permission android:name="android.permission.VIBRATE" />
-
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -102,42 +91,12 @@
              Settings > Apps and opens inside the main app. The entries below
              are still MainActivity subclasses opened through their aliases,
              switched on in Settings > Widgets. -->
-        <activity android:name=".BannersActivity" android:exported="true" />
-        <activity android:name=".CountdownsActivity" android:exported="true" />
         <activity android:name=".TasksActivity" android:exported="true" />
         <activity android:name=".StudyActivity" android:exported="true" />
         <activity android:name=".AlertsActivity" android:exported="true" />
         <activity android:name=".PopupsActivity" android:exported="true" />
         <activity android:name=".GoalsActivity" android:exported="true" />
         <activity android:name=".FocusActivity" android:exported="true" />
-
-        <activity-alias
-            android:name=".BannersAlias"
-            android:targetActivity=".BannersActivity"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher"
-            android:label="Banners — SP Launcher">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".CountdownsAlias"
-            android:targetActivity=".CountdownsActivity"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher"
-            android:label="Countdowns — SP Launcher">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity-alias>
 
         <activity-alias
             android:name=".TasksAlias"
@@ -266,12 +225,6 @@
                 <action android:name="android.provider.Telephony.SMS_RECEIVED" />
             </intent-filter>
         </receiver>
-
-        <!-- Auto-Reply Bot (v1.23.0): "Bhai se baat" — pauses the bot for one
-             contact and shows the Home banner. Fired only from inside the app. -->
-        <receiver
-            android:name=".service.BhaiActionReceiver"
-            android:exported="false" />
 
         <!-- Hands content:// uris for files found by the v1.13 storage walk to the
              app the user opens them with (a raw file:// uri would be blocked). -->

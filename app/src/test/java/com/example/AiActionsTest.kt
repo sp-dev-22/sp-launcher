@@ -78,7 +78,10 @@ class AiActionsTest {
     }
 
     @Test
-    fun parse_keepsOldCountdownBannerCardsActions() {
+    fun parse_mapsCountdownToAlertWithDateAndDropsBanner() {
+        // v1.29.0: no standalone countdowns or banners — "countdown" becomes
+        // an alert with a target date, "banner" is an unknown type now and
+        // is dropped like any other unknown type.
         val reply = """
             ```json
             {"actions":[
@@ -89,10 +92,28 @@ class AiActionsTest {
             ```
         """.trimIndent()
         val parsed = AiActions.parse(reply)
-        assertEquals(3, parsed.actions.size)
-        assertTrue(parsed.actions[0] is AiAction.AddCountdown)
-        assertTrue(parsed.actions[1] is AiAction.AddBanner)
-        assertEquals("pink", (parsed.actions[1] as AiAction.AddBanner).colorKey)
-        assertTrue(parsed.actions[2] is AiAction.AddCards)
+        assertEquals(2, parsed.actions.size)
+        val alert = parsed.actions[0] as AiAction.AddAlert
+        assertEquals("RRB NTPC Exam", alert.title)
+        assertTrue(alert.targetDateMillis != null)
+        assertTrue(parsed.actions[1] is AiAction.AddCards)
+    }
+
+    @Test
+    fun parse_alertWithDateKeepsTargetDate() {
+        val reply = """
+            ```json
+            {"actions":[
+              {"type":"alert","title":"RRB NTPC Exam","content":"Admit card in February","date":"15/03/2027"}
+            ]}
+            ```
+        """.trimIndent()
+        val parsed = AiActions.parse(reply)
+        assertEquals(1, parsed.actions.size)
+        val alert = parsed.actions[0] as AiAction.AddAlert
+        assertEquals("RRB NTPC Exam", alert.title)
+        assertEquals("Admit card in February", alert.content)
+        assertTrue(alert.targetDateMillis != null)
+        assertTrue(alert.reminderMillis == null)
     }
 }

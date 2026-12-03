@@ -12,7 +12,7 @@ package com.example.data.model
  * sets a variant.
  *
  * A variant may contain "{title}" — it is replaced with the item the
- * notification is about (the task, alert or banner title), so one template
+ * notification is about (the task, alert or study popup title), so one template
  * fits every item of that kind.
  */
 data class NotificationTextSet(
@@ -30,8 +30,6 @@ object NotificationTextKind {
     const val CHECKLIST_REMINDER = "checklist_reminder"
     const val TASK_REMINDER = "task_reminder"
     const val AI_CREATED = "ai_created"
-    const val AI_BANNER = "ai_banner"
-    const val BHAI = "bhai"
 
     /** (kind, label) pairs for the settings screen, in the order shown. */
     val ALL: List<Pair<String, String>> = listOf(
@@ -45,9 +43,7 @@ object NotificationTextKind {
         // screen shows only this one entry so the same feature is never
         // named twice.
         TASK_REMINDER to "Checklist — reminders",
-        AI_CREATED to "AI ne kuch banaya (Notes, Quiz, Flashcards, Test…)",
-        AI_BANNER to "AI banners",
-        BHAI to "Bhai se baat"
+        AI_CREATED to "AI ne kuch banaya (Notes, Quiz, Flashcards, Test…)"
     )
 
     fun label(kind: String): String =

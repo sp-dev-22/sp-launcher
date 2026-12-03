@@ -1,29 +1,15 @@
 package com.example.util
 
-import com.example.data.model.AiBannerColors
 import com.example.data.model.AiContentBlock
 import com.example.data.model.AiContentItem
 import com.example.data.model.AiContentType
 import com.example.data.model.AiMemoryItem
-import com.example.data.model.CountdownItem
 import com.example.data.model.TaskPriority
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** One change the AI chat asked the launcher to make (v1.21.0, extended v1.22.0). */
 sealed class AiAction {
-    data class AddCountdown(
-        val title: String,
-        val targetMillis: Long,
-        val note: String
-    ) : AiAction()
-
-    data class AddBanner(
-        val title: String,
-        val body: String,
-        val colorKey: String
-    ) : AiAction()
-
     data class AddCards(
         val deck: String,
         val cards: List<AiCard>
@@ -37,12 +23,18 @@ sealed class AiAction {
         val priority: TaskPriority
     ) : AiAction()
 
-    /** An alert (title + details + optional tag + optional reminder). */
+    /**
+     * An alert (title + details + optional tag + optional reminder).
+     * v1.29.0: a countdown is an alert with a target date — the old
+     * "countdown" JSON type maps here, with [targetDateMillis] set and no
+     * reminder. [targetDateMillis] is local midnight of the target day.
+     */
     data class AddAlert(
         val title: String,
         val content: String,
         val category: String,
-        val reminderMillis: Long?
+        val reminderMillis: Long?,
+        val targetDateMillis: Long? = null
     ) : AiAction()
 
     /**
@@ -109,7 +101,7 @@ data class AiCard(val front: String, val back: String)
  * in the app or needs data it was not sent, to end with one fenced ```json block:
  *
  * ```json
- * {"actions":[{"type":"countdown","title":"RRB NTPC","date":"15/03/2027"}]}
+ * {"actions":[{"type":"alert","title":"RRB NTPC","date":"15/03/2027"}]}
  * ```
  *
  * Everything is validated here before it touches stored data: a missing title,
@@ -122,8 +114,6 @@ data class AiCard(val front: String, val back: String)
  */
 object AiActions {
 
-    const val MAX_COUNTDOWNS = 10
-    const val MAX_BANNERS = 5
     const val MAX_CARDS = 60
     const val MAX_TASKS = 10
     const val MAX_ALERTS = 10
@@ -344,8 +334,6 @@ object AiActions {
     private fun readActions(block: JSONObject): List<AiAction> {
         val array = block.optJSONArray("actions") ?: return emptyList()
         val actions = mutableListOf<AiAction>()
-        var countdowns = 0
-        var banners = 0
         var cards = 0
         var tasks = 0
         var alerts = 0
@@ -355,8 +343,12 @@ object AiActions {
         for (i in 0 until array.length()) {
             val entry = array.optJSONObject(i) ?: continue
             when (entry.optString("type").trim().lowercase()) {
+                // v1.29.0: no standalone countdowns any more — a "countdown"
+                // becomes an alert with a target date (the countdown the
+                // Alerts list shows). "banner" is gone entirely: unknown
+                // types are dropped, as before.
                 "countdown" -> {
-                    if (countdowns >= MAX_COUNTDOWNS) continue
+                    if (alerts >= MAX_ALERTS) continue
                     val title = entry.optString("title").trim()
                     if (title.isBlank()) continue
                     val dateRaw = firstNonBlank(
@@ -366,28 +358,15 @@ object AiActions {
                     ) ?: continue
                     val millis = DateText.parseLocalDate(dateRaw) ?: continue
                     actions.add(
-                        AiAction.AddCountdown(
+                        AiAction.AddAlert(
                             title = title,
-                            targetMillis = millis,
-                            note = entry.optString("note").trim()
+                            content = entry.optString("note").trim(),
+                            category = "",
+                            reminderMillis = null,
+                            targetDateMillis = millis
                         )
                     )
-                    countdowns++
-                }
-
-                "banner" -> {
-                    if (banners >= MAX_BANNERS) continue
-                    val title = entry.optString("title").trim()
-                    if (title.isBlank()) continue
-                    val body = firstNonBlank(entry.optString("body"), entry.optString("message")).orEmpty()
-                    actions.add(
-                        AiAction.AddBanner(
-                            title = title,
-                            body = body,
-                            colorKey = AiBannerColors.fromKey(entry.optString("color"))
-                        )
-                    )
-                    banners++
+                    alerts++
                 }
 
                 "cards" -> {
@@ -435,7 +414,8 @@ object AiActions {
                             title = title,
                             content = entry.optString("content").trim(),
                             category = entry.optString("category").trim(),
-                            reminderMillis = parseDateField(entry, "reminder", "reminderDate")
+                            reminderMillis = parseDateField(entry, "reminder", "reminderDate"),
+                            targetDateMillis = parseDateField(entry, "date", "targetDate", "target")
                         )
                     )
                     alerts++
@@ -577,7 +557,6 @@ object AiPrompts {
      */
     fun system(
         now: Long = System.currentTimeMillis(),
-        countdowns: List<CountdownItem> = emptyList(),
         memory: List<AiMemoryItem> = emptyList(),
         sharedData: String = ""
     ): String {
@@ -593,27 +572,18 @@ object AiPrompts {
             memory.take(20).forEach { builder.appendLine("- ${it.text}") }
         }
 
-        // Backwards-compatible: countdowns passed directly are listed too.
         val shared = sharedData.trim()
         if (shared.isNotEmpty()) {
             builder.appendLine()
             builder.appendLine("The user's data for this chat (sent automatically for this chat):")
             builder.appendLine(shared)
-        } else if (countdowns.isNotEmpty()) {
-            builder.appendLine()
-            builder.appendLine("The user's countdowns:")
-            countdowns.take(10).forEach { item ->
-                val days = Countdowns.daysLeft(item, now)
-                builder.appendLine("- ${item.title}: ${DateText.pretty(item.targetMillis)} (${Countdowns.label(days)})")
-            }
         }
 
         builder.appendLine()
         builder.appendLine("You can also change the app for the user. Only when the user asks for it, end your reply with exactly one fenced JSON block, after your normal text:")
         builder.appendLine("```json")
         builder.appendLine("{\"actions\":[")
-        builder.appendLine("  {\"type\":\"countdown\",\"title\":\"RRB NTPC Exam\",\"date\":\"15/03/2027\",\"note\":\"Admit card in February\"},")
-        builder.appendLine("  {\"type\":\"banner\",\"title\":\"Aaj 2 ghante Maths\",\"body\":\"Ek chapter, ek mock test\",\"color\":\"blue\"},")
+        builder.appendLine("  {\"type\":\"alert\",\"title\":\"RRB NTPC Exam\",\"content\":\"Admit card in February\",\"date\":\"15/03/2027\"},")
         builder.appendLine("  {\"type\":\"alert\",\"title\":\"Fees bharni hai\",\"content\":\"Kal subah 10 baje\",\"reminder\":\"18/12/2026\"},")
         builder.appendLine("  {\"type\":\"study_task\",\"course\":\"RRB NTPC\",\"subject\":\"Maths\",\"topic\":\"Algebra\",\"class\":\"Chapter 3 khatam karo\",\"deadline\":\"22/12/2026\"},")
         builder.appendLine("  {\"type\":\"goal\",\"title\":\"Roz 2 litre paani\",\"target\":2},")
@@ -625,7 +595,7 @@ object AiPrompts {
         builder.appendLine("  {\"type\":\"focus\",\"subject\":\"Maths\",\"topic\":\"Algebra\",\"minutes\":25}")
         builder.appendLine("]}")
         builder.appendLine("```")
-        builder.appendLine("Rules for the block: dates as dd/mm/yyyy; colour one of blue, pink, green, orange, purple, grey; at most 10 countdowns, 5 banners, 10 checklist items, 10 alerts, 10 study tasks, 5 goals and 60 cards per reply. Notification kinds: study_reminder, study_deadline, study_popup, alert_reminder, checklist_reminder, task_reminder, ai_created, ai_banner, bhai — \"{title}\" in a notification text is replaced with the item's title. A focus action first creates a Study Manager entry for the subject/topic and starts a focus session on it. Never put JSON in the reply when the user did not ask for a change.")
+        builder.appendLine("Rules for the block: dates as dd/mm/yyyy; an alert's \"date\" is its target date (the countdown the Alerts list shows) and \"reminder\" is when its notification fires; at most 10 checklist items, 10 alerts, 10 study tasks, 5 goals and 60 cards per reply. Notification kinds: study_reminder, study_deadline, study_popup, alert_reminder, checklist_reminder, task_reminder, ai_created — \"{title}\" in a notification text is replaced with the item's title. A focus action first creates a Study Manager entry for the subject/topic and starts a focus session on it. Never put JSON in the reply when the user did not ask for a change.")
         builder.appendLine()
         builder.appendLine("When the user asks for notes, a quiz, flashcards or a test, build them as content blocks in the same JSON block, under \"contents\" — they appear as cards in the chat and open on their own screens:")
         builder.appendLine("```json")
@@ -644,11 +614,9 @@ object AiPrompts {
 
     /** One-line labels for the auto-share toggles, in the order the UI shows them. */
     fun shareLabel(type: String): String = when (type) {
-        "countdowns" -> "Countdowns"
         "tasks" -> "Checklist"
         "study" -> "Study tasks"
         "alerts" -> "Alerts"
-        "banners" -> "Banners"
         "goals" -> "Goals"
         "popups" -> "Study popups"
         else -> type

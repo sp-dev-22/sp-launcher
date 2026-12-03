@@ -16,6 +16,14 @@ data class AlertItem(
     val category: String = "",
     /** Optional reminder time (epoch millis). Null means no reminder. */
     val reminderMillis: Long? = null,
+    /**
+     * Optional target date (v1.29.0): local midnight of the day this alert
+     * counts down to — the old Countdowns feature, merged into Alerts.
+     * Null means "no target date". The list shows
+     * [com.example.util.Countdowns.label] for it ("Aaj hai" / "Kal" /
+     * "N din baaki" / past variants).
+     */
+    val targetDateMillis: Long? = null,
     /** How the reminder repeats once it fires. */
     val repeat: RepeatRule = RepeatRule.NONE,
     /** Pinned notes stay at the top of the Home widget. */

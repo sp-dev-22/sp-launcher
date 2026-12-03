@@ -34,8 +34,6 @@ import com.example.ui.anim.RainbowBackground
 import com.example.ui.components.AppActionBottomSheet
 import com.example.ui.components.AppLockPinDialog
 import com.example.ui.components.FavoritesScreen
-import com.example.ui.components.HiddenSuggestionPinDialog
-import com.example.data.model.SuggestionItem
 import com.example.ui.components.ThemesSheet
 import com.example.ui.components.UndoBar
 import com.example.ui.components.WebAppDataMigration
@@ -49,10 +47,9 @@ import com.example.ui.screens.AiContentScreen
 import com.example.ui.screens.AiMemoryScreen
 import com.example.ui.screens.AiSettingsScreen
 import com.example.ui.screens.BackupRestoreScreen
-import com.example.ui.screens.BannersScreen
 import com.example.ui.screens.CalendarScreen
 import com.example.ui.screens.CardsScreen
-import com.example.ui.screens.CountdownsScreen
+import com.example.ui.screens.QrScannerScreen
 import com.example.ui.screens.DrawerScreen
 import com.example.ui.screens.ExpenseScreen
 import com.example.ui.screens.FocusScreen
@@ -67,7 +64,6 @@ import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StudyManagerScreen
 import com.example.ui.screens.StudyPopupsScreen
-import com.example.ui.screens.SuggestionSettingsScreen
 import com.example.ui.screens.SupportScreen
 import com.example.ui.screens.TasksScreen
 import com.example.ui.screens.TodayPickerSheet
@@ -94,8 +90,6 @@ fun MainScreen(
             viewModel.refreshAutoNightMode()
             viewModel.refreshAutoTheme()
             viewModel.refreshBadgeListenerState()
-            // v1.27.0: suggestions follow the hour — recompute as time passes.
-            viewModel.refreshSuggestions()
             delay(60_000L)
         }
     }
@@ -161,12 +155,11 @@ fun MainScreen(
     val showPractice by viewModel.showPractice.collectAsState()
     val showStudyPopups by viewModel.showStudyPopups.collectAsState()
     val showCards by viewModel.showCards.collectAsState()
-    // v1.21.0: countdowns, banners and the AI chat.
-    val countdowns by viewModel.countdowns.collectAsState()
-    val homeBanners by viewModel.homeBanners.collectAsState()
+    // v1.21.0: the AI chat (v1.29.0: countdowns and banners are gone —
+    // their data lives in Alerts now).
     val weekProgress by viewModel.weekProgress.collectAsState()
-    val showCountdowns by viewModel.showCountdowns.collectAsState()
-    val showBanners by viewModel.showBanners.collectAsState()
+    // v1.29.0: QR Scanner.
+    val showQrScanner by viewModel.showQrScanner.collectAsState()
     val showAiChat by viewModel.showAiChat.collectAsState()
     val showAiSettings by viewModel.showAiSettings.collectAsState()
     val showAiMemory by viewModel.showAiMemory.collectAsState()
@@ -179,17 +172,10 @@ fun MainScreen(
     val showFocus by viewModel.showFocus.collectAsState()
     val showNotificationTexts by viewModel.showNotificationTexts.collectAsState()
     val openAiContent by viewModel.openAiContent.collectAsState()
-    // v1.27.0: Smart App Suggestion row + settings, and the two offline
-    // apps (native from v1.28.0). Hidden apps are needed here twice: the
-    // Favorites pickers must never list them, and a frozen suggestion
-    // needs the vault PIN to open.
-    val suggestions by viewModel.suggestions.collectAsState()
-    val suggestionsEnabled by viewModel.suggestionsEnabled.collectAsState()
-    val usageAccessGranted by viewModel.usageAccessGranted.collectAsState()
+    // v1.27.0: the two offline apps (native from v1.28.0). Hidden apps
+    // are needed here so the Favorites pickers never list them.
+    // (v1.29.0: Smart App Suggestion row + settings removed.)
     val hiddenApps by viewModel.hiddenApps.collectAsState()
-    val showSuggestionSettings by viewModel.showSuggestionSettings.collectAsState()
-    val suggestionMode by viewModel.suggestionMode.collectAsState()
-    val suggestionWindows by viewModel.suggestionWindows.collectAsState()
     val showRechargeManager by viewModel.showRechargeManager.collectAsState()
     val showExpenseManager by viewModel.showExpenseManager.collectAsState()
     val rechargeMembers by viewModel.rechargeMembers.collectAsState()
@@ -197,8 +183,6 @@ fun MainScreen(
     // v1.28.0: the one-time WebView → native migration runs once, on first
     // launch after the update, through a hidden WebView (see below).
     var webAppMigrationDone by remember { mutableStateOf(viewModel.isWebAppMigrationAttempted()) }
-    // v1.27.0: the frozen hidden suggestion waiting for its PIN/fingerprint.
-    var pendingHiddenSuggestion by remember { mutableStateOf<SuggestionItem?>(null) }
     val studyProgress by viewModel.studyProgress.collectAsState()
     val autoNight by viewModel.autoNightMode.collectAsState()
     val nightStart by viewModel.nightStartMinutes.collectAsState()
@@ -242,9 +226,9 @@ fun MainScreen(
         showTimeTable || showStudyPopups || showCards || showCalendar || showGoals ||
         showAlertsScreen || showTasksScreen || showSupport || showSearch ||
         showHiddenApps || showPractice || showAppLock || showAutoAnimations ||
-        showCountdowns || showBanners || showAiChat || showAiSettings || showAiMemory ||
+        showQrScanner || showAiChat || showAiSettings || showAiMemory ||
         showAutoReplyBot || showProgress || showFocus || showNotificationTexts ||
-        showRechargeManager || showExpenseManager || showSuggestionSettings ||
+        showRechargeManager || showExpenseManager ||
         openAiContent != null ||
         unlockedReward != null
 
@@ -262,16 +246,15 @@ fun MainScreen(
             showBackupRestore || showTimeTable || showStudyPopups || showCards || showCalendar ||
             showGoals || showAlertsScreen || showTasksScreen || showSupport || showSearch ||
             showHiddenApps || showPractice || showAutoAnimations || showAppLock ||
-            showCountdowns || showBanners || showAiChat || showAiSettings || showAiMemory ||
+            showQrScanner || showAiChat || showAiSettings || showAiMemory ||
             showAutoReplyBot || showProgress || showFocus || showNotificationTexts ||
-            showRechargeManager || showExpenseManager || showSuggestionSettings ||
+            showRechargeManager || showExpenseManager ||
             openAiContent != null ||
             unlockedReward != null
     ) {
         when {
             unlockedReward != null -> viewModel.dismissReward()
             openAiContent != null -> viewModel.setOpenAiContent(null)
-            showSuggestionSettings -> viewModel.setShowSuggestionSettings(false)
             showExpenseManager -> viewModel.setShowExpenseManager(false)
             showRechargeManager -> viewModel.setShowRechargeManager(false)
             showNotificationTexts -> viewModel.setShowNotificationTexts(false)
@@ -281,8 +264,7 @@ fun MainScreen(
             showAiChat -> viewModel.setShowAiChat(false)
             showAutoReplyBot -> viewModel.setShowAutoReplyBot(false)
             showProgress -> viewModel.setShowProgress(false)
-            showBanners -> viewModel.setShowBanners(false)
-            showCountdowns -> viewModel.setShowCountdowns(false)
+            showQrScanner -> viewModel.setShowQrScanner(false)
             showAutoAnimations -> viewModel.setShowAutoAnimations(false)
             showAppLock -> viewModel.setShowAppLock(false)
             showPractice -> viewModel.setShowPractice(false)
@@ -339,16 +321,13 @@ fun MainScreen(
                             onOpenFavorites = { viewModel.setShowAddFavoritesScreen(true) },
                             onOpenBackupRestore = { viewModel.setShowBackupRestore(true) },
                             onOpenSupport = { viewModel.setShowSupport(true) },
-                            onOpenCountdowns = { viewModel.setShowCountdowns(true) },
-                            onOpenBanners = { viewModel.setShowBanners(true) },
+                            onOpenQrScanner = { viewModel.setShowQrScanner(true) },
                             onOpenAiChat = { viewModel.setShowAiChat(true) },
                             onOpenAutoReplyBot = { viewModel.setShowAutoReplyBot(true) },
                             onOpenChecklist = { viewModel.setShowTasksScreen(true) },
                             onOpenFocus = { viewModel.setShowFocus(true) },
                             onOpenNotificationTexts = { viewModel.setShowNotificationTexts(true) },
-                            // v1.27.0: Smart Suggestions settings, What's New
-                            // reopen, and the two offline apps.
-                            onOpenSuggestionSettings = { viewModel.setShowSuggestionSettings(true) },
+                            // v1.27.0: What's New reopen and the two offline apps.
                             onOpenWhatsNew = { viewModel.showWhatsNewAgain() },
                             onOpenRechargeManager = { viewModel.setShowRechargeManager(true) },
                             onOpenExpenseManager = { viewModel.setShowExpenseManager(true) },
@@ -436,37 +415,15 @@ fun MainScreen(
                             onToggleFavoritesExpanded = {
                                 viewModel.setFavoritesExpanded(!favoritesExpanded)
                             },
-                            // v1.27.0: Smart App Suggestion — the 3rd row.
-                            // A normal suggestion launches straight away; a
-                            // frozen hidden one asks for the vault PIN (or
-                            // fingerprint) first and opens only once.
-                            // v1.28.0: OFF hides the row; ON without Usage
-                            // Access shows the prompt card instead.
-                            suggestions = suggestions,
-                            suggestionsEnabled = suggestionsEnabled,
-                            usageAccessGranted = usageAccessGranted,
-                            onSuggestionClick = { item ->
-                                if (item.hidden) pendingHiddenSuggestion = item
-                                else viewModel.launchApp(item.app)
-                            },
-                            onOpenUsageAccessSettings = {
-                                viewModel.openUsageAccessSettings(context)
-                            },
-                            // v1.22.0: progress bars + several Home banners
+                            // v1.22.0: progress bars (v1.29.0: Home banners
+                            // and Smart Suggestions removed).
                             weekProgress = weekProgress,
                             onOpenStudyPopups = { viewModel.setShowStudyPopups(true) },
-                            homeBanners = homeBanners,
-                            onDismissBanner = { id -> viewModel.dismissHomeBanner(id) },
-                            onOpenBanners = { viewModel.setShowBanners(true) },
-                            countdowns = countdowns,
-                            onOpenCountdowns = { viewModel.setShowCountdowns(true) },
                             // v1.23.0: widget visibility — off means hidden.
                             // v1.25.0: the Study Popups rows inside the
                             // Progress card have no toggle any more — they are
                             // always part of the Progress widget.
                             showProgress = widgetVisibility["progress"] ?: true,
-                            showBannersWidget = widgetVisibility["banners"] ?: true,
-                            showCountdownsWidget = widgetVisibility["countdowns"] ?: true,
                             showChecklist = widgetVisibility["checklist"] ?: true,
                             showPopupsRow = true,
                             modifier = Modifier.fillMaxSize()
@@ -660,20 +617,12 @@ fun MainScreen(
                 SupportScreen(onBack = { viewModel.setShowSupport(false) })
             }
 
-            // v1.21.0: countdowns, banners, the AI chat and its setup. Settings is
-            // drawn above the chat, because it opens from the chat's gear.
-            if (showCountdowns) {
-                CountdownsScreen(
-                    viewModel = viewModel,
-                    onBack = { viewModel.setShowCountdowns(false) }
-                )
-            }
-
-            if (showBanners) {
-                BannersScreen(
-                    viewModel = viewModel,
-                    isDarkTheme = isDarkTheme,
-                    onBack = { viewModel.setShowBanners(false) }
+            // v1.29.0: QR Scanner (Launcher app — no activity, alias or widget).
+            // The AI chat and its setup follow; Settings is drawn above the
+            // chat, because it opens from the chat's gear.
+            if (showQrScanner) {
+                QrScannerScreen(
+                    onBack = { viewModel.setShowQrScanner(false) }
                 )
             }
 
@@ -739,8 +688,7 @@ fun MainScreen(
                 )
             }
 
-            // v1.27.0: the two offline Launcher apps (native from v1.28.0)
-            // and Smart Suggestion settings.
+            // v1.27.0: the two offline Launcher apps (native from v1.28.0).
             if (showRechargeManager) {
                 RechargeScreen(
                     members = rechargeMembers,
@@ -754,25 +702,6 @@ fun MainScreen(
                     state = expenseState,
                     onSaveState = { viewModel.saveExpenseState(it) },
                     onBack = { viewModel.setShowExpenseManager(false) }
-                )
-            }
-
-            if (showSuggestionSettings) {
-                SuggestionSettingsScreen(
-                    mode = suggestionMode,
-                    windows = suggestionWindows,
-                    allApps = allApps,
-                    hiddenApps = hiddenApps,
-                    onSetMode = { viewModel.setSuggestionMode(it) },
-                    onAddWindow = { viewModel.addSuggestionWindow(it) },
-                    onDeleteWindow = { viewModel.deleteSuggestionWindow(it) },
-                    suggestionsEnabled = suggestionsEnabled,
-                    onSetSuggestionsEnabled = { viewModel.setSuggestionsEnabled(it) },
-                    usageAccessGranted = usageAccessGranted,
-                    onOpenUsageAccessSettings = {
-                        viewModel.openUsageAccessSettings(context)
-                    },
-                    onBack = { viewModel.setShowSuggestionSettings(false) }
                 )
             }
 
@@ -868,20 +797,6 @@ fun MainScreen(
             onSubmitVerify = { pin -> viewModel.submitAppLockPin(pin) },
             onSubmitBiometric = { viewModel.submitAppLockBiometric() },
             onChangePin = { pin -> viewModel.changeAppLockPin(pin) }
-        )
-    }
-
-    // Frozen hidden suggestion (v1.27.0): PIN or fingerprint opens the app
-    // ONCE — the app is never unhidden, so the next tap asks again.
-    pendingHiddenSuggestion?.let { item ->
-        HiddenSuggestionPinDialog(
-            item = item,
-            onUnlock = {
-                pendingHiddenSuggestion = null
-                viewModel.launchApp(item.app)
-            },
-            checkPin = { pin -> viewModel.checkVaultPin(pin) },
-            onDismiss = { pendingHiddenSuggestion = null }
         )
     }
 

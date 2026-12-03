@@ -1,6 +1,6 @@
 package com.example
 
-import com.example.data.model.CountdownItem
+import com.example.data.model.AlertItem
 import com.example.util.Countdowns
 import com.example.util.DateText
 import org.junit.Assert.assertEquals
@@ -11,6 +11,9 @@ import java.util.Calendar
 /**
  * The countdown arithmetic and date reading (v1.21.0), checked without an
  * emulator — [Countdowns] and [DateText] are Android-free on purpose.
+ *
+ * v1.29.0: countdowns are alerts with a target date, so the sort test uses
+ * [AlertItem]s and the days/label tests use the millis overloads.
  */
 class CountdownsTest {
 
@@ -22,8 +25,8 @@ class CountdownsTest {
         return cal.timeInMillis
     }
 
-    private fun item(title: String, millis: Long) =
-        CountdownItem(title = title, targetMillis = millis)
+    private fun alert(title: String, targetMillis: Long?) =
+        AlertItem(title = title, content = "", targetDateMillis = targetMillis)
 
     @Test
     fun daysLeft_countsWholeDays() {
@@ -47,12 +50,13 @@ class CountdownsTest {
     fun sortForHome_putsTheNearestFirstAndFinishedLast() {
         val now = millisOf(2026, 11, 30)
         val list = listOf(
-            item("Old", millisOf(2026, 11, 1)),
-            item("Far", millisOf(2027, 3, 15)),
-            item("Near", millisOf(2026, 12, 2))
+            alert("Old", millisOf(2026, 11, 1)),
+            alert("Far", millisOf(2027, 3, 15)),
+            alert("Near", millisOf(2026, 12, 2)),
+            alert("No date", null)
         )
         val sorted = Countdowns.sortForHome(list, now).map { it.title }
-        assertEquals(listOf("Near", "Far", "Old"), sorted)
+        assertEquals(listOf("Near", "Far", "Old", "No date"), sorted)
     }
 
     @Test

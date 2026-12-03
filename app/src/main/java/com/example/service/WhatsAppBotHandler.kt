@@ -19,21 +19,20 @@ import kotlinx.coroutines.launch
 
 /**
  * The notification-driven side of the Auto-Reply Bot (v1.23.0 WhatsApp,
- * v1.23.1 + Google/Samsung Messages, routed in v1.24.0), driven by the
+ * v1.23.1 + Google/Samsung Messages, unified in v1.29.0), driven by the
  * [BadgeListenerService]: when a message notification arrives, the bot
  * answers it through the notification's own RemoteInput reply action — the
  * same way a user taps "Reply" in the shade.
  *
- * Which bot answers depends on the app AND the sender, because one app can
- * now hold several bots: [BotEngine.findBotForChannel] picks the first
- * enabled bot on that channel whose contacts match the sender — e.g.
- * Messages can have a Study Bot for Pushpendra and a separate Auto Reply
- * bot, WhatsApp its own Auto Reply bot. Only the matching bot answers.
- * WhatsApp messages use the "whatsapp" channel, while Google Messages
- * and Samsung Messages are SMS, so they use the "sms" channel — the same
- * channel the SMS receiver ([SmsBotReceiver]) answers with. The engine's
- * duplicate claim stops the same message being answered twice (once from
- * the SMS broadcast, once from here). Same rules for all three apps:
+ * Which bot answers depends on the app AND the sender, because the single
+ * unified bot answers on BOTH channels: [BotEngine.findUnifiedBot] picks
+ * the enabled bot whose channels include this notification's channel and
+ * whose contacts match the sender. WhatsApp messages use the "whatsapp"
+ * channel, while Google Messages and Samsung Messages are SMS, so they use
+ * the "sms" channel — the same channel the SMS receiver ([SmsBotReceiver])
+ * answers with. The engine's duplicate claim stops the same message being
+ * answered twice (once from the SMS broadcast, once from here). Same rules
+ * for all three apps:
  * - the bot must be enabled, and it must have contacts set (an empty
  *   contacts list answers nobody — a name is not a phone number, so there
  *   is no safe default);
@@ -86,9 +85,10 @@ object WhatsAppBotHandler {
             val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
             if (title.isBlank()) return
 
-            // The bot that answers: first enabled bot on this channel whose
-            // contacts match the sender. Null = nobody may answer — stay silent.
-            val bot = BotEngine.findBotForChannel(prefs, channel, title) ?: return
+            // The bot that answers: the single unified bot, when it serves
+            // this channel and the sender is whitelisted. Null = nobody may
+            // answer — stay silent.
+            val bot = BotEngine.findUnifiedBot(prefs, channel, title) ?: return
             val profileId = bot.id
 
             val replyAction = findReplyAction(sbn.notification) ?: run {
@@ -111,10 +111,7 @@ object WhatsAppBotHandler {
 
             scope.launch {
                 try {
-                    val outcome = BotEngine.processIncoming(prefs, appContext, profileId, title, text)
-                    if (outcome.bhaiSeBaat) {
-                        BhaiNotifier.show(appContext, outcome.bhaiContact ?: title, profileId)
-                    }
+                    val outcome = BotEngine.processIncoming(prefs, appContext, profileId, channel, title, text)
                     // v1.23.2: each reply is its OWN message — never joined
                     // into one mega-bubble. Sent in order, with a short gap,
                     // re-finding the reply action each time; if it is gone,

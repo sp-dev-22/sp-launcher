@@ -18,7 +18,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Chat
@@ -31,6 +30,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Star
@@ -72,21 +72,23 @@ import com.example.data.model.LauncherApps
  * screen's menu instead.
  *
  * v1.25.0: the Apps tab holds exactly eleven apps, in this order — Study
- * Manager, Study Popups, Goals, Alerts, Checklist, Countdowns, Banners,
- * Progress, Ai Auto Reply, Ai Chats, Focus. Checklist opens the Tasks
- * screen (the Home Checklist is the task list); Focus is the new timed
- * study-session app.
- * v1.27.0: thirteen apps — Mobile Recharge Manager and Expense Manager
- * join at the end. Both are offline HTML apps in a WebView, with no Home
- * widget and no drawer entry. Settings tab gains "Smart Suggestions"
- * (v1.27.0) and "What's New" (v1.27.0: reopens the update popup).
+ * Manager, Study Popups, Goals, Alerts, Checklist, Progress, Ai Auto
+ * Reply, Ai Chats, Focus. Checklist opens the Tasks screen (the Home
+ * Checklist is the task list); Focus is the new timed study-session app.
+ * v1.27.0: Mobile Recharge Manager and Expense Manager join at the end.
+ * v1.29.0: twelve apps — Countdowns and Banners are gone (merged into
+ * Alerts), QR Scanner joins at the end. Settings tab gains "What's New"
+ * (v1.27.0: reopens the update popup).
  * v1.28.0: the two HTML apps are native now. Settings > Widgets is gone
  * — each app's Home widget is toggled from its own ⋮ menu instead — and
  * the AI Assistant settings left the Settings tab too (they open from
- * the Ai Chats ⋮ menu). The Settings tab holds exactly ten launcher
+ * the Ai Chats ⋮ menu). The Settings tab holds exactly nine launcher
  * settings: Themes, Automatics, Notification badges, Notification Texts,
- * Smart Suggestions, Favorites, Backup & Restore, Support the developer,
- * Set Default Launcher, What's New.
+ * Favorites, Backup & Restore, Support the developer, Set Default
+ * Launcher, What's New.
+ * v1.29.0: Banners removed (migrated to Alerts) and Countdowns merged
+ * into Alerts, so the Apps tab holds eleven apps until the QR Scanner
+ * joins as the twelfth; Smart Suggestions removed entirely.
  */
 @Composable
 fun SettingsScreen(
@@ -104,9 +106,6 @@ fun SettingsScreen(
     onOpenBackupRestore: () -> Unit,
     onOpenSupport: () -> Unit,
     onSetDefaultLauncher: () -> Unit,
-    // v1.21.0: countdowns, banners and the AI chat
-    onOpenCountdowns: () -> Unit = {},
-    onOpenBanners: () -> Unit = {},
     onOpenAiChat: () -> Unit = {},
     // v1.23.0: Auto-Reply Bot
     onOpenAutoReplyBot: () -> Unit = {},
@@ -115,12 +114,12 @@ fun SettingsScreen(
     onOpenFocus: () -> Unit = {},
     // v1.25.0: Notification Texts — a launcher setting, so it lives here.
     onOpenNotificationTexts: () -> Unit = {},
-    // v1.27.0: Smart Suggestions settings, the What's New popup reopen,
-    // and the two offline apps.
-    onOpenSuggestionSettings: () -> Unit = {},
+    // v1.27.0: the What's New popup reopen and the two offline apps.
     onOpenWhatsNew: () -> Unit = {},
     onOpenRechargeManager: () -> Unit = {},
     onOpenExpenseManager: () -> Unit = {},
+    // v1.29.0: QR Scanner — a Launcher app, no widget, no drawer entry.
+    onOpenQrScanner: () -> Unit = {},
     // v1.26.0: Add to Favorites from the Apps tab — the bar's current slots
     // (to show "already in Favorites") and the add action (false = full).
     favorites: List<String> = emptyList(),
@@ -284,24 +283,6 @@ fun SettingsScreen(
                     testTag = "settings_notification_texts"
                 )
 
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Smart Suggestions (v1.27.0): Auto time+frequency learning
-                // (offline) or your own manual time windows for the 3rd row.
-                SettingsItemRow(
-                    title = "Smart Suggestions",
-                    subtitle = "Auto ya manual time windows — 3rd row \"SUGGESTED FOR YOU\"",
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    },
-                    onClick = onOpenSuggestionSettings,
-                    testTag = "settings_smart_suggestions"
-                )
 
                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -408,7 +389,9 @@ fun SettingsScreen(
                         .testTag("settings_version")
                 )
             } else {
-                // ---- Apps tab: exactly thirteen apps, in this order (v1.27.0) ----
+                // ---- Apps tab: exactly eleven apps, in this order (v1.29.0:
+                // Banners removed, Countdowns merged into Alerts; QR Scanner
+                // joins separately as the twelfth) ----
 
                 // 1. Study Manager
                 SettingsItemRow(
@@ -509,49 +492,11 @@ fun SettingsScreen(
                     testTag = "settings_checklist"
                 )
 
-                Spacer(modifier = Modifier.height(16.dp))
 
-                // 6. Countdowns (v1.21.0)
-                SettingsItemRow(
-                    title = "Countdowns",
-                    subtitle = "Exam, result, interview — kitne din baaki",
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Default.Timer,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    },
-                    onClick = onOpenCountdowns,
-                    onLongClick = { openLauncherActions("countdowns") },
-                    onMoreClick = { openLauncherActions("countdowns") },
-                    testTag = "settings_countdowns"
-                )
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // 7. Banners (v1.21.0)
-                SettingsItemRow(
-                    title = "Banners",
-                    subtitle = "AI ke banaye banners — Home par lagao ya notification bhejo",
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Default.NotificationsActive,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    },
-                    onClick = onOpenBanners,
-                    onLongClick = { openLauncherActions("banners") },
-                    onMoreClick = { openLauncherActions("banners") },
-                    testTag = "settings_banners"
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // 8. Progress (v1.23.2): no longer a drawer app — it lives here.
+                // 7. Progress (v1.23.2): no longer a drawer app — it lives here.
                 SettingsItemRow(
                     title = "Progress",
                     subtitle = "7 din ki progress — Checklist, Study Tasks, Alerts, Study Popups, Focus",
@@ -571,7 +516,7 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // 9. Ai Auto Reply (v1.23.0, moved to Apps in v1.24.0 — it is
+                // 8. Ai Auto Reply (v1.23.0, moved to Apps in v1.24.0 — it is
                 // an app, not a setting): one app, many bots — Messages par
                 // Study Bot, WhatsApp par Auto Reply, har bot ki apni memory.
                 SettingsItemRow(
@@ -593,10 +538,10 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // 10. Ai Chats (v1.21.0)
+                // 9. Ai Chats (v1.21.0)
                 SettingsItemRow(
                     title = "Ai Chats",
-                    subtitle = "Gemini se padhai, plan aur banners — jab chaho",
+                    subtitle = "Gemini se padhai, plan aur alerts — jab chaho",
                     icon = {
                         Icon(
                             imageVector = Icons.Default.Chat,
@@ -613,7 +558,7 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // 11. Focus (v1.25.0): timed study sessions from presets, a new
+                // 10. Focus (v1.25.0): timed study sessions from presets, a new
                 // study task, any Study Manager task, or the AI chat.
                 SettingsItemRow(
                     title = "Focus",
@@ -634,7 +579,7 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // 12. Mobile Recharge Manager (v1.27.0, native from v1.28.0):
+                // 11. Mobile Recharge Manager (v1.27.0, native from v1.28.0):
                 // family recharges, expiry alerts, phone me hi save hota hai.
                 // No Home widget, no drawer entry.
                 SettingsItemRow(
@@ -656,7 +601,7 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // 13. Expense Manager (v1.27.0, native from v1.28.0):
+                // 12. Expense Manager (v1.27.0, native from v1.28.0):
                 // pocket-money expense tracker, phone me hi save hota hai.
                 // No Home widget, no drawer entry.
                 SettingsItemRow(
@@ -674,6 +619,27 @@ fun SettingsScreen(
                     onLongClick = { openLauncherActions("expense") },
                     onMoreClick = { openLauncherActions("expense") },
                     testTag = "settings_expense_manager"
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // 13. QR Scanner (v1.29.0): scan a QR code — text ya link
+                // copy, open ya share karo. No Home widget, no drawer entry.
+                SettingsItemRow(
+                    title = "QR Scanner",
+                    subtitle = "QR code scan karo — text ya link copy, open ya share karo",
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.QrCodeScanner,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    },
+                    onClick = onOpenQrScanner,
+                    onLongClick = { openLauncherActions("qr_scanner") },
+                    onMoreClick = { openLauncherActions("qr_scanner") },
+                    testTag = "settings_qr_scanner"
                 )
             }
 

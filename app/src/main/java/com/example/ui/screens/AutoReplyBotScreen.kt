@@ -24,6 +24,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +34,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,16 +43,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.AlertItem
 import com.example.data.model.BotChannel
 import com.example.data.model.BotLogEntry
 import com.example.data.model.BotMemoryItem
 import com.example.data.model.BotProfile
+import com.example.data.repository.BotEngine
 import com.example.ui.LauncherViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -64,21 +69,22 @@ private val BOT_MODEL_PRESETS = listOf(
 )
 
 /**
- * Auto-Reply Bot (v1.24.0): no menu any more — a bot is a NAME + an APP +
- * MEMORY.
+ * Auto-Reply Bot (v1.29.0): ONE unified bot, no menu.
  *
- * One app can hold MANY bots (Messages: "Study Bot" for Pushpendra and a
- * second "Auto Reply" bot; WhatsApp: its own "Auto Reply" bot), each with
- * its own on/off, key/model, prompt, trigger, contacts and memory. The
- * first enabled bot whose contacts match the sender answers — and only
- * that one, so a message never gets two replies. Every edit saves
- * immediately; there is no Save button. All bots stay OFF until the user
- * turns one on.
+ * One bot answers on BOTH WhatsApp and Messages — the editor picks its
+ * apps with multi-select checkboxes (both on by default), and the engine
+ * threads the incoming channel through chunking, the intro and the reply
+ * length (SMS 300-char chunks, WhatsApp ~900-char messages). Every edit
+ * saves immediately; there is no Save button. The bot stays OFF until the
+ * user turns it on.
  *
  * Memory is where the bot's power lives now: the user can add ANYTHING to
- * a bot's memory ("Pushpendra ko Hindi me Sangya padhni hai"), and every
- * line goes into that bot's replies. The bot also writes its own short
- * notes about each contact; both kinds can be deleted any time.
+ * a bot's memory, and every line goes into that bot's replies. The bot
+ * also writes its own short notes about each contact; both kinds can be
+ * deleted any time. v1.29.0 smart-save: when "Important cheez suggest
+ * karo" is on, the bot spots important things in chat and files them in
+ * the Pending section below — NOTHING is saved without the user tapping
+ * Save, Save+Alert or Ignore.
  */
 @Composable
 fun AutoReplyBotScreen(
@@ -92,12 +98,10 @@ fun AutoReplyBotScreen(
     val globalModel by viewModel.aiModel.collectAsState()
 
     // null = bot list; otherwise the id of the bot being edited.
+    // v1.29.0: no default bots — an empty list stays empty until the user
+    // creates the unified bot (the + button makes it, not a fake default).
     var selectedId by remember { mutableStateOf<String?>(null) }
-    val shownProfiles = if (profiles.isEmpty()) {
-        listOf(BotProfile.smsDefault(), BotProfile.whatsappDefault())
-    } else {
-        profiles
-    }
+    val shownProfiles = profiles
     val selected = shownProfiles.firstOrNull { it.id == selectedId }
 
     Column(
@@ -128,7 +132,13 @@ fun AutoReplyBotScreen(
             if (selected == null) {
                 IconButton(
                     onClick = {
-                        val bot = BotProfile.newBot()
+                        // First bot ever = the unified bot (both apps on);
+                        // further bots are blank, both apps on by default.
+                        val bot = if (profiles.none { it.id == BotProfile.UNIFIED_ID }) {
+                            BotProfile.whatsappDefault()
+                        } else {
+                            BotProfile.newBot()
+                        }
                         viewModel.saveBotProfile(bot)
                         selectedId = bot.id
                     },
@@ -181,11 +191,10 @@ private fun BotProfileList(
             )
         ) {
             Text(
-                text = "Ek app ke kai bots ho sakte hain — jaise Messages par Study Bot " +
-                    "aur WhatsApp par Auto Reply. Jo bot pehle match karega, sirf wahi " +
-                    "jawab dega, doosra chup rahega. SMS reply me SMS balance lagta " +
-                    "hai. Bot sirf chune hue contacts ko reply karta hai, aur sab bots " +
-                    "band (OFF) hain jab tak tum on na karo.",
+                text = "Ek hi bot WhatsApp aur Messages dono par jawab deta hai — " +
+                    "bot ke andar dono apps on/off kar sakte ho. SMS reply me SMS " +
+                    "balance lagta hai. Bot sirf chune hue contacts ko reply karta " +
+                    "hai, aur sab bots band (OFF) hain jab tak tum on na karo.",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
                 modifier = Modifier.padding(16.dp)
@@ -193,6 +202,16 @@ private fun BotProfileList(
         }
 
         Spacer(modifier = Modifier.height(14.dp))
+
+        if (profiles.isEmpty()) {
+            Text(
+                text = "Abhi koi bot nahi hai — upar + dabakar unified bot banao. " +
+                    "Wo WhatsApp aur Messages dono par jawab dega.",
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+        }
 
         profiles.forEach { profile ->
             Card(
@@ -215,7 +234,7 @@ private fun BotProfileList(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(profile.title, fontSize = 16.sp, fontWeight = FontWeight.Medium)
                         Text(
-                            text = "${BotChannel.label(profile.channel)} · " +
+                            text = "${BotChannel.labels(profile.channels)} · " +
                                 "${if (profile.enabled) "ON" else "OFF"} · ${triggerLabel(profile.trigger)} · " +
                                 "${profile.contacts.size} contact${if (profile.contacts.size == 1) "" else "s"}",
                             fontSize = 12.sp,
@@ -251,6 +270,11 @@ private fun BotProfileEditor(
     var newContact by remember { mutableStateOf("") }
     var newMemory by remember { mutableStateOf("") }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    // v1.29.0 Pending smart-save: the engine's suggestions for this bot.
+    val context = LocalContext.current
+    val pendingAll by BotEngine.pendingItems.collectAsState()
+    LaunchedEffect(Unit) { BotEngine.refreshPending(context) }
+    val pending = pendingAll.filter { it.profileId == profile.id }
     // v1.25.0: editing one memory line (view + add + delete already existed).
     var editingMemory by remember { mutableStateOf<BotMemoryItem?>(null) }
     var editingMemoryText by remember { mutableStateOf("") }
@@ -297,8 +321,8 @@ private fun BotProfileEditor(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Kis app par jawab de — ek app ke kai bots ho sakte hain.
-        SectionTitle("Kis app par")
+        // Kin apps par jawab de — dono on kar sakte ho, kam se kam ek on rahega.
+        SectionTitle("Kin apps par")
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
@@ -308,20 +332,36 @@ private fun BotProfileEditor(
         ) {
             Column(modifier = Modifier.padding(vertical = 4.dp)) {
                 BotChannel.OPTIONS.forEach { (channel, label) ->
+                    val checked = channel in profile.channels
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                viewModel.saveBotProfile(profile.copy(channel = channel))
+                                val next = if (checked) {
+                                    // Last checked app stays on — a bot with
+                                    // no app would answer nobody, silently.
+                                    if (profile.channels.size <= 1) profile.channels
+                                    else profile.channels - channel
+                                } else {
+                                    profile.channels + channel
+                                }
+                                viewModel.saveBotProfile(profile.copy(channels = next))
                             }
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                             .testTag("bot_channel_$channel"),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        RadioButton(
-                            selected = profile.channel == channel,
-                            onClick = {
-                                viewModel.saveBotProfile(profile.copy(channel = channel))
+                        Checkbox(
+                            checked = checked,
+                            onCheckedChange = { want ->
+                                val next = if (want) {
+                                    profile.channels + channel
+                                } else if (profile.channels.size <= 1) {
+                                    profile.channels
+                                } else {
+                                    profile.channels - channel
+                                }
+                                viewModel.saveBotProfile(profile.copy(channels = next))
                             }
                         )
                         Column(modifier = Modifier.padding(start = 8.dp)) {
@@ -340,11 +380,30 @@ private fun BotProfileEditor(
         }
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "Ek hi app par doosra bot banao to pehle wala bot pehle match karega — " +
-                "ek message ka jawab sirf ek bot dega.",
+            text = "Dono apps on hain to ek hi bot dono par jawab dega — " +
+                "ek message ka jawab sirf ek baar milega.",
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
         )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Important cheez suggest karo — smart-save ka on/off.
+        SettingRow(
+            title = "Important cheez suggest karo",
+            subtitle = if (profile.suggestImportant) {
+                "Chat me \"yaad rakhna, kal 10 baje test hai\" jaisi baat dikhe to " +
+                    "Pending me suggest karega — save tumhare haan ke bina nahi hoga"
+            } else {
+                "Band — bot kuch suggest nahi karega, sirf jawab dega"
+            }
+        ) {
+            Switch(
+                checked = profile.suggestImportant,
+                onCheckedChange = { viewModel.saveBotProfile(profile.copy(suggestImportant = it)) },
+                modifier = Modifier.testTag("bot_suggest_important_switch")
+            )
+        }
 
         Spacer(modifier = Modifier.height(14.dp))
 
@@ -569,7 +628,7 @@ private fun BotProfileEditor(
             }
         }
 
-        // Paused contacts — "Bhai se baat" pauses the bot for that contact.
+        // Paused contacts — STOP pauses the bot for that contact.
         if (profile.pausedContacts.isNotEmpty()) {
             Spacer(modifier = Modifier.height(14.dp))
             SectionTitle("Paused contacts")
@@ -622,7 +681,7 @@ private fun BotProfileEditor(
         }
         Text(
             text = "Bot ki taakat yahin hai: jo yahan likhoge, bot har jawab me use yaad " +
-                "rakhega. Jaise: \"Pushpendra ko Hindi me Sangya padhni hai\" ya " +
+                "rakhega. Jaise: \"Kal 10 baje test hai\" ya " +
                 "\"Somdatt ka exam 15 Dec ko hai\".",
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
@@ -703,6 +762,96 @@ private fun BotProfileEditor(
                         }
                         IconButton(onClick = { viewModel.deleteBotMemory(item.id) }) {
                             Icon(Icons.Default.Delete, contentDescription = "Delete memory")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Pending — important cheezein jo bot ne chat me dekhi. NOTHING is
+        // saved without approval: Save writes it to memory (as a bot note,
+        // so it counts in the bot's 5 auto-note prompt slots), Save+Alert
+        // also creates an Alert with the suggested title, Ignore drops it.
+        // Items expire after 7 days, max 3 per bot.
+        Spacer(modifier = Modifier.height(14.dp))
+        SectionTitle("Pending — save karne se pehle poochha jayega")
+        Text(
+            text = "Bot ko chat me koi important baat dikhi (\"yaad rakhna, kal 10 " +
+                "baje test hai\") to wo yahan suggest karega. Tumhare haan ke " +
+                "bina kuch save nahi hoga.",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        if (pending.isEmpty()) {
+            Text(
+                text = "Abhi koi pending suggestion nahi hai.",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+            )
+        } else {
+            pending.forEach { item ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 3.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                    )
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = item.suggestedText,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "${item.phone.ifBlank { "Bot" }} · ${formatMillis(item.createdAtMillis)}",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    viewModel.addBotMemory(
+                                        BotMemoryItem(
+                                            profileId = profile.id,
+                                            phone = item.phone,
+                                            text = item.suggestedText,
+                                            addedByUser = false
+                                        )
+                                    )
+                                    BotEngine.removePending(context, item.id)
+                                },
+                                modifier = Modifier.testTag("pending_save_${item.id}")
+                            ) { Text("Save", fontSize = 13.sp) }
+                            Button(
+                                onClick = {
+                                    viewModel.addBotMemory(
+                                        BotMemoryItem(
+                                            profileId = profile.id,
+                                            phone = item.phone,
+                                            text = item.suggestedText,
+                                            addedByUser = false
+                                        )
+                                    )
+                                    viewModel.addAlert(
+                                        AlertItem(
+                                            title = item.suggestedAlertTitle,
+                                            content = item.suggestedText
+                                        )
+                                    )
+                                    BotEngine.removePending(context, item.id)
+                                },
+                                modifier = Modifier.testTag("pending_save_alert_${item.id}")
+                            ) { Text("Save+Alert", fontSize = 13.sp) }
+                            TextButton(
+                                onClick = { BotEngine.removePending(context, item.id) },
+                                modifier = Modifier.testTag("pending_ignore_${item.id}")
+                            ) { Text("Ignore", fontSize = 13.sp) }
                         }
                     }
                 }

@@ -1,13 +1,14 @@
 package com.example.data.model
 
 /**
- * The 13 Launcher apps (v1.27.0, native from v1.28.0): the apps listed in
- * Settings > Apps, in that order — Study Manager, Study Popups, Goals,
- * Alerts, Checklist, Countdowns, Banners, Progress, Ai Auto Reply, Ai
- * Chats, Focus, Mobile Recharge Manager, Expense Manager. The last two
- * were offline HTML apps in a WebView in v1.27.0 and became native
- * Kotlin/Compose screens in v1.28.0; they have no Home widget and never
- * appear in the app drawer.
+ * The 12 Launcher apps (v1.29.0): the apps listed in Settings > Apps, in
+ * that order — Study Manager, Study Popups, Goals, Alerts, Checklist,
+ * Progress, Ai Auto Reply, Ai Chats, Focus, Mobile Recharge Manager,
+ * Expense Manager, QR Scanner. Countdowns merged into Alerts and Banners
+ * was removed in v1.29.0; QR Scanner joined last. Mobile Recharge
+ * Manager and Expense Manager were offline HTML apps in a WebView in
+ * v1.27.0 and became native Kotlin/Compose screens in v1.28.0; they have
+ * no Home widget and never appear in the app drawer.
  *
  * These apps are NOT installed apps and must never be forced into the app
  * drawer (v1.26.0 scope change: showing them there hangs the launcher —
@@ -26,8 +27,7 @@ package com.example.data.model
  * (null = the app has no Home widget, so its ⋮ menu shows no widget
  * item): "study" is the Study Manager due card, "goals" the Goals card,
  * "alerts" the Alerts card, "checklist" the Home Checklist cards (plus
- * its row inside the Progress Bars card), "countdowns" the Countdowns
- * card, "banners" the Banners card, "progress" the Progress Bars card.
+ * its row inside the Progress Bars card), "progress" the Progress Bars card.
  * Date/Time are launcher chrome, not apps, so they have no menu and are
  * always shown. [hasSettings] marks the one app with its own settings
  * screen (Ai Chats → AI Assistant); its ⋮ menu gains a "Settings" item.
@@ -54,21 +54,20 @@ object LauncherApps {
         val hasSettings: Boolean = false
     )
 
-    /** The 13 apps, in Apps-tab order. */
+    /** The 12 apps, in Apps-tab order. */
     val ALL: List<Entry> = listOf(
         Entry("study", "Study Manager", "study", widgetKey = "study"),
         Entry("popups", "Study Popups", "popups"),
         Entry("goals", "Goals", "goals", widgetKey = "goals"),
         Entry("alerts", "Alerts", "alerts", widgetKey = "alerts"),
         Entry("checklist", "Checklist", "tasks", widgetKey = "checklist"),
-        Entry("countdowns", "Countdowns", "countdowns", widgetKey = "countdowns"),
-        Entry("banners", "Banners", "banners", widgetKey = "banners"),
         Entry("progress", "Progress", "progress", widgetKey = "progress"),
         Entry("auto_reply", "Ai Auto Reply", "auto_reply_bot"),
         Entry("ai_chat", "Ai Chats", "ai_chat", hasSettings = true),
         Entry("focus", "Focus", "focus"),
         Entry("recharge", "Mobile Recharge Manager", "recharge"),
-        Entry("expense", "Expense Manager", "expense")
+        Entry("expense", "Expense Manager", "expense"),
+        Entry("qr_scanner", "QR Scanner", "qr_scanner")
     )
 
     val BY_KEY: Map<String, Entry> = ALL.associateBy { it.key }
@@ -86,7 +85,7 @@ object LauncherApps {
     fun entryFor(packageName: String): Entry? = keyFor(packageName)?.let { BY_KEY[it] }
 
     /**
-     * The 13 apps as [AppInfo]s, for the favorites bar, its group sheet and
+     * The 12 apps as [AppInfo]s, for the favorites bar, its group sheet and
      * the Favorites picker. Their activity is MainActivity: tapping one
      * opens its screen inside the launcher, it never launches an activity.
      */

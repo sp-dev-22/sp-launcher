@@ -13,15 +13,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * The SMS side of the Auto-Reply Bot (v1.23.0, routed in v1.24.0): every
- * incoming SMS goes to [BotEngine], and each reply goes back as its own
- * multipart SMS.
+ * The SMS side of the Auto-Reply Bot (v1.23.0, routed in v1.24.0, unified
+ * in v1.29.0): every incoming SMS goes to [BotEngine], and each reply goes
+ * back as its own multipart SMS.
  *
- * Routing is by channel, not by a fixed profile: [BotEngine] picks the
- * first enabled SMS bot whose contacts match the sender, so Messages can
- * hold several bots (Study Bot, Auto Reply, ...) and only the matching one
- * answers. The same message also arrives as a notification, so the
- * engine's duplicate claim stops the second reply (see BotEngine).
+ * Routing is by the single unified bot: [BotEngine] answers when the bot
+ * is enabled, serves SMS, and the sender is whitelisted. The same message
+ * also arrives as a notification, so the engine's duplicate claim stops
+ * the second reply (see BotEngine).
  *
  * Never crashes the broadcast: everything is wrapped, and a message the bot
  * ignores (off, not whitelisted, paused, duplicate, over the daily limit)
@@ -53,13 +52,6 @@ class SmsBotReceiver : BroadcastReceiver() {
                         val outcome = BotEngine.processIncomingForChannel(
                             prefs, appContext, BotChannel.SMS, sender, body
                         )
-                        if (outcome.bhaiSeBaat) {
-                            BhaiNotifier.show(
-                                appContext,
-                                outcome.bhaiContact ?: sender,
-                                outcome.profileId.ifBlank { "sms" }
-                            )
-                        }
                         if (outcome.replies.isNotEmpty()) {
                             val smsManager = try {
                                 SmsManager.getDefault()

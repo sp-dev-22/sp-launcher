@@ -1,14 +1,17 @@
 package com.example.data.repository
 
-import android.annotation.SuppressLint
 import android.content.Context
 import com.example.data.model.AiMessage
 import com.example.data.model.BotChannel
 import com.example.data.model.BotContactState
 import com.example.data.model.BotLogEntry
 import com.example.data.model.BotProfile
+import com.example.data.model.PendingMemoryItem
 import com.example.util.DailyFocus
 import com.example.util.PhoneNumbers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * The Auto-Reply Bot engine (v1.24.0): memory-driven, no menu.
@@ -20,9 +23,18 @@ import com.example.util.PhoneNumbers
  * no menu, no 1/2/3 dispatch and no quiz bank any more: "mujhe Hindi ka
  * quiz do" is just a question, answered from memory like any other.
  *
- * Routing (many bots per app): the receivers resolve the bot first with
- * [findBotForChannel] — the first ENABLED bot on that channel whose
- * contacts match the sender. Only that one bot answers, never two.
+ * Routing (v1.29.0 — ONE unified bot): the receivers resolve the bot with
+ * [findUnifiedBot] — the single ENABLED bot whose channels include the
+ * incoming channel and whose contacts match the sender. There is no
+ * per-channel bot any more: the same bot answers WhatsApp and Messages.
+ *
+ * Smart-save (v1.29.0, offline — no Gemini): when the bot's
+ * [BotProfile.suggestImportant] is on and an incoming message says
+ * "yaad rakhna / note kar lo" about something dated ("kal / aaj / 10 baje /
+ * test / exam / fees / recharge"), the engine files a [PendingMemoryItem]
+ * (max 3 per bot, 7-day expiry, never a duplicate of existing memory).
+ * NOTHING is saved without the user tapping Save / Save+Alert / Ignore on
+ * the bot screen — plain chat creates nothing.
  *
  * Duplicate guard (the Messages double-reply fix): the SAME incoming SMS
  * reaches the bot twice — once as an SMS broadcast ([SmsBotReceiver]) and
@@ -55,7 +67,6 @@ object BotEngine {
 
     private const val LIMIT_TEXT = "Aaj ki limit poori ho gayi."
     private const val STOP_TEXT = "Bot band kar diya. START bhejkar dobara chalu karo."
-    private const val BHAI_TEXT = "Bhai ko bata diya hai, thodi der me baat karenge."
     /** WhatsApp only: sent once per conversation, before the first answer. */
     private const val WHATSAPP_INTRO_TEXT =
         "Namaste! Main Somdatt ka auto-bot hun, Somdatt abhi vyast hain — aapka message mil gaya hai."
@@ -69,11 +80,6 @@ object BotEngine {
 
     data class Outcome(
         val replies: List<String>,
-        val bhaiSeBaat: Boolean = false,
-        /** The contact to show in the "Bhai se baat" nudge (canonical contact). */
-        val bhaiContact: String? = null,
-        /** The bot that answered, so the nudge resumes the right bot. */
-        val profileId: String = "",
         val ignored: String? = null
     )
 
@@ -161,21 +167,28 @@ object BotEngine {
 
     /**
      * The bot that answers an incoming message on [channel] ("sms" or
-     * "whatsapp") from [sender]: the first ENABLED bot on that channel whose
-     * contacts match the sender, in the order the bots are stored. Null when
-     * no bot on this channel may answer this sender — so two bots on the
-     * same app never both reply to one message.
+     * "whatsapp") from [sender]: the single ENABLED bot whose channels
+     * include [channel] and whose contacts match the sender. The unified
+     * bot (id [BotProfile.UNIFIED_ID]) wins when several enabled bots
+     * match (e.g. a leftover pre-v1.29.0 profile); otherwise the first
+     * match answers. Null when no bot may answer this sender.
      */
-    fun findBotForChannel(
+    fun findUnifiedBot(
         prefs: LauncherPreferences,
         channel: String,
         sender: String
     ): BotProfile? {
         if (sender.isBlank()) return null
-        return prefs.botProfiles.value
-            .filter { it.channel == channel && it.enabled }
-            .firstOrNull { canonicalContact(it, sender) != null }
+        val candidates = prefs.botProfiles.value
+            .filter { it.enabled && it.serves(channel) }
+            .filter { canonicalContact(it, sender) != null }
+        if (candidates.isEmpty()) return null
+        return candidates.firstOrNull { it.id == BotProfile.UNIFIED_ID } ?: candidates.first()
     }
+
+    /** Splits [text] the way [channel] wants it: SMS 300-char chunks, WhatsApp ~900-char messages. */
+    fun chunkForChannel(channel: String, text: String): List<String> =
+        if (channel == BotChannel.WHATSAPP) splitForChat(text) else chunkSms(text)
 
     /**
      * The stored contact of [profile] that [sender] matches (digits or
@@ -224,21 +237,16 @@ object BotEngine {
         }
     }
 
-    /** "Bhai se baat" as free text (Hindi or Hinglish) — not a menu number. */
-    private fun isBhaiSeBaat(text: String): Boolean {
-        val lower = text.lowercase()
-        return "bhai se baat" in lower || "भाई से बात" in lower
-    }
-
     // ------------------------------------------------------------- entry points
 
     /**
      * Handles one incoming message on [channel] ("sms" or "whatsapp"):
-     * resolves the bot with [findBotForChannel] and answers with it.
+     * resolves the unified bot with [findUnifiedBot] and answers with it.
      * Used by the SMS receiver and the notification handler so both paths
-     * run the same routing, whitelist and duplicate rules.
+     * run the same routing, whitelist and duplicate rules. Chunking, the
+     * intro and the reply length all follow the INCOMING channel, not the
+     * profile: SMS gets 300-char chunks, WhatsApp ~900-char messages.
      */
-    @SuppressLint("UnusedParameter")
     suspend fun processIncomingForChannel(
         prefs: LauncherPreferences,
         context: Context,
@@ -246,23 +254,23 @@ object BotEngine {
         senderKey: String,
         body: String
     ): Outcome {
-        val bot = findBotForChannel(prefs, channel, senderKey)
+        val bot = findUnifiedBot(prefs, channel, senderKey)
             ?: return Outcome(emptyList(), ignored = "no bot")
-        return processIncoming(prefs, context, bot.id, senderKey, body)
+        return processIncoming(prefs, context, bot.id, channel, senderKey, body)
     }
 
     /**
-     * Handles one incoming message for [profileId]. [senderKey] is the
-     * sender's phone number (SMS) or display name (WhatsApp); it is
+     * Handles one incoming message for [profileId] on [channel]. [senderKey]
+     * is the sender's phone number (SMS) or display name (WhatsApp); it is
      * canonicalised to the stored contact before any state is read, so the
      * SMS broadcast and the notification for the same message share one
      * conversation — and the duplicate claim stops the second reply.
      */
-    @SuppressLint("UnusedParameter")
     suspend fun processIncoming(
         prefs: LauncherPreferences,
         context: Context,
         profileId: String,
+        channel: String,
         senderKey: String,
         body: String
     ): Outcome {
@@ -280,7 +288,7 @@ object BotEngine {
         val trimmed = body.trim()
         val upper = trimmed.uppercase()
 
-        // Paused (STOP / "Bhai se baat"): only START resumes the bot.
+        // Paused (STOP): only START resumes the bot.
         if (isPaused(profile, senderRaw)) {
             if (upper == "START") {
                 prefs.setBotPaused(profileId, sender, false)
@@ -288,10 +296,9 @@ object BotEngine {
                     ?: BotContactState(profileId = profileId, phone = sender)
                 state = state.copy(menu = "chat", seenFirst = true)
                 prefs.saveBotState(state)
-                val resume = if (profile.channel == BotChannel.WHATSAPP) WHATSAPP_RESUME_TEXT else SMS_RESUME_TEXT
+                val resume = if (channel == BotChannel.WHATSAPP) WHATSAPP_RESUME_TEXT else SMS_RESUME_TEXT
                 log(prefs, profileId, sender, "out", resume)
-                val chunked = if (profile.channel == BotChannel.WHATSAPP) splitForChat(resume) else chunkSms(resume)
-                return Outcome(chunked)
+                return Outcome(chunkForChannel(channel, resume))
             }
             return Outcome(emptyList(), ignored = "paused")
         }
@@ -300,7 +307,7 @@ object BotEngine {
         if (upper == "STOP") {
             prefs.setBotPaused(profileId, sender, true)
             log(prefs, profileId, sender, "out", STOP_TEXT)
-            return Outcome(chunkSms(STOP_TEXT))
+            return Outcome(chunkForChannel(channel, STOP_TEXT))
         }
 
         var state = prefs.botState(profileId, sender)
@@ -330,7 +337,7 @@ object BotEngine {
             state = state.copy(lastBody = LIMIT_SENTINEL, lastMillis = now)
             prefs.saveBotState(state)
             log(prefs, profileId, sender, "out", LIMIT_TEXT)
-            return Outcome(chunkSms(LIMIT_TEXT))
+            return Outcome(chunkForChannel(channel, LIMIT_TEXT))
         }
 
         // Duplicate claim (the Messages double-reply fix): the same message
@@ -353,23 +360,16 @@ object BotEngine {
         )
         log(prefs, profileId, sender, "in", trimmed)
 
-        // "Bhai se baat" as free text: pause the bot, nudge the user.
-        if (isBhaiSeBaat(trimmed)) {
-            prefs.setBotPaused(profileId, sender, true)
-            prefs.saveBotState(state.copy(menu = "chat"))
-            log(prefs, profileId, sender, "out", BHAI_TEXT)
-            return Outcome(chunkSms(BHAI_TEXT), bhaiSeBaat = true, bhaiContact = sender, profileId = profileId)
-        }
+        // Smart-save (v1.29.0): an important thing in this message becomes a
+        // Pending suggestion for the user to approve — never saved silently.
+        maybePendSmartSave(prefs, context, profile, sender, trimmed)
 
-        val replies = processConversation(prefs, profile, state, trimmed, isFirst)
+        val replies = processConversation(prefs, profile, channel, state, trimmed, isFirst)
         prefs.saveBotState(state.copy(menu = "chat"))
-        // SMS keeps 300-char chunks; WhatsApp replies are split into separate
-        // ~900-char chat messages, never joined into one bubble.
-        val chunked = if (profile.channel == BotChannel.WHATSAPP) {
-            replies.flatMap { splitForChat(it) }
-        } else {
-            replies.flatMap { chunkSms(it) }
-        }
+        // Chunking follows the INCOMING channel: SMS keeps 300-char chunks;
+        // WhatsApp replies are split into separate ~900-char chat messages,
+        // never joined into one bubble.
+        val chunked = replies.flatMap { chunkForChannel(channel, it) }
         chunked.forEach { log(prefs, profileId, sender, "out", it) }
         return Outcome(chunked)
     }
@@ -386,14 +386,15 @@ object BotEngine {
     private suspend fun processConversation(
         prefs: LauncherPreferences,
         profile: BotProfile,
+        channel: String,
         state: BotContactState,
         text: String,
         isFirst: Boolean
     ): List<String> {
         val memory = memorySummary(prefs, profile.id, state.phone)
-        val answer = askGemini(prefs, profile, text, memory)
+        val answer = askGemini(prefs, profile, channel, text, memory)
         val replies = mutableListOf<String>()
-        if (isFirst && profile.channel == BotChannel.WHATSAPP) replies.add(WHATSAPP_INTRO_TEXT)
+        if (isFirst && channel == BotChannel.WHATSAPP) replies.add(WHATSAPP_INTRO_TEXT)
         replies.add(answer)
         return replies
     }
@@ -409,13 +410,14 @@ object BotEngine {
     private suspend fun askGemini(
         prefs: LauncherPreferences,
         profile: BotProfile,
+        channel: String,
         userText: String,
         memorySummary: String
     ): String {
         val apiKey = profile.apiKey.ifBlank { prefs.aiApiKey.value }
         val model = profile.model.ifBlank { prefs.aiModel.value }
         if (apiKey.isBlank()) return NO_KEY_TEXT
-        val maxChars = if (profile.channel == BotChannel.WHATSAPP) 1500 else 600
+        val maxChars = if (channel == BotChannel.WHATSAPP) 1500 else 600
         val systemPrompt = profile.systemPrompt +
             "\nAbout: " + profile.aboutUser +
             "\nMemory (ye baatein yaad rakho, inhi se jawab banao): " + memorySummary +
@@ -459,6 +461,115 @@ object BotEngine {
             prefs.addBotLog(BotLogEntry(profileId = profileId, phone = phone, direction = direction, text = text))
         } catch (_: Exception) {
             // Logging must never break a reply.
+        }
+    }
+
+    // ------------------------------------------------------------- smart-save (v1.29.0, offline)
+
+    /**
+     * The Pending list the bot screen shows, newest last. The engine only
+     * ADDS suggestions (see [maybePendSmartSave]); the screen removes them
+     * when the user taps Save / Save+Alert / Ignore. Call [refreshPending]
+     * once when the screen opens so it shows the stored list.
+     */
+    private val _pendingItems = MutableStateFlow<List<PendingMemoryItem>>(emptyList())
+    val pendingItems: StateFlow<List<PendingMemoryItem>> = _pendingItems.asStateFlow()
+
+    fun refreshPending(context: Context) {
+        try {
+            _pendingItems.value = PendingMemoryStore.load(context)
+        } catch (_: Exception) {
+            // A broken pending list must never break the screen.
+        }
+    }
+
+    /** Drops one pending item (after Save, Save+Alert or Ignore) and refreshes the flow. */
+    fun removePending(context: Context, id: String) {
+        try {
+            _pendingItems.value = PendingMemoryStore.remove(context, id)
+        } catch (_: Exception) {
+            // Already gone — nothing to do.
+        }
+    }
+
+    /** Trigger phrases: the sender is telling the bot to remember something. */
+    private val SMART_SAVE_TRIGGERS = listOf(
+        "yaad rakhna", "yaad rakh", "note kar lo", "note karlo", "yaad rakhna hai"
+    )
+
+    /** Date/time words: the thing being remembered is dated, so it matters. */
+    private val SMART_SAVE_DATE_WORDS = listOf(
+        "kal", "aaj", "parso", "narso", "test", "exam", "fees", "recharge", "baje"
+    )
+
+    /** Times like "10 baje" or "10:30" — a date word on their own. */
+    private val SMART_SAVE_TIME_REGEX = Regex("\\d{1,2}\\s*baje|\\d{1,2}:\\d{2}")
+
+    /**
+     * Offline smart-save detection (v1.29.0): a message that BOTH asks to
+     * be remembered ("yaad rakhna / yaad rakh / note kar lo") AND names
+     * something dated ("kal / aaj / 10 baje / test / exam / fees /
+     * recharge") becomes a [PendingMemoryItem] — max 3 per bot, 7-day
+     * expiry (both enforced by [PendingMemoryStore]), and never a
+     * duplicate of existing memory. Plain chat creates nothing, and
+     * nothing here writes to memory: the user approves on the bot screen.
+     * Never throws.
+     */
+    private fun maybePendSmartSave(
+        prefs: LauncherPreferences,
+        context: Context,
+        profile: BotProfile,
+        sender: String,
+        text: String
+    ) {
+        try {
+            if (!profile.suggestImportant) return
+            val pending = detectPending(profile.id, sender, text) ?: return
+            val alreadyKnown = prefs.botMemory.value.any {
+                it.profileId == profile.id &&
+                    it.text.trim().equals(pending.suggestedText, ignoreCase = true)
+            }
+            if (alreadyKnown) return
+            _pendingItems.value = PendingMemoryStore.add(context, pending)
+        } catch (_: Exception) {
+            // Smart-save must never break a reply.
+        }
+    }
+
+    private fun detectPending(profileId: String, sender: String, text: String): PendingMemoryItem? {
+        val lower = text.lowercase()
+        val trigger = SMART_SAVE_TRIGGERS.firstOrNull { it in lower } ?: return null
+        val dated = SMART_SAVE_DATE_WORDS.any { it in lower } ||
+            SMART_SAVE_TIME_REGEX.containsMatchIn(lower)
+        if (!dated) return null
+        val suggested = cleanSuggestedText(text, trigger)
+        if (suggested.isBlank()) return null
+        return PendingMemoryItem(
+            profileId = profileId,
+            phone = sender,
+            sourceText = text.trim(),
+            suggestedText = suggested,
+            suggestedAlertTitle = alertTitleFor(suggested)
+        )
+    }
+
+    /** Strips the "yaad rakhna" trigger words out of the memory line. */
+    private fun cleanSuggestedText(text: String, trigger: String): String {
+        val idx = text.lowercase().indexOf(trigger)
+        if (idx < 0) return text.trim()
+        val without = (text.substring(0, idx) + " " + text.substring(idx + trigger.length))
+        return without.trim().trimStart(',', ':', ';', '-', '—', ' ').trimEnd(',', ':', ';', '.').trim()
+    }
+
+    /** A short Alert title for the suggestion: the kind of thing it is, else the text itself. */
+    private fun alertTitleFor(suggestedText: String): String {
+        val lower = suggestedText.lowercase()
+        return when {
+            "exam" in lower -> "Exam"
+            "test" in lower -> "Test"
+            "fees" in lower -> "Fees"
+            "recharge" in lower -> "Recharge"
+            else -> suggestedText.take(40)
         }
     }
 }

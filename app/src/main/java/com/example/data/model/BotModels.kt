@@ -1,29 +1,39 @@
 package com.example.data.model
 
 /**
- * Auto-Reply Bot models (v1.24.0): the menu is gone. A bot is now just a
- * name + an app (channel) + memory.
+ * Auto-Reply Bot models (v1.29.0): ONE unified bot, no per-app bots.
  *
- * - One app can have MANY bots: e.g. Messages can have a "Study Bot" for
- *   Pushpendra and a second "Auto Reply" bot for someone else, each with its
- *   own contacts, prompt and memory. The first enabled bot whose contacts
- *   match the sender answers — and only that one (see BotEngine).
- * - A bot's power is its MEMORY, not a menu: the user can add anything to a
- *   bot's memory ("Pushpendra ko Hindi me Sangya padhni hai"), and every
- *   memory line goes into the bot's system prompt. The bot answers free text
- *   conversationally from that memory — no 1/2/3 menu, no quiz bank.
+ * - There is a single bot ([BotProfile.whatsappDefault], id "whatsapp")
+ *   that answers on BOTH WhatsApp and Messages — [BotProfile.channels]
+ *   holds the apps it answers on (both on by default), picked with
+ *   multi-select checkboxes in the editor. The old per-channel bots
+ *   ("sms" Study Bot / "whatsapp" Auto Reply) are gone; the stored
+ *   "sms" profile rows are purged on upgrade (see LauncherPreferences).
+ * - A bot's power is its MEMORY, not a menu: the user can add anything to
+ *   a bot's memory, and every memory line goes into the bot's system
+ *   prompt. The bot answers free text conversationally from that memory —
+ *   no 1/2/3 menu, no quiz bank.
  * - [BotMemoryItem.phone] is blank for a bot-level memory (applies to every
  *   contact of that bot); otherwise it is the contact the line is about.
+ * - v1.29.0 smart-save: when [BotProfile.suggestImportant] is on, the
+ *   engine spots important things in chat ("yaad rakhna, kal 10 baje test
+ *   hai") and files them as [PendingMemoryItem]s — NOTHING is saved
+ *   without the user's approval in the Pending section of the bot screen.
  *
  * Profiles, memory and logs live in [LauncherPreferences] as JSON strings;
  * nothing here touches the network or Android types.
  */
 data class BotProfile(
     val id: String,
-    /** User-given name, e.g. "Study Bot" or "Auto Reply". Shown in the list. */
+    /** User-given name, e.g. "Auto Reply". Shown in the list. */
     val title: String,
-    /** "sms" (Messages / SMS) or "whatsapp" (WhatsApp). See [BotChannel]. */
-    val channel: String = BotChannel.SMS,
+    /**
+     * The apps this bot answers on — any subset of [BotChannel.SMS] and
+     * [BotChannel.WHATSAPP]; both on by default. v1.29.0: this replaced the
+     * old single `channel: String`. Old stored profiles that only carry a
+     * "channel" string migrate to a one-element set on load.
+     */
+    val channels: Set<String> = setOf(BotChannel.SMS, BotChannel.WHATSAPP),
     val enabled: Boolean = false,
     val apiKey: String = "",
     val model: String = "",
@@ -36,37 +46,51 @@ data class BotProfile(
     val dailyLimit: Int = 50,
     /** Empty = nobody is whitelisted yet — add contacts before turning the bot on. */
     val contacts: List<String> = emptyList(),
-    /** Contacts the bot is paused for (STOP / "Bhai se baat"). */
+    /** Contacts the bot is paused for (STOP). */
     val pausedContacts: List<String> = emptyList(),
+    /**
+     * v1.29.0: when true, the engine suggests important things it spots in
+     * chat as Pending items (Save / Save+Alert / Ignore) instead of
+     * silently saving them. Nothing is ever saved without approval.
+     */
+    val suggestImportant: Boolean = true,
     val createdAtMillis: Long = 0L
 ) {
+    /**
+     * Transitional v1.29.0 helper: the first channel, for call sites that
+     * still think in "one channel" terms. Remove once every call site uses
+     * [channels] (the engine already threads the incoming channel).
+     */
+    @Deprecated("Use channels — the bot answers on several apps now", ReplaceWith("channels.firstOrNull() ?: BotChannel.SMS"))
+    val channel: String get() = channels.firstOrNull() ?: BotChannel.SMS
+
+    /** True when this bot answers on [channel] ("sms" or "whatsapp"). */
+    fun serves(channel: String): Boolean = channel in channels
+
     companion object {
-        /** The SMS study bot for Pushpendra (keypad phone, free-text Hindi). */
-        fun smsDefault(): BotProfile = BotProfile(
-            id = "sms",
-            title = "Study Bot",
-            channel = BotChannel.SMS,
-            systemPrompt = "Tum ek dostana Hindi teacher ho. Class 6 ke bacche ko saral Hindi me samjhao. Jawab hamesha chhota rakho, ek baat ek baar me.",
-            aboutUser = "Naam: Pushpendra, Board: RBSE, Class: 6, Medium: Hindi. Jawab hamesha chhote, saral Hindi me do.",
+        /** The id of the single unified bot (kept from the old WhatsApp bot, so its stored contacts, prompt and memory stay valid). */
+        const val UNIFIED_ID = "whatsapp"
+
+        /**
+         * The single unified bot (v1.29.0): one bot for BOTH WhatsApp and
+         * Messages. Answers every whitelisted contact's message ("any"
+         * trigger — the old WhatsApp-only "BOT" keyword gate is gone, so
+         * SMS contacts are answered the same way WhatsApp ones are).
+         */
+        fun whatsappDefault(): BotProfile = BotProfile(
+            id = UNIFIED_ID,
+            title = "Auto Reply",
+            channels = setOf(BotChannel.SMS, BotChannel.WHATSAPP),
+            systemPrompt = "Tum Somdatt ka personal auto-reply bot ho. Vinamr, chhota aur saaf jawab do, Hindi ya Hinglish me, jaise Somdatt bolta hai. Lamba jawab kabhi mat do.",
+            aboutUser = "Naam: Somdatt Prajapat. Ye mera personal auto-reply bot hai.",
             trigger = "any"
         )
 
-        /** The user's personal WhatsApp auto-reply bot (keyword-gated). */
-        fun whatsappDefault(): BotProfile = BotProfile(
-            id = "whatsapp",
-            title = "Auto Reply",
-            channel = BotChannel.WHATSAPP,
-            systemPrompt = "Tum Somdatt ka personal auto-reply bot ho. Vinamr, chhota aur saaf jawab do, Hindi ya Hinglish me, jaise Somdatt bolta hai. Lamba jawab kabhi mat do.",
-            aboutUser = "Naam: Somdatt Prajapat. Ye mera personal auto-reply bot hai.",
-            trigger = "keyword",
-            keyword = "BOT"
-        )
-
-        /** A blank new bot: the user names it and picks its app. */
-        fun newBot(channel: String = BotChannel.SMS): BotProfile = BotProfile(
+        /** A blank new bot: the user names it and picks its apps (both on by default). */
+        fun newBot(channels: Set<String> = setOf(BotChannel.SMS, BotChannel.WHATSAPP)): BotProfile = BotProfile(
             id = java.util.UUID.randomUUID().toString(),
             title = "Naya Bot",
-            channel = channel,
+            channels = channels,
             systemPrompt = "Tum ek dostana, chhota aur saaf jawab dene wala bot ho. Hindi ya Hinglish me jawab do.",
             aboutUser = "",
             trigger = "any",
@@ -80,7 +104,7 @@ object BotChannel {
     const val SMS = "sms"
     const val WHATSAPP = "whatsapp"
 
-    /** (channel, label) pairs for the app picker in the bot editor. */
+    /** (channel, label) pairs for the multi-select app picker in the bot editor. */
     val OPTIONS = listOf(
         SMS to "Messages (SMS)",
         WHATSAPP to "WhatsApp"
@@ -88,6 +112,11 @@ object BotChannel {
 
     fun label(channel: String): String =
         OPTIONS.firstOrNull { it.first == channel }?.second ?: "Messages (SMS)"
+
+    /** "Messages (SMS) + WhatsApp" — the channel line in the bot list. */
+    fun labels(channels: Set<String>): String =
+        OPTIONS.filter { it.first in channels }.joinToString(" + ") { it.second }
+            .ifBlank { "Koi app nahi" }
 
     /** Notification package -> the channel its messages belong to. */
     fun channelForPackage(packageName: String): String? = when (packageName) {
@@ -129,12 +158,12 @@ data class BotContactState(
 /**
  * One thing the bot remembers.
  *
- * [phone] blank = bot-level memory, written by the user ("Pushpendra ko
- * Hindi me Sangya padhni hai") — it goes into EVERY reply of this bot.
- * [phone] set = a line about one contact (auto-written by the bot, or added
- * by the user for that contact). [addedByUser] marks lines the user typed
- * themselves, so the bot never overwrites them and the UI can show them
- * apart from the bot's own notes.
+ * [phone] blank = bot-level memory, written by the user ("Kal 10 baje test
+ * hai") — it goes into EVERY reply of this bot. [phone] set = a line about
+ * one contact (auto-written by the bot, or added by the user for that
+ * contact). [addedByUser] marks lines the user typed themselves, so the bot
+ * never overwrites them and the UI can show them apart from the bot's own
+ * notes.
  */
 data class BotMemoryItem(
     val id: String = java.util.UUID.randomUUID().toString(),
@@ -142,6 +171,32 @@ data class BotMemoryItem(
     val phone: String = "",
     val text: String,
     val addedByUser: Boolean = false,
+    val createdAtMillis: Long = System.currentTimeMillis()
+)
+
+/**
+ * One important thing the bot spotted in chat and is SUGGESTING the user
+ * save (v1.29.0 smart-save, offline keyword detection in [BotEngine]).
+ *
+ * Nothing here is saved yet: the Pending section of the bot screen shows
+ * each item with Save / Save+Alert / Ignore, and only an explicit tap
+ * writes anything — Save adds [suggestedText] to memory
+ * ([BotMemoryItem] with addedByUser=false, so it counts in the bot's 5
+ * auto-note prompt slots), Save+Alert also creates an Alert titled
+ * [suggestedAlertTitle], Ignore just drops the item. Items expire after
+ * 7 days and at most 3 are kept per bot.
+ *
+ * [sourceText] is the raw incoming message the suggestion came from;
+ * [suggestedText] is the cleaned-up memory line (the "yaad rakhna" /
+ * "note kar lo" trigger words stripped out).
+ */
+data class PendingMemoryItem(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val profileId: String,
+    val phone: String = "",
+    val sourceText: String,
+    val suggestedText: String,
+    val suggestedAlertTitle: String,
     val createdAtMillis: Long = System.currentTimeMillis()
 )
 
@@ -159,8 +214,6 @@ data class BotLogEntry(
 /** Home-widget and launcher-alias keys (v1.23.0). */
 object BotKeys {
     const val WIDGET_PROGRESS = "progress"
-    const val WIDGET_BANNERS = "banners"
-    const val WIDGET_COUNTDOWNS = "countdowns"
     const val WIDGET_TASKS = "tasks"
     const val WIDGET_STUDY = "study"
     const val WIDGET_ALERTS = "alerts"

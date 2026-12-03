@@ -70,8 +70,6 @@ open class MainActivity : ComponentActivity() {
      */
     private fun handleDeepLink(intent: Intent?) {
         val screen = intent?.getStringExtra("sp_open") ?: when (this::class.java.simpleName) {
-            "BannersActivity" -> "banners"
-            "CountdownsActivity" -> "countdowns"
             "TasksActivity" -> "tasks"
             "StudyActivity" -> "study"
             "AlertsActivity" -> "alerts"
@@ -160,8 +158,6 @@ open class MainActivity : ComponentActivity() {
  * activity-aliases in the manifest, switched on in Settings > Widgets.
  * Progress has no entry since v1.23.2: it lives in Settings > Apps.
  */
-class BannersActivity : MainActivity()
-class CountdownsActivity : MainActivity()
 class TasksActivity : MainActivity()
 class StudyActivity : MainActivity()
 class AlertsActivity : MainActivity()

@@ -1,8 +1,6 @@
 package com.example.ui
 
 import android.app.Application
-import android.app.AppOpsManager
-import android.app.usage.UsageStatsManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -12,7 +10,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
-import android.os.Process
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.widget.Toast
@@ -22,7 +19,6 @@ import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import com.example.data.model.AlertItem
 import com.example.data.model.AiAttachment
-import com.example.data.model.AiBanner
 import com.example.data.model.AiChatSession
 import com.example.data.model.AiContentBlock
 import com.example.data.model.AiMemoryItem
@@ -34,11 +30,9 @@ import com.example.data.model.StudyClassRef
 import com.example.data.model.BotLogEntry
 import com.example.data.model.BotMemoryItem
 import com.example.data.model.BotProfile
-import com.example.data.model.CountdownItem
 import com.example.data.model.ExpenseState
 import com.example.data.model.RechargeHistoryEntry
 import com.example.data.model.RechargeMember
-import com.example.data.model.daysLeft
 import com.example.data.model.todayIso
 import com.example.data.model.AppGroup
 import com.example.data.model.AppInfo
@@ -46,9 +40,6 @@ import com.example.data.model.ContactEntry
 import com.example.data.model.DeviceFile
 import com.example.data.model.FavoriteSlots
 import com.example.data.model.LauncherApps
-import com.example.data.model.ManualSuggestionWindow
-import com.example.data.model.SuggestionItem
-import com.example.data.model.SuggestionMode
 import com.example.data.model.CardStats
 import com.example.data.model.FlashcardItem
 import com.example.data.model.StudyProgress
@@ -70,7 +61,6 @@ import com.example.service.AlertReminderScheduler
 import com.example.service.AutoBackupScheduler
 import com.example.service.AiContentNotifier
 import com.example.service.BadgeListenerService
-import com.example.service.BannerNotifier
 import com.example.service.TaskReminderScheduler
 import com.example.service.TodayReminderScheduler
 import com.example.service.isBadgeListenerEnabled
@@ -125,22 +115,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private val _installedApps = MutableStateFlow<List<AppInfo>>(emptyList())
     val installedApps: StateFlow<List<AppInfo>> = _installedApps.asStateFlow()
-
-    // v1.28.1 hotfix: these two MUST live here, before the init block
-    // below. init calls refreshSuggestions(), which touches both of them,
-    // and Kotlin initialises properties in declaration order — when they
-    // sat down at line ~1285 (after init), the init call hit them while
-    // they were still null and the app crashed on every launch
-    // (NullPointerException in refreshUsageAccess). v1.27.0 survived only
-    // because its refreshSuggestions() returned early on the empty app
-    // list before touching _suggestions; v1.28.0 added the
-    // refreshUsageAccess() call first, so the crash fired every time,
-    // on update and on fresh install alike.
-    private val _suggestions = MutableStateFlow<List<SuggestionItem>>(emptyList())
-    val suggestions: StateFlow<List<SuggestionItem>> = _suggestions.asStateFlow()
-
-    private val _usageAccessGranted = MutableStateFlow(false)
-    val usageAccessGranted: StateFlow<Boolean> = _usageAccessGranted.asStateFlow()
 
     /** True while the app list is (re)loading — screens show a loading sign, not an empty state. */
     private val _isLoadingApps = MutableStateFlow(false)
@@ -605,9 +579,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         TodayReminderScheduler.reschedule(application)
         // What's New popup (v1.17.0): show it once when the app was updated.
         checkWhatsNew()
-        // v1.27.0: Smart App Suggestion row — first compute from whatever
-        // the app list already holds (cache); loadApps recomputes again.
-        refreshSuggestions()
         // Notification badges (v1.18.0): is the listener granted?
         refreshBadgeListenerState()
         StudyPopupScheduler.reschedule(application, preferences.popupSettings.value)
@@ -631,10 +602,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         // the system Notification-access screen — re-read the grant every
         // resume, outside the app-list throttle below.
         refreshBadgeListenerState()
-        // v1.28.0: same for Usage Access — the user may have just switched
-        // it on in system settings, so re-read it and refresh the row.
-        refreshUsageAccess()
-        refreshSuggestions()
         // Aaj ka Task (v1.19.4): the launcher can stay open across midnight, so
         // today's picks are re-checked on every resume.
         preferences.refreshTodayIfNeeded()
@@ -673,10 +640,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             // entries otherwise. Never prune against the cached list — it can
             // lag behind installs.
             preferences.pruneUninstalledPackages(apps.map { it.packageName }.toSet())
-
-            // v1.27.0: the fresh app list is what suggestions are picked
-            // from — uninstalled apps drop out of the row here.
-            refreshSuggestions()
 
             if (favorites.value.isEmpty() && apps.isNotEmpty()) {
                 val preferredKeywords = listOf("phone", "message", "camera", "gallery", "chrome", "browser", "whatsapp", "music", "contact", "file")
@@ -1273,174 +1236,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _showStudyPopups.value = show
     }
 
-    // ---- Smart App Suggestion (v1.27.0, real UsageStats from v1.28.0) ----
-    //
-    // The 3rd Favorites row ("SUGGESTED FOR YOU", 5 slots). Rows 1 and 2
-    // are never touched by this — only this row is recomputed. Auto scores
-    // REAL usage from UsageStatsManager: foreground time over the last 7
-    // days, with a bonus for apps used in the last 24 hours. That needs
-    // the Usage Access system permission (PACKAGE_USAGE_STATS in the
-    // manifest + the AppOps OPSTR_GET_USAGE_STATS grant, switched on in
-    // system settings from Settings > Smart Suggestions). Without the
-    // grant Auto shows a prompt card instead of wrong suggestions — never
-    // an empty row pretending nothing is used. Manual windows covering
-    // right now win over Auto, and Auto fills the row when no manual
-    // window covers now. Hidden apps CAN be suggested (frozen, PIN /
-    // fingerprint to open); they are only ever excluded from the
-    // Favorites pickers, never here. Apps already in rows 1–2 (bar slots
-    // or inside a group) are never suggested again, uninstalled apps drop
-    // out on the next refresh, and the launcher itself is never suggested.
-    // Everything is offline: usage stats are read on the phone and never
-    // leave it. The v1.27.0 launcher-recorded launch counts are no longer
-    // scored (they only ever saw launches made through this launcher).
-
-    val suggestionMode = preferences.suggestionMode
-    val suggestionWindows = preferences.suggestionWindows
-    val suggestionsEnabled = preferences.suggestionsEnabled
-
-    fun setSuggestionsEnabled(enabled: Boolean) {
-        preferences.setSuggestionsEnabled(enabled)
-        refreshSuggestions()
-    }
-
-    /**
-     * True when the system Usage Access grant is on for this app — the
-     * AppOps check, not a manifest flag: PACKAGE_USAGE_STATS is a
-     * system-level permission the user switches on in Settings, so the
-     * grant has to be re-read whenever the user may just have come back
-     * from that screen (refreshApps does it on every resume).
-     */
-    fun hasUsageAccess(): Boolean {
-        val appOps = getApplication<Application>()
-            .getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager
-            ?: return false
-        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            appOps.unsafeCheckOpNoThrow(
-                AppOpsManager.OPSTR_GET_USAGE_STATS,
-                Process.myUid(), getApplication<Application>().packageName
-            )
-        } else {
-            @Suppress("DEPRECATION")
-            appOps.checkOpNoThrow(
-                AppOpsManager.OPSTR_GET_USAGE_STATS,
-                Process.myUid(), getApplication<Application>().packageName
-            )
-        }
-        return mode == AppOpsManager.MODE_ALLOWED
-    }
-
-    /** Re-reads the Usage Access grant (cheap — call on resume). */
-    fun refreshUsageAccess() {
-        _usageAccessGranted.value = hasUsageAccess()
-    }
-
-    /** Opens the system Usage Access screen for this app. */
-    fun openUsageAccessSettings(context: Context) {
-        val intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        try {
-            context.startActivity(intent)
-        } catch (_: Exception) {
-            Toast.makeText(context, "Usage Access settings nahi khul payi", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    fun setSuggestionMode(mode: SuggestionMode) {
-        preferences.setSuggestionMode(mode)
-        refreshSuggestions()
-    }
-
-    fun addSuggestionWindow(window: ManualSuggestionWindow) {
-        preferences.addSuggestionWindow(window)
-        refreshSuggestions()
-    }
-
-    fun deleteSuggestionWindow(id: String) {
-        preferences.deleteSuggestionWindow(id)
-        refreshSuggestions()
-    }
-
-    fun refreshSuggestions(nowMillis: Long = System.currentTimeMillis()) {
-        val apps = _installedApps.value
-        if (apps.isEmpty() || !preferences.suggestionsEnabled.value) {
-            _suggestions.value = emptyList()
-            return
-        }
-        // v1.28.1: this stays AFTER the early return above. At ViewModel
-        // init the app list is still empty, so init's refreshSuggestions()
-        // must never reach the Usage Access check first — that ordering
-        // is what crashed v1.28.0 on every launch.
-        refreshUsageAccess()
-        val selfPackage = getApplication<Application>().packageName
-        val hidden = preferences.hiddenApps.value
-        val inFavorites = preferences.favorites.value.toSet() +
-            preferences.groups.value.flatMap { it.packages }
-        val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
-        val hour = cal.get(Calendar.HOUR_OF_DAY)
-        val minuteOfDay = hour * 60 + cal.get(Calendar.MINUTE)
-        val appMap = apps.associateBy { it.packageName }
-
-        // Manual first: windows covering right now, in the order the user
-        // listed their apps. Manual never blocks Auto — when no window
-        // covers now, Auto fills the row instead.
-        val manualPackages = if (preferences.suggestionMode.value == SuggestionMode.MANUAL) {
-            preferences.suggestionWindows.value
-                .filter { minuteOfDay in it.startMinutes until it.endMinutes }
-                .flatMap { it.packages }
-                .distinct()
-        } else {
-            emptyList()
-        }
-
-        val picked: List<String> = if (manualPackages.isNotEmpty()) {
-            manualPackages
-        } else if (!_usageAccessGranted.value) {
-            // Auto without the grant: no suggestions at all. Home shows
-            // the "Usage access dein" prompt card instead of this row.
-            emptyList()
-        } else {
-            autoPackagesFromUsageStats(nowMillis)
-        }
-
-        _suggestions.value = picked
-            .filter { it in appMap && it !in inFavorites && it != selfPackage }
-            .distinct()
-            .take(5)
-            .mapNotNull { pkg -> appMap[pkg]?.let { SuggestionItem(it, pkg in hidden) } }
-    }
-
-    /**
-     * Auto scoring from real usage: foreground time over the last 7 days
-     * per package, plus a 1-hour bonus for apps used in the last 24 hours
-     * so a just-used app outranks one that was heavy last week. Only
-     * packages with actual foreground time are ever picked — an app that
-     * was never opened is never suggested.
-     */
-    private fun autoPackagesFromUsageStats(nowMillis: Long): List<String> {
-        val usageStats = try {
-            getApplication<Application>()
-                .getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
-        } catch (_: Exception) {
-            null
-        } ?: return emptyList()
-        val start = nowMillis - 7L * 24 * 60 * 60 * 1000
-        val stats = try {
-            usageStats.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, nowMillis)
-        } catch (_: Exception) {
-            null
-        } ?: return emptyList()
-        val dayAgo = nowMillis - 24L * 60 * 60 * 1000
-        return stats
-            .filter { it.totalTimeInForeground > 0 }
-            .map { stat ->
-                val recentBonus = if (stat.lastTimeUsed >= dayAgo) 3_600_000L else 0L
-                stat.packageName to (stat.totalTimeInForeground + recentBonus)
-            }
-            .sortedByDescending { it.second }
-            .map { it.first }
-    }
-
     // Smart App Launching (no usage limits any more — just launch, unless the app is locked)
     fun launchApp(app: AppInfo) {
         // v1.26.0: a Launcher app is not an installed app — its tap opens
@@ -1454,16 +1249,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             _appLockDialog.value = AppLockDialog.VerifyToLaunch(app)
             return
         }
-        // v1.28.0: Auto suggestions read real UsageStats now, so launches
-        // no longer need recording here; the row refreshes all the same.
-        refreshSuggestions()
         appRepository.launchApp(app.packageName)
     }
 
     /** Called by the PIN dialog after a correct PIN for a launch. */
     fun launchLockedApp(app: AppInfo) {
         _appLockDialog.value = null
-        refreshSuggestions()
         appRepository.launchApp(app.packageName)
     }
 
@@ -1913,27 +1704,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     // ---------------------------------------------------------------------
-    // v1.21.0: countdowns, banners and the AI chat
+    // v1.21.0: the AI chat (v1.29.0: countdowns and banners are gone —
+    // their data lives in Alerts now).
     // ---------------------------------------------------------------------
 
-    val countdowns: StateFlow<List<CountdownItem>> = preferences.countdowns
-    val aiBanners: StateFlow<List<AiBanner>> = preferences.aiBanners
     val aiMessages: StateFlow<List<AiMessage>> = preferences.aiMessages
     val aiEnabled: StateFlow<Boolean> = preferences.aiEnabled
     val aiApiKey: StateFlow<String> = preferences.aiApiKey
     val aiModel: StateFlow<String> = preferences.aiModel
-    val bannerNotifications: StateFlow<Boolean> = preferences.bannerNotifications
-
-    /** The banners Home shows (v1.22.0: several, in the stored order). */
-    val homeBanners: StateFlow<List<AiBanner>> =
-        combine(preferences.aiBanners, preferences.homeBannerIds) { banners, ids ->
-            ids.mapNotNull { id -> banners.firstOrNull { it.id == id } }
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    /** Backwards-compatible single banner: the first Home banner, if any. */
-    val activeBanner: StateFlow<AiBanner?> =
-        homeBanners.map { it.firstOrNull() }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     /**
      * The 7-day progress week (v1.22.0): today, the three days before and the
@@ -1957,18 +1735,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val _showCountdowns = MutableStateFlow(false)
-    val showCountdowns: StateFlow<Boolean> = _showCountdowns.asStateFlow()
+    // v1.29.0: QR Scanner is a Launcher app (no activity, alias, widget
+    // or drawer entry — same pattern as Recharge / Expense Manager).
+    private val _showQrScanner = MutableStateFlow(false)
+    val showQrScanner: StateFlow<Boolean> = _showQrScanner.asStateFlow()
 
-    fun setShowCountdowns(show: Boolean) {
-        _showCountdowns.value = show
-    }
-
-    private val _showBanners = MutableStateFlow(false)
-    val showBanners: StateFlow<Boolean> = _showBanners.asStateFlow()
-
-    fun setShowBanners(show: Boolean) {
-        _showBanners.value = show
+    fun setShowQrScanner(show: Boolean) {
+        _showQrScanner.value = show
     }
 
     private val _showAiChat = MutableStateFlow(false)
@@ -1985,58 +1758,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _showAiSettings.value = show
     }
 
-    // ---- Countdowns ----
-
-    fun addCountdown(item: CountdownItem) = preferences.addCountdown(item)
-
-    fun updateCountdown(item: CountdownItem) = preferences.updateCountdown(item)
-
-    fun deleteCountdown(id: String) {
-        val removed = preferences.countdowns.value.firstOrNull { it.id == id } ?: return
-        preferences.deleteCountdown(id)
-        offerUndo("Countdown deleted") { preferences.addCountdown(removed) }
-    }
-
-    // ---- Banners ----
-
-    fun addBanner(title: String, body: String, colorKey: String, byAi: Boolean = false) {
-        val trimmed = title.trim()
-        if (trimmed.isEmpty()) return
-        val banner = AiBanner(
-            title = trimmed,
-            body = body.trim(),
-            colorKey = colorKey,
-            createdByAi = byAi
-        )
-        preferences.addBanner(banner, makeActive = true)
-        if (preferences.bannerNotifications.value) BannerNotifier.show(getApplication(), banner)
-    }
-
-    fun deleteBanner(id: String) {
-        val removed = preferences.aiBanners.value.firstOrNull { it.id == id } ?: return
-        val wasOnHome = id in preferences.homeBannerIds.value
-        preferences.deleteBanner(id)
-        offerUndo("Banner deleted") {
-            preferences.addBanner(removed, makeActive = false)
-            if (wasOnHome) preferences.setHomeBanner(id, true)
-        }
-    }
-
-    fun setActiveBanner(id: String) = preferences.setActiveBanner(id)
-
-    /** Puts a banner on Home (true) or takes just that one off Home (false). */
-    fun setHomeBanner(id: String, onHome: Boolean) = preferences.setHomeBanner(id, onHome)
-
-    /** The X on one Home banner: it leaves Home but stays in the banner list. */
-    fun dismissHomeBanner(id: String) = preferences.dismissHomeBanner(id)
-
-    /** Backwards-compatible: dismisses the first Home banner. */
-    fun dismissActiveBanner() {
-        homeBanners.value.firstOrNull()?.let { preferences.dismissHomeBanner(it.id) }
-    }
-
-    fun notifyBanner(banner: AiBanner) = BannerNotifier.show(getApplication(), banner)
-
     // ---- AI settings ----
 
     fun setAiEnabled(enabled: Boolean) = preferences.setAiEnabled(enabled)
@@ -2044,8 +1765,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun setAiApiKey(key: String) = preferences.setAiApiKey(key)
 
     fun setAiModel(model: String) = preferences.setAiModel(model)
-
-    fun setBannerNotifications(enabled: Boolean) = preferences.setBannerNotifications(enabled)
 
     // ---- The chat itself ----
 
@@ -2198,7 +1917,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     /**
      * Sends one chat turn in the active session: the user's message goes in,
-     * Gemini answers, and any actions in the reply (countdowns, banners, cards,
+     * Gemini answers, and any actions in the reply (alerts, cards,
      * tasks, alerts, study tasks, goals) are applied here — never by the UI —
      * so the chat, Home and the other screens can never disagree.
      *
@@ -2232,7 +1951,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val bundle = dataBundle()
             val systemPrompt = AiPrompts.system(
-                countdowns = preferences.countdowns.value,
                 memory = preferences.aiMemory.value,
                 sharedData = AiData.autoSharedSummary(session.autoShare, bundle)
             )
@@ -2322,8 +2040,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         tasks = preferences.tasks.value,
         alerts = preferences.alerts.value,
         studyClasses = preferences.studyCourses.value.flatMap { it.allClassRefs() },
-        banners = preferences.aiBanners.value,
-        countdowns = preferences.countdowns.value,
         goals = preferences.goals.value,
         cards = preferences.flashcardBank.value,
         todayPicks = todayPickTasks.value,
@@ -2337,8 +2053,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private fun applyAiActions(actions: List<AiAction>): String? {
         if (actions.isEmpty()) return null
         val parts = mutableListOf<String>()
-        var countdowns = 0
-        var banners = 0
         var cards = 0
         var tasks = 0
         var alerts = 0
@@ -2352,32 +2066,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
         for (action in actions) {
             when (action) {
-                is AiAction.AddCountdown -> {
-                    preferences.addCountdown(
-                        CountdownItem(
-                            title = action.title,
-                            targetMillis = action.targetMillis,
-                            note = action.note,
-                            createdByAi = true
-                        )
-                    )
-                    countdowns++
-                }
-
-                is AiAction.AddBanner -> {
-                    val banner = AiBanner(
-                        title = action.title,
-                        body = action.body,
-                        colorKey = action.colorKey,
-                        createdByAi = true
-                    )
-                    preferences.addBanner(banner, makeActive = true)
-                    if (preferences.bannerNotifications.value) {
-                        BannerNotifier.show(getApplication(), banner)
-                    }
-                    banners++
-                }
-
                 is AiAction.AddCards -> {
                     val fresh = action.cards.map {
                         FlashcardItem(front = it.front, back = it.back, deck = action.deck)
@@ -2407,7 +2095,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                             title = action.title,
                             content = action.content,
                             category = action.category,
-                            reminderMillis = action.reminderMillis
+                            reminderMillis = action.reminderMillis,
+                            targetDateMillis = action.targetDateMillis
                         )
                     )
                     alerts++
@@ -2498,12 +2187,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
         }
 
-        if (countdowns > 0) {
-            parts.add("$countdowns countdown${if (countdowns == 1) "" else "s"}")
-        }
-        if (banners > 0) {
-            parts.add("$banners banner${if (banners == 1) "" else "s"}")
-        }
         if (cards > 0) parts.add("$cards card${if (cards == 1) "" else "s"}")
         // v1.28.0: the "task" and "checklist" AI actions both add to the same
         // list, so the summary names them once, as checklist items.
@@ -2719,14 +2402,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         preferences.setWebAppMigrationAttempted()
     }
 
-    // v1.27.0: Smart App Suggestion settings screen (mode + manual windows).
-    private val _showSuggestionSettings = MutableStateFlow(false)
-    val showSuggestionSettings: StateFlow<Boolean> = _showSuggestionSettings.asStateFlow()
-
-    fun setShowSuggestionSettings(show: Boolean) {
-        _showSuggestionSettings.value = show
-    }
-
     // ---------------------------------------------------------------------
     // v1.25.0: Focus — presets, sessions and the live timer
     // ---------------------------------------------------------------------
@@ -2893,8 +2568,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun openDeepLink(screen: String) {
         when (screen) {
             "progress" -> setShowProgress(true)
-            "banners" -> setShowBanners(true)
-            "countdowns" -> setShowCountdowns(true)
+            "countdowns" -> setShowAlertsScreen(true)
+            "qr_scanner" -> setShowQrScanner(true)
             "tasks", "checklist" -> setShowTasksScreen(true)
             "study" -> setShowStudyManager(true)
             "alerts" -> setShowAlertsScreen(true)
@@ -2931,13 +2606,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         /**
          * The launcher-entry aliases (v1.23.0), by widget key. v1.26.0: the
          * "Drawer Apps Entries" options are gone, so these are only ever
-         * switched OFF now (see [disableLauncherAliasEntries]) — the 11
+         * switched OFF now (see [disableLauncherAliasEntries]) — the 12
          * Launcher apps must not be shown in the app drawer. Checklist has
          * no entry, and Progress has none either.
          */
         private val ALIAS_COMPONENTS = mapOf(
-            "banners" to "com.example.BannersAlias",
-            "countdowns" to "com.example.CountdownsAlias",
             "tasks" to "com.example.TasksAlias",
             "study" to "com.example.StudyAlias",
             "alerts" to "com.example.AlertsAlias",

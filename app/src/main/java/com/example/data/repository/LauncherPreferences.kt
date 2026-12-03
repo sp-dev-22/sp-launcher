@@ -4,8 +4,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.example.data.model.AlertItem
 import com.example.data.model.AiAttachment
-import com.example.data.model.AiBanner
-import com.example.data.model.AiBannerColors
 import com.example.data.model.AiChatSession
 import com.example.data.model.AiAutoShare
 import com.example.data.model.AiMemoryItem
@@ -19,13 +17,9 @@ import com.example.data.model.AiContentBlock
 import com.example.data.model.AiContentItem
 import com.example.data.model.AiMessage
 import com.example.data.model.NotificationTextSet
-import com.example.data.model.SuggestionMode
-import com.example.data.model.SuggestionLaunchCount
-import com.example.data.model.ManualSuggestionWindow
 import com.example.data.model.FocusPreset
 import com.example.data.model.FocusSession
 import com.example.data.model.AppGroup
-import com.example.data.model.CountdownItem
 import com.example.data.model.ExpenseState
 import com.example.data.model.ExpenseTx
 import com.example.data.model.ExpenseWallet
@@ -82,6 +76,7 @@ class LauncherPreferences(context: Context) {
         // hidden one in an older version gets it back once, here, instead
         // of losing the widget with no way to bring it back.
         applyWidgetDefaultsV128()
+        applyMigrationV129()
     }
 
     /**
@@ -99,6 +94,141 @@ class LauncherPreferences(context: Context) {
             .apply()
         // The showTime/showDate flows initialise from prefs after this init
         // block, so they pick the forced-on values up on their own.
+    }
+
+    private fun readJsonArray(key: String): JSONArray {
+        val raw = prefs.getString(key, null) ?: return JSONArray()
+        return try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
+    }
+
+    /**
+     * v1.29.0 one-time migration: Banners and Countdowns are gone — Alerts
+     * does their job now — Smart App Suggestion is gone, and the "sms"
+     * Study Bot is gone (the single unified bot, id "whatsapp", answers on
+     * both apps). Runs in [init], before any StateFlow reads prefs, so the
+     * converted data is picked up on first load; and again (forced) after a
+     * backup restore, because a restore re-inserts the deleted keys
+     * verbatim. The guard is set even when there was nothing to migrate,
+     * so a second launch is a no-op.
+     */
+    private fun applyMigrationV129(force: Boolean = false) {
+        if (!force && prefs.getBoolean(KEY_MIGRATION_V129, false)) return
+        val editor = prefs.edit()
+        // Banners + Countdowns -> Alerts (kept in the same alerts_data JSON).
+        val homeIds = readJsonArray("ai_home_banner_ids").let { arr ->
+            List(arr.length()) { arr.optString(it, "") }.filter { it.isNotBlank() }.toSet()
+        }
+        val banners = readJsonArray("ai_banners_data")
+        val countdowns = readJsonArray("countdowns_data")
+        if (banners.length() > 0 || countdowns.length() > 0) {
+            val alerts = readJsonArray(KEY_ALERTS)
+            for (i in 0 until banners.length()) {
+                val b = banners.optJSONObject(i) ?: continue
+                if (b.optString("title", "").isBlank()) continue
+                alerts.put(JSONObject().apply {
+                    put("id", java.util.UUID.randomUUID().toString())
+                    put("title", b.optString("title", ""))
+                    put("content", b.optString("body", ""))
+                    put("category", "")
+                    put("repeat", "NONE")
+                    put("pinned", homeIds.contains(b.optString("id", "")))
+                    put("archived", false)
+                })
+            }
+            for (i in 0 until countdowns.length()) {
+                val c = countdowns.optJSONObject(i) ?: continue
+                if (c.optString("title", "").isBlank()) continue
+                val target = c.optLong("targetMillis", 0L)
+                alerts.put(JSONObject().apply {
+                    put("id", java.util.UUID.randomUUID().toString())
+                    put("title", c.optString("title", ""))
+                    put("content", c.optString("note", ""))
+                    put("category", "")
+                    if (target > 0L) {
+                        put("targetDateMillis", target)
+                        put("reminderMillis", target)
+                    }
+                    put("repeat", "NONE")
+                    put("pinned", false)
+                    put("archived", false)
+                })
+            }
+            editor.putString(KEY_ALERTS, alerts.toString())
+        }
+        // Purge the "sms" bot rows; the unified bot keeps id "whatsapp".
+        purgeSmsBotRows(editor)
+        // Drop the deleted feature keys (and the old single-banner id).
+        editor.remove("countdowns_data")
+            .remove("ai_banners_data")
+            .remove("ai_active_banner_id")
+            .remove("ai_home_banner_ids")
+            .remove("ai_banner_notify")
+            .remove("suggestion_mode_v127")
+            .remove("suggestion_windows_v127")
+            .remove("suggestion_launches_v127")
+            .remove("suggestions_enabled_v128")
+            .putBoolean(KEY_MIGRATION_V129, true)
+            .apply()
+    }
+
+    /** Drops every stored "sms" bot row (profiles, states, claims) and
+     * re-keys its memory rows to the unified bot. */
+    private fun purgeSmsBotRows(editor: SharedPreferences.Editor) {
+        val rawProfiles = prefs.getString(KEY_BOT_PROFILES, null)
+        if (rawProfiles != null) {
+            try {
+                val arr = JSONArray(rawProfiles)
+                val kept = JSONArray()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    if (o.optString("id", "") != "sms") kept.put(o)
+                }
+                editor.putString(KEY_BOT_PROFILES, kept.toString())
+            } catch (_: Exception) { }
+        }
+        // Contact states are one JSON object keyed "profileId|phone".
+        val rawStates = prefs.getString(KEY_BOT_STATES, null)
+        if (rawStates != null) {
+            try {
+                val obj = JSONObject(rawStates)
+                val drop = mutableListOf<String>()
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    if (k.startsWith("sms|")) drop.add(k)
+                }
+                if (drop.isNotEmpty()) {
+                    for (k in drop) obj.remove(k)
+                    editor.putString(KEY_BOT_STATES, obj.toString())
+                }
+            } catch (_: Exception) { }
+        }
+        // Duplicate-reply claims are {"key": "profileId|...", "at": ...}.
+        val rawRecent = prefs.getString(KEY_BOT_RECENT, null)
+        if (rawRecent != null) {
+            try {
+                val arr = JSONArray(rawRecent)
+                val kept = JSONArray()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    if (!o.optString("key", "").startsWith("sms|")) kept.put(o)
+                }
+                editor.putString(KEY_BOT_RECENT, kept.toString())
+            } catch (_: Exception) { }
+        }
+        // Memory rows keyed to "sms" (or blank) belong to the unified bot now.
+        val rawMemory = prefs.getString(KEY_BOT_MEMORY, null)
+        if (rawMemory != null) {
+            try {
+                val arr = JSONArray(rawMemory)
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val pid = o.optString("profileId", "")
+                    if (pid.isBlank() || pid == "sms") o.put("profileId", BotProfile.UNIFIED_ID)
+                }
+                editor.putString(KEY_BOT_MEMORY, arr.toString())
+            } catch (_: Exception) { }
+        }
     }
 
     /**
@@ -196,155 +326,6 @@ class LauncherPreferences(context: Context) {
     fun setFavoritesExpanded(expanded: Boolean) {
         prefs.edit().putBoolean(KEY_FAVORITES_EXPANDED, expanded).apply()
         _favoritesExpanded.value = expanded
-    }
-
-    // ---- Smart App Suggestion (v1.27.0) ----
-    //
-    // Auto mode scores apps from launch history recorded here: one count
-    // per package per hour-of-day, built only from launches made through
-    // this launcher. Nothing is uploaded anywhere — the counts live in this
-    // SharedPreferences file and travel only in the user's own backup, like
-    // every other preference. Manual mode stores the user's own time
-    // windows instead; Auto stays the default until the user switches.
-
-    private val _suggestionMode = MutableStateFlow(
-        runCatching { SuggestionMode.valueOf(prefs.getString(KEY_SUGGESTION_MODE, "AUTO") ?: "AUTO") }
-            .getOrDefault(SuggestionMode.AUTO)
-    )
-    val suggestionMode: StateFlow<SuggestionMode> = _suggestionMode.asStateFlow()
-
-    fun setSuggestionMode(mode: SuggestionMode) {
-        prefs.edit().putString(KEY_SUGGESTION_MODE, mode.name).apply()
-        _suggestionMode.value = mode
-    }
-
-    /**
-     * Smart Suggestion on/off (v1.28.0): OFF hides the 3rd Favorites row
-     * entirely — no row, no prompt card. ON is the v1.27.0 default, kept
-     * so an update never silently switches suggestions off.
-     */
-    private val _suggestionsEnabled = MutableStateFlow(prefs.getBoolean(KEY_SUGGESTIONS_ENABLED, true))
-    val suggestionsEnabled: StateFlow<Boolean> = _suggestionsEnabled.asStateFlow()
-
-    fun setSuggestionsEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_SUGGESTIONS_ENABLED, enabled).apply()
-        _suggestionsEnabled.value = enabled
-    }
-
-    /**
-     * The one-time WebView → native migration (v1.28.0) has been attempted:
-     * once the hidden WebView has read the old localStorage keys (or found
-     * nothing there), this is set so the migration never runs again. Set
-     * even when there was nothing to migrate.
-     */
-    fun isWebAppMigrationAttempted(): Boolean =
-        prefs.getBoolean(KEY_WEBAPP_MIGRATION_DONE, false)
-
-    fun setWebAppMigrationAttempted() {
-        prefs.edit().putBoolean(KEY_WEBAPP_MIGRATION_DONE, true).apply()
-    }
-
-    private val _suggestionWindows = MutableStateFlow(loadSuggestionWindows())
-    val suggestionWindows: StateFlow<List<ManualSuggestionWindow>> = _suggestionWindows.asStateFlow()
-
-    fun saveSuggestionWindows(list: List<ManualSuggestionWindow>) {
-        val cleaned = list.map {
-            it.copy(packages = it.packages.distinct().take(5))
-        }.filter { it.startMinutes in 0..1439 && it.endMinutes in 0..1439 && it.startMinutes < it.endMinutes }
-        val array = JSONArray()
-        for (w in cleaned) {
-            val pkgs = JSONArray()
-            w.packages.forEach { pkgs.put(it) }
-            array.put(JSONObject().apply {
-                put("id", w.id)
-                put("start", w.startMinutes)
-                put("end", w.endMinutes)
-                put("packages", pkgs)
-            })
-        }
-        prefs.edit().putString(KEY_SUGGESTION_WINDOWS, array.toString()).apply()
-        _suggestionWindows.value = cleaned
-    }
-
-    fun addSuggestionWindow(window: ManualSuggestionWindow) =
-        saveSuggestionWindows(_suggestionWindows.value + window)
-
-    fun deleteSuggestionWindow(id: String) =
-        saveSuggestionWindows(_suggestionWindows.value.filterNot { it.id == id })
-
-    private fun loadSuggestionWindows(): List<ManualSuggestionWindow> {
-        val raw = prefs.getString(KEY_SUGGESTION_WINDOWS, null) ?: return emptyList()
-        return try {
-            val array = JSONArray(raw)
-            val list = mutableListOf<ManualSuggestionWindow>()
-            for (i in 0 until array.length()) {
-                val o = array.optJSONObject(i) ?: continue
-                val pkgs = mutableListOf<String>()
-                val arr = o.optJSONArray("packages")
-                if (arr != null) for (j in 0 until arr.length()) pkgs.add(arr.optString(j))
-                list.add(
-                    ManualSuggestionWindow(
-                        id = o.optString("id", "").ifBlank { java.util.UUID.randomUUID().toString() },
-                        startMinutes = o.optInt("start", 0),
-                        endMinutes = o.optInt("end", 0),
-                        packages = pkgs.distinct().take(5)
-                    )
-                )
-            }
-            list.filter { it.startMinutes in 0..1439 && it.endMinutes in 0..1439 && it.startMinutes < it.endMinutes }
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
-
-    private val _suggestionLaunches = MutableStateFlow(loadSuggestionLaunches())
-    val suggestionLaunches: StateFlow<List<SuggestionLaunchCount>> = _suggestionLaunches.asStateFlow()
-
-    /** Records one launch through this launcher (package + hour of day). */
-    fun recordSuggestionLaunch(packageName: String, nowMillis: Long = System.currentTimeMillis()) {
-        if (packageName.isBlank() || LauncherApps.isLauncherApp(packageName)) return
-        val hour = java.util.Calendar.getInstance().apply { timeInMillis = nowMillis }
-            .get(java.util.Calendar.HOUR_OF_DAY)
-        val current = _suggestionLaunches.value.toMutableList()
-        val idx = current.indexOfFirst { it.packageName == packageName && it.hour == hour }
-        if (idx >= 0) current[idx] = current[idx].copy(count = current[idx].count + 1)
-        else current.add(SuggestionLaunchCount(packageName, hour, 1))
-        // Cap: keep the busiest buckets, so the history file stays small.
-        val capped = current.sortedByDescending { it.count }.take(MAX_SUGGESTION_LAUNCH_BUCKETS)
-        saveSuggestionLaunches(capped)
-    }
-
-    private fun saveSuggestionLaunches(list: List<SuggestionLaunchCount>) {
-        val array = JSONArray()
-        for (e in list) {
-            array.put(JSONObject().apply {
-                put("pkg", e.packageName)
-                put("hour", e.hour)
-                put("count", e.count)
-            })
-        }
-        prefs.edit().putString(KEY_SUGGESTION_LAUNCHES, array.toString()).apply()
-        _suggestionLaunches.value = list
-    }
-
-    private fun loadSuggestionLaunches(): List<SuggestionLaunchCount> {
-        val raw = prefs.getString(KEY_SUGGESTION_LAUNCHES, null) ?: return emptyList()
-        return try {
-            val array = JSONArray(raw)
-            val list = mutableListOf<SuggestionLaunchCount>()
-            for (i in 0 until array.length()) {
-                val o = array.optJSONObject(i) ?: continue
-                val pkg = o.optString("pkg", "")
-                val hour = o.optInt("hour", -1)
-                val count = o.optInt("count", 0)
-                if (pkg.isNotBlank() && hour in 0..23 && count > 0) {
-                    list.add(SuggestionLaunchCount(pkg, hour, count))
-                }
-            }
-            list
-        } catch (_: Exception) {
-            emptyList()
-        }
     }
 
     // -------------------------------------------------------------
@@ -467,25 +448,6 @@ class LauncherPreferences(context: Context) {
     private val _goals = MutableStateFlow(loadGoals())
     val goals: StateFlow<List<GoalItem>> = _goals.asStateFlow()
 
-    // ---- v1.21.0: countdowns, banners and the AI chat ----
-
-    private val _countdowns = MutableStateFlow(loadCountdowns())
-    val countdowns: StateFlow<List<CountdownItem>> = _countdowns.asStateFlow()
-
-    private val _aiBanners = MutableStateFlow(loadBanners())
-    val aiBanners: StateFlow<List<AiBanner>> = _aiBanners.asStateFlow()
-
-    /** The banner the Home card shows. Empty means "no banner on Home". */
-    private val _activeBannerId = MutableStateFlow(prefs.getString(KEY_ACTIVE_BANNER, "") ?: "")
-    val activeBannerId: StateFlow<String> = _activeBannerId.asStateFlow()
-
-    /**
-     * The banners Home shows, in order (v1.22.0). The old single [KEY_ACTIVE_BANNER]
-     * is migrated into this list on first load, so an existing Home banner survives.
-     */
-    private val _homeBannerIds = MutableStateFlow(loadHomeBannerIds())
-    val homeBannerIds: StateFlow<List<String>> = _homeBannerIds.asStateFlow()
-
     private val _aiMessages = MutableStateFlow(loadAiMessages())
     val aiMessages: StateFlow<List<AiMessage>> = _aiMessages.asStateFlow()
 
@@ -512,9 +474,6 @@ class LauncherPreferences(context: Context) {
         prefs.getString(KEY_AI_MODEL, AiClient.DEFAULT_MODEL) ?: AiClient.DEFAULT_MODEL
     )
     val aiModel: StateFlow<String> = _aiModel.asStateFlow()
-
-    private val _bannerNotifications = MutableStateFlow(prefs.getBoolean(KEY_BANNER_NOTIFY, true))
-    val bannerNotifications: StateFlow<Boolean> = _bannerNotifications.asStateFlow()
 
     // Calendar events the user cleared. Keyed by "<kind>:<id>:<dayStartMillis>" so a cleared
     // item stays hidden on that day only, and reappears if its date is moved.
@@ -793,16 +752,14 @@ class LauncherPreferences(context: Context) {
     /** The stored profile, or its built-in default when nothing is stored. */
     fun botProfile(id: String): BotProfile {
         _botProfiles.value.firstOrNull { it.id == id }?.let { return it }
-        return when (id) {
-            "whatsapp" -> BotProfile.whatsappDefault()
-            else -> BotProfile.smsDefault()
-        }
+        return BotProfile.whatsappDefault()
     }
 
     private fun botProfileToJson(p: BotProfile): JSONObject = JSONObject().apply {
         put("id", p.id)
         put("title", p.title)
-        put("channel", p.channel)
+        put("channels", JSONArray().apply { p.channels.forEach { put(it) } })
+        put("suggestImportant", p.suggestImportant)
         put("enabled", p.enabled)
         put("apiKey", p.apiKey)
         put("model", p.model)
@@ -825,8 +782,13 @@ class LauncherPreferences(context: Context) {
         // v1.24.0 migration: old profiles stored no channel — it follows the
         // id — and their titles were "Study Bot (SMS)" / "Personal Auto-Reply
         // Bot (WhatsApp)"; shorten those to the user-facing bot names.
-        val channel = o.optString("channel", "").ifBlank {
-            if (id == "whatsapp") BotChannel.WHATSAPP else BotChannel.SMS
+        // v1.29.0: one unified bot — channels is a set now. Old stored
+        // profiles carry a single "channel" string; that becomes a
+        // one-element set, and anything without a channel answers on both.
+        val channels: Set<String> = o.optJSONArray("channels")?.let { arr ->
+            List(arr.length()) { arr.optString(it, "") }.filter { it.isNotBlank() }.toSet()
+        } ?: o.optString("channel", "").let {
+            if (it.isBlank()) setOf(BotChannel.SMS, BotChannel.WHATSAPP) else setOf(it)
         }
         val title = when (o.optString("title", "")) {
             "Study Bot (SMS)" -> "Study Bot"
@@ -836,7 +798,7 @@ class LauncherPreferences(context: Context) {
         return BotProfile(
             id = id,
             title = title,
-            channel = channel,
+            channels = channels,
             enabled = o.optBoolean("enabled", false),
             apiKey = o.optString("apiKey", ""),
             model = o.optString("model", ""),
@@ -847,13 +809,14 @@ class LauncherPreferences(context: Context) {
             dailyLimit = o.optInt("dailyLimit", 50),
             contacts = strings("contacts"),
             pausedContacts = strings("pausedContacts"),
+            suggestImportant = o.optBoolean("suggestImportant", true),
             createdAtMillis = o.optLong("createdAtMillis", 0L)
         )
     }
 
     private fun loadBotProfiles(): List<BotProfile> {
         val raw = prefs.getString(KEY_BOT_PROFILES, null)
-            ?: return listOf(BotProfile.smsDefault(), BotProfile.whatsappDefault())
+            ?: return listOf(BotProfile.whatsappDefault())
         return try {
             val array = JSONArray(raw)
             val list = mutableListOf<BotProfile>()
@@ -861,9 +824,9 @@ class LauncherPreferences(context: Context) {
                 val p = botProfileFromJson(array.getJSONObject(i))
                 if (p.id.isNotBlank()) list.add(p)
             }
-            if (list.isEmpty()) listOf(BotProfile.smsDefault(), BotProfile.whatsappDefault()) else list
+            if (list.isEmpty()) listOf(BotProfile.whatsappDefault()) else list
         } catch (_: Exception) {
-            listOf(BotProfile.smsDefault(), BotProfile.whatsappDefault())
+            listOf(BotProfile.whatsappDefault())
         }
     }
 
@@ -1047,10 +1010,12 @@ class LauncherPreferences(context: Context) {
                 list.add(
                     BotMemoryItem(
                         id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
-                        // v1.25.0 migration: memory saved before bots had ids
-                        // (blank profileId) belonged to the one SMS bot — it
-                        // now belongs to "sms", so it is not silently lost.
-                        profileId = o.optString("profileId", "").ifBlank { "sms" },
+                        // v1.29.0 migration: memory saved before bots had ids
+                        // (blank profileId) — and the deleted "sms" bot's
+                        // rows — belong to the unified bot now.
+                        profileId = o.optString("profileId", "").let {
+                            if (it.isBlank() || it == "sms") BotProfile.UNIFIED_ID else it
+                        },
                         phone = o.optString("phone", ""),
                         text = text,
                         addedByUser = o.optBoolean("addedByUser", false),
@@ -1510,167 +1475,6 @@ class LauncherPreferences(context: Context) {
         saveGoals(current)
     }
 
-    // ---- Countdowns (v1.21.0) ----
-
-    fun saveCountdowns(list: List<CountdownItem>) {
-        val array = JSONArray()
-        for (item in list) {
-            array.put(
-                JSONObject().apply {
-                    put("id", item.id)
-                    put("title", item.title)
-                    put("targetMillis", item.targetMillis)
-                    put("note", item.note)
-                    put("colorIndex", item.colorIndex)
-                    put("createdByAi", item.createdByAi)
-                    put("createdAtMillis", item.createdAtMillis)
-                }
-            )
-        }
-        prefs.edit().putString(KEY_COUNTDOWNS, array.toString()).apply()
-        _countdowns.value = list
-    }
-
-    fun addCountdown(item: CountdownItem) {
-        saveCountdowns(_countdowns.value + item)
-    }
-
-    fun updateCountdown(item: CountdownItem) {
-        saveCountdowns(_countdowns.value.map { if (it.id == item.id) item else it })
-    }
-
-    fun deleteCountdown(id: String) {
-        saveCountdowns(_countdowns.value.filterNot { it.id == id })
-    }
-
-    private fun loadCountdowns(): List<CountdownItem> {
-        val raw = prefs.getString(KEY_COUNTDOWNS, null) ?: return emptyList()
-        return try {
-            val array = JSONArray(raw)
-            val list = mutableListOf<CountdownItem>()
-            for (i in 0 until array.length()) {
-                val o = array.getJSONObject(i)
-                val title = o.optString("title", "")
-                if (title.isBlank()) continue
-                list.add(
-                    CountdownItem(
-                        id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
-                        title = title,
-                        targetMillis = o.optLong("targetMillis", 0L),
-                        note = o.optString("note", ""),
-                        colorIndex = o.optInt("colorIndex", 0),
-                        createdByAi = o.optBoolean("createdByAi", false),
-                        createdAtMillis = o.optLong("createdAtMillis", 0L)
-                    )
-                )
-            }
-            list
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
-
-    // ---- Banners (v1.21.0) ----
-
-    fun saveBanners(list: List<AiBanner>) {
-        val array = JSONArray()
-        for (banner in list) {
-            array.put(
-                JSONObject().apply {
-                    put("id", banner.id)
-                    put("title", banner.title)
-                    put("body", banner.body)
-                    put("colorKey", banner.colorKey)
-                    put("createdByAi", banner.createdByAi)
-                    put("createdAtMillis", banner.createdAtMillis)
-                }
-            )
-        }
-        prefs.edit().putString(KEY_BANNERS, array.toString()).apply()
-        _aiBanners.value = list
-    }
-
-    fun addBanner(banner: AiBanner, makeActive: Boolean = true) {
-        saveBanners(listOf(banner) + _aiBanners.value)
-        if (makeActive) setHomeBanner(banner.id, true)
-    }
-
-    fun deleteBanner(id: String) {
-        saveBanners(_aiBanners.value.filterNot { it.id == id })
-        if (_activeBannerId.value == id) setActiveBanner("")
-        setHomeBanner(id, false)
-    }
-
-    fun setActiveBanner(id: String) {
-        prefs.edit().putString(KEY_ACTIVE_BANNER, id).apply()
-        _activeBannerId.value = id
-        if (id.isNotBlank()) setHomeBanner(id, true)
-    }
-
-    // ---- Home banners, plural (v1.22.0) ----
-
-    fun saveHomeBannerIds(ids: List<String>) {
-        val array = JSONArray()
-        ids.distinct().forEach { array.put(it) }
-        prefs.edit().putString(KEY_HOME_BANNER_IDS, array.toString()).apply()
-        _homeBannerIds.value = ids.distinct()
-    }
-
-    /** Puts a banner on Home (true) or takes just that one off Home (false). */
-    fun setHomeBanner(id: String, onHome: Boolean) {
-        val current = _homeBannerIds.value.toMutableList()
-        if (onHome) {
-            if (id !in current) current.add(0, id)
-        } else {
-            current.remove(id)
-        }
-        saveHomeBannerIds(current)
-    }
-
-    /** The X on one Home banner: it leaves Home but stays in the banner list. */
-    fun dismissHomeBanner(id: String) = setHomeBanner(id, false)
-
-    private fun loadHomeBannerIds(): List<String> {
-        val raw = prefs.getString(KEY_HOME_BANNER_IDS, null)
-        if (raw != null) {
-            return try {
-                val array = JSONArray(raw)
-                List(array.length()) { array.optString(it, "") }.filter { it.isNotBlank() }
-            } catch (_: Exception) {
-                emptyList()
-            }
-        }
-        // First run after the v1.22.0 update: keep the one old Home banner.
-        val old = prefs.getString(KEY_ACTIVE_BANNER, "") ?: ""
-        return if (old.isBlank()) emptyList() else listOf(old)
-    }
-
-    private fun loadBanners(): List<AiBanner> {
-        val raw = prefs.getString(KEY_BANNERS, null) ?: return emptyList()
-        return try {
-            val array = JSONArray(raw)
-            val list = mutableListOf<AiBanner>()
-            for (i in 0 until array.length()) {
-                val o = array.getJSONObject(i)
-                val title = o.optString("title", "")
-                if (title.isBlank()) continue
-                list.add(
-                    AiBanner(
-                        id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
-                        title = title,
-                        body = o.optString("body", ""),
-                        colorKey = AiBannerColors.fromKey(o.optString("colorKey")),
-                        createdByAi = o.optBoolean("createdByAi", false),
-                        createdAtMillis = o.optLong("createdAtMillis", 0L)
-                    )
-                )
-            }
-            list
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
-
     // ---- AI chat and its settings (v1.21.0) ----
 
     fun addAiMessage(message: AiMessage) {
@@ -1817,11 +1621,9 @@ class LauncherPreferences(context: Context) {
     }
 
     private fun autoShareToJson(share: AiAutoShare): JSONObject = JSONObject().apply {
-        put("countdowns", share.countdowns)
         put("tasks", share.tasks)
         put("study", share.study)
         put("alerts", share.alerts)
-        put("banners", share.banners)
         put("goals", share.goals)
         put("popups", share.popups)
     }
@@ -1829,11 +1631,9 @@ class LauncherPreferences(context: Context) {
     private fun autoShareFromJson(o: JSONObject?): AiAutoShare {
         if (o == null) return AiAutoShare()
         return AiAutoShare(
-            countdowns = o.optBoolean("countdowns", true),
             tasks = o.optBoolean("tasks", true),
             study = o.optBoolean("study", true),
             alerts = o.optBoolean("alerts", false),
-            banners = o.optBoolean("banners", false),
             goals = o.optBoolean("goals", false),
             popups = o.optBoolean("popups", false)
         )
@@ -1934,11 +1734,6 @@ class LauncherPreferences(context: Context) {
         val cleaned = AiClient.normaliseModel(model)
         prefs.edit().putString(KEY_AI_MODEL, cleaned).apply()
         _aiModel.value = cleaned
-    }
-
-    fun setBannerNotifications(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_BANNER_NOTIFY, enabled).apply()
-        _bannerNotifications.value = enabled
     }
 
     // ---- Calendar: cleared events ----
@@ -2365,6 +2160,7 @@ class LauncherPreferences(context: Context) {
                 put("content", item.content)
                 put("category", item.category)
                 item.reminderMillis?.let { put("reminderMillis", it) }
+                item.targetDateMillis?.let { put("targetDateMillis", it) }
                 put("repeat", item.repeat.name)
                 put("pinned", item.pinned)
                 put("archived", item.archived)
@@ -2562,6 +2358,7 @@ class LauncherPreferences(context: Context) {
                         content = obj.getString("content"),
                         category = obj.optString("category", ""),
                         reminderMillis = if (obj.has("reminderMillis")) obj.optLong("reminderMillis") else null,
+                        targetDateMillis = if (obj.has("targetDateMillis")) obj.optLong("targetDateMillis") else null,
                         repeat = runCatching { RepeatRule.valueOf(obj.optString("repeat", "NONE")) }
                             .getOrDefault(RepeatRule.NONE),
                         pinned = obj.optBoolean("pinned", false),
@@ -3326,6 +3123,10 @@ class LauncherPreferences(context: Context) {
                 }
             }
             editor.apply()
+            // v1.29.0: a restore re-inserts the deleted banner/countdown/
+            // suggestion keys verbatim, so the migration runs forced here
+            // even if it already ran once on this install.
+            applyMigrationV129(force = true)
             reloadAll()
             true
         } catch (_: Exception) {
@@ -3382,11 +3183,8 @@ class LauncherPreferences(context: Context) {
         _focusTaskId.value = prefs.getString(KEY_FOCUS_TASK, null)
         _focusEndsAtMillis.value = prefs.getLong(KEY_FOCUS_END, 0L)
         _focusMinutes.value = prefs.getInt(KEY_FOCUS_MINUTES, 0)
-        // v1.21.0: countdowns, banners and the AI chat travel in a backup too.
-        _countdowns.value = loadCountdowns()
-        _aiBanners.value = loadBanners()
-        _activeBannerId.value = prefs.getString(KEY_ACTIVE_BANNER, "") ?: ""
-        _homeBannerIds.value = loadHomeBannerIds()
+        // v1.29.0: countdowns and banners are gone — their data migrates
+        // to Alerts in applyMigrationV129().
         _aiMessages.value = loadAiMessages()
         _aiSessions.value = loadAiSessions()
         _activeAiSessionId.value = prefs.getString(KEY_ACTIVE_AI_SESSION, "") ?: ""
@@ -3395,7 +3193,6 @@ class LauncherPreferences(context: Context) {
         _aiApiKey.value = prefs.getString(KEY_AI_API_KEY, "") ?: ""
         _aiModel.value = prefs.getString(KEY_AI_MODEL, AiClient.DEFAULT_MODEL)
             ?: AiClient.DEFAULT_MODEL
-        _bannerNotifications.value = prefs.getBoolean(KEY_BANNER_NOTIFY, true)
         _studyCourses.value = loadStudyCourses()
         _timeTable.value = loadTimeTable()
         _flashcardBank.value = loadFlashcardBank()
@@ -3415,15 +3212,8 @@ class LauncherPreferences(context: Context) {
         _focusSessions.value = loadFocusSessions()
         _aiContents.value = loadAiContents()
         _notificationTexts.value = loadNotificationTexts()
-        // v1.27.0: Smart App Suggestion mode, manual windows and launch
-        // history travel in a backup too.
-        _suggestionMode.value = runCatching {
-            SuggestionMode.valueOf(prefs.getString(KEY_SUGGESTION_MODE, "AUTO") ?: "AUTO")
-        }.getOrDefault(SuggestionMode.AUTO)
-        _suggestionWindows.value = loadSuggestionWindows()
-        _suggestionLaunches.value = loadSuggestionLaunches()
-        // v1.28.0: suggestion on/off + the native Recharge / Expense data.
-        _suggestionsEnabled.value = prefs.getBoolean(KEY_SUGGESTIONS_ENABLED, true)
+        // v1.28.0: the native Recharge / Expense data travels in a backup too.
+        // (Smart App Suggestion left in v1.29.0 — nothing to reload.)
         _rechargeMembers.value = loadRechargeMembers()
         _expenseState.value = loadExpenseState()
     }
@@ -3477,14 +3267,10 @@ class LauncherPreferences(context: Context) {
         private const val KEY_FOCUS_END = "today_focus_end"
         private const val KEY_FOCUS_MINUTES = "today_focus_minutes"
 
-        // v1.21.0: countdowns, banners, the AI chat and its settings. The API key
+        // v1.21.0: the AI chat and its settings. The API key
         // is the user's own and never leaves the phone except in a request to
         // Gemini — and it is written into a backup only because a backup is the
         // user's own file.
-        private const val KEY_COUNTDOWNS = "countdowns_data"
-        private const val KEY_BANNERS = "ai_banners_data"
-        private const val KEY_ACTIVE_BANNER = "ai_active_banner_id"
-        private const val KEY_HOME_BANNER_IDS = "ai_home_banner_ids"
         private const val KEY_AI_CHAT = "ai_chat_history"
         private const val KEY_AI_SESSIONS = "ai_chat_sessions"
         private const val KEY_ACTIVE_AI_SESSION = "ai_active_session_id"
@@ -3492,7 +3278,6 @@ class LauncherPreferences(context: Context) {
         private const val KEY_AI_ENABLED = "ai_enabled"
         private const val KEY_AI_API_KEY = "ai_api_key"
         private const val KEY_AI_MODEL = "ai_model"
-        private const val KEY_BANNER_NOTIFY = "ai_banner_notify"
 
         // v1.23.0: Auto-Reply Bot (SMS + WhatsApp), Home widget visibility and
         // launcher aliases. All ride in a backup like the other bot/AI data.
@@ -3513,25 +3298,17 @@ class LauncherPreferences(context: Context) {
         private const val KEY_AI_CONTENTS = "ai_contents_v125"
         private const val KEY_NOTIFICATION_TEXTS = "notification_texts_v125"
 
-        // v1.27.0: Smart App Suggestion — mode, manual time windows and the
-        // offline per-package per-hour launch counts. All ride in a backup
-        // like every other preference (exportAllData dumps prefs.all).
-        private const val KEY_SUGGESTION_MODE = "suggestion_mode_v127"
-        private const val KEY_SUGGESTION_WINDOWS = "suggestion_windows_v127"
-        private const val KEY_SUGGESTION_LAUNCHES = "suggestion_launches_v127"
-
-        // v1.28.0: Smart Suggestion on/off, the one-time WebView → native
-        // migration flag, the forced-on Date/Time widget defaults, and the
-        // native Recharge / Expense data (same JSON shapes the HTML apps
-        // stored in WebView localStorage).
-        private const val KEY_SUGGESTIONS_ENABLED = "suggestions_enabled_v128"
+        // v1.28.0: the one-time WebView → native migration flag, the
+        // forced-on Date/Time widget defaults, and the native Recharge /
+        // Expense data (same JSON shapes the HTML apps stored in WebView
+        // localStorage).
+        // v1.29.0: Banners/Countdowns → Alerts, Smart Suggestion removal
+        // and the "sms" bot purge (see applyMigrationV129).
+        private const val KEY_MIGRATION_V129 = "migration_applied_v129"
         private const val KEY_WEBAPP_MIGRATION_DONE = "webapp_migration_done_v128"
         private const val KEY_WIDGET_DEFAULTS_V128 = "widget_defaults_applied_v128"
         private const val KEY_RECHARGE_MEMBERS = "recharge_members_v128"
         private const val KEY_EXPENSE_STATE = "expense_state_v128"
-
-        /** Launch-history cap (v1.27.0): only the busiest hour buckets are kept. */
-        private const val MAX_SUGGESTION_LAUNCH_BUCKETS = 300
 
         /** AI-made content cap (v1.25.0): only the newest blocks are kept. */
         const val MAX_AI_CONTENTS = 100

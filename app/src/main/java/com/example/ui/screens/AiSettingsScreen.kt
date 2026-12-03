@@ -56,7 +56,7 @@ private val MODEL_PRESETS = listOf(
 
 /**
  * AI setup (v1.21.0): the on/off switch, the user's own Gemini key, the model
- * name (a preset or typed by hand) and the banner-notification toggle.
+ * name (a preset or typed by hand).
  * v1.22.0: the default model for new chats (each chat can override it), and a
  * door to AI Memory.
  */
@@ -70,7 +70,6 @@ fun AiSettingsScreen(
     val enabled by viewModel.aiEnabled.collectAsState()
     val savedKey by viewModel.aiApiKey.collectAsState()
     val savedModel by viewModel.aiModel.collectAsState()
-    val bannerNotify by viewModel.bannerNotifications.collectAsState()
     val testResult by viewModel.aiTestResult.collectAsState()
 
     var keyText by remember { mutableStateOf(savedKey) }
@@ -121,7 +120,7 @@ fun AiSettingsScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("AI on", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                         Text(
-                            text = if (enabled) "Chat, banners, countdowns aur cards chal rahe hain"
+                            text = if (enabled) "Chat, alerts aur cards chal rahe hain"
                             else "Off — app bilkul offline rehta hai",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
@@ -233,38 +232,6 @@ fun AiSettingsScreen(
             }
 
             Spacer(modifier = Modifier.height(8.dp))
-
-            // Banner notifications
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                )
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Banner notifications", fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                        Text(
-                            text = "AI ka banaya banner notification me bhi aaye",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-                        )
-                    }
-                    Switch(
-                        checked = bannerNotify,
-                        onCheckedChange = { viewModel.setBannerNotifications(it) },
-                        modifier = Modifier.testTag("ai_banner_notify_switch")
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
 
             // AI Memory (v1.22.0): what the AI remembers about the user.
             Card(

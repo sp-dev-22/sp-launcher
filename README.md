@@ -4,7 +4,7 @@ A lightweight, student-focused Android launcher built with Kotlin and Jetpack Co
 
 SP Launcher replaces your home screen with a simple three-page layout — Settings on the
 left, Home in the center, App Drawer on the right — and keeps study close at hand: a study
-planner, goals tracker, flashcard reminders, exam countdowns, banners and an optional AI
+planner, goals tracker, flashcard reminders, exam countdowns and an optional AI
 assistant, all designed to stay smooth on low-RAM phones.
 
 **Private by design.** SP Launcher has no analytics, no ads and no account. It has exactly
@@ -38,10 +38,6 @@ nothing ever leaves your phone.
   shows "12 din baaki" beside it. Any number of countdowns, one per swipeable page on
   the Home card, finished ones kept at the bottom of the list, greyed out. Dates are typed as
   dd/mm/yyyy (or dd-mm-yyyy, or yyyy-mm-dd) with four quick chips for the usual gaps.
-- **Banners** — short messages that can live on Home, in the banner list, or arrive as a
-  notification. The AI chat writes them; you can write your own too, in one of six
-  colours. Several banners can sit on Home at once, swiped one per page; the X on a page
-  only takes that banner off Home — it stays in the list.
 - **AI Chat (optional, off by default)** — a Gemini chat inside the launcher for study
   plans, doubts and motivation. You bring your own API key (Settings > AI Assistant), pick
   a model from the presets or type any model name, and test the connection in one tap.
@@ -51,9 +47,9 @@ nothing ever leaves your phone.
   history; attach text files to a turn; keep an editable AI Memory. The conversation is
   stored on the phone.
 - **AI setup for the app** — the same chat can *build* things: say "RRB exam ka countdown
-  banao", "ek motivation banner banao", "GK ke 5 flashcards banao", "kal Maths ka task
-  banao" ya "ek alert banao" and the launcher creates the countdown, the banner (Home
-  card + list + notification), the cards in a new Study Popups deck, the task, the alert,
+  banao", "GK ke 5 flashcards banao", "kal Maths ka task
+  banao" ya "ek alert banao" and the launcher creates the countdown,
+  the cards in a new Study Popups deck, the task, the alert,
   the study task or the goal. Nothing is applied without asking, and every value is
   validated before it is stored. Each chat chooses which data Gemini gets automatically;
   data the AI was not sent, it can ask for by name and the app sends it in the next turn.
@@ -71,10 +67,10 @@ nothing ever leaves your phone.
   flashcards, and a timed, scored test with a result. Saved on the phone, so they survive
   a restart.
 - **AI saves into more of the app** — Study Popups, Checklist, AI Memory, notification
-  texts and Focus sessions, on top of the countdowns, banners, tasks, alerts, study tasks
+  texts and Focus sessions, on top of the countdowns, tasks, alerts, study tasks
   and goals it already made. No new permission — it reuses the storage that is already there.
 - **Notification Texts** — every notification kind (Study Manager reminders and deadlines,
-  Study Popups, Alerts, Checklist, Tasks, AI-made content, AI banners, Bhai se baat) gets
+  Study Popups, Alerts, Checklist, Tasks, AI-made content, Bhai se baat) gets
   an editable default text plus alternate texts. The same notification arrives with
   different text at different times of day. "{title}" is replaced with the item's title.
   Nothing set means the old text, unchanged.
@@ -145,15 +141,16 @@ nothing ever leaves your phone.
   Rainbow included. The Rainbow theme offers light animations
   (lamps, rockets and stars) that are off by default, show only on the Home
   screen, and pause automatically when Battery Saver is on.
-- **Widgets** — exactly eleven Home widgets, each switched on or off from the Widgets
-  sheet, in this order: Date, Time, Date Opens, Study Manager, Tasks, Alerts, Checklist,
-  Goals, Banners, Countdowns, Progress. Tapping the Clock opens the system Clock
+- **Widgets** — exactly eight Home widgets, each switched on or off from its own app's
+  ⋮ menu, in this order: Date, Time, Date Opens, Study Manager, Alerts, Checklist,
+  Goals, Progress. (v1.29.0: the Countdowns and Banners widgets are gone with those
+  features — their data lives in Alerts now.) Tapping the Clock opens the system Clock
   app; tapping the Date opens the in-app Calendar — or the system Calendar app, if
   that is what "Date opens" is set to in the Widgets sheet. Each feature can also get
   its own launcher entry from the same sheet.
-- **Apps tab** — Settings > Apps holds exactly eleven apps, in this order: Study Manager,
-  Study Popups, Goals, Alerts, Checklist, Countdowns, Banners, Progress, Ai Auto Reply,
-  Ai Chats, Focus.
+- **Apps tab** — Settings > Apps holds exactly twelve apps, in this order: Study Manager,
+  Study Popups, Goals, Alerts, Checklist, Progress, Ai Auto Reply, Ai Chats, Focus,
+  Mobile Recharge Manager, Expense Manager, QR Scanner.
 - **Backup & Restore** — export and import everything as a single JSON file, plus an
   optional daily automatic backup into a folder you pick. If auto-backup is on but its
   folder is missing or no longer accessible, Settings and the Backup screen say so
@@ -199,6 +196,24 @@ Each file is JSON — either a plain list, or an object with a `cards` list:
 
 `front` is required. Give `back` for the answer, or `options` + `correct` (1-based) for an
 MCQ and the back is filled in as `Answer: 1) Jupiter`. `q`/`a` are accepted as aliases.
+
+## What's new in 1.29.0
+
+- **Banners removed, migrated to Alerts**: the Banners feature is gone — no banner
+  list, no Home banner card, no banner notifications. Existing banners move into
+  Alerts automatically on update (and on backup restore too).
+- **Smart App Suggestion removed**: the "SUGGESTED FOR YOU" 3rd row, its Usage Access
+  permission and its Settings screen are gone. Favorites are back to 2 rows / 10 slots.
+- **Countdowns merged into Alerts**: countdowns now live inside Alerts with a target
+  date and days-left ("N din baaki"), instead of a separate app. Old countdowns become
+  dated alerts automatically, on update and on backup restore.
+- **Auto Reply bot ab ek hi hai**: WhatsApp aur Messages dono par wahi bot jawab deta
+  hai — ek hi memory, prompt aur contacts. Alag Study Bot hata diya gaya.
+- **Bot smart-save**: bot zaroori baat ("kal 10 baje test hai") Pending me dikhata hai —
+  Save, Save+Alert ya Ignore tum chunoge. Bina tumhari haan ke kuch save nahi hota.
+- **Naya app: QR Scanner**: QR code scan karo — text ya link copy, open ya share karo.
+- **12 apps, 9 settings**: Study Popups, Checklist, Recharge Manager aur Expense Manager
+  waise hi alag-alag hain — kuch aur merge nahi kiya gaya.
 
 ## What's new in 1.28.1 (crash hotfix)
 

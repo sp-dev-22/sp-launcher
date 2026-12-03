@@ -84,7 +84,7 @@ fun NotificationTextsScreen(
                 .padding(horizontal = 16.dp)
         ) {
             Text(
-                text = "Har notification ka default text badlo, ya kai alternate texts likho — wahi notification subah, dopahar, shaam aur raat me alag-alag text ke saath aayega. \"{title}\" likho to wahan us cheez ka naam aa jayega (task, alert ya banner ka title). Kuch na likha ho to purana text hi aata hai.",
+                text = "Har notification ka default text badlo, ya kai alternate texts likho — wahi notification subah, dopahar, shaam aur raat me alag-alag text ke saath aayega. \"{title}\" likho to wahan us cheez ka naam aa jayega (task, alert ya study popup ka title). Kuch na likha ho to purana text hi aata hai.",
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
             )

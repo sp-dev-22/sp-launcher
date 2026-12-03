@@ -1,0 +1,325 @@
+package com.example.ui.screens
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.google.android.gms.common.api.ApiException
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * QR Scanner (v1.29.0): scans a QR code with Google Play Services'
+ * code scanner — no CAMERA permission and no camera code of our own,
+ * the scanner UI is Google's. Shows the scanned text/link with Copy /
+ * Open link / Share, and keeps a small local scan history.
+ *
+ * History lives in its own SharedPreferences file ("sp_launcher_qr",
+ * key [QrScanHistory.KEY_HISTORY], newest first, capped at 50) — kept
+ * out of LauncherPreferences on purpose, so no other worker's storage
+ * changes touch it.
+ */
+@Composable
+fun QrScannerScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+
+    var lastResult by remember { mutableStateOf<String?>(null) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var history by remember { mutableStateOf(QrScanHistory.load(context)) }
+
+    fun startScan() {
+        status = null
+        GmsBarcodeScanning.getClient(context)
+            .startScan()
+            .addOnSuccessListener { barcode ->
+                val text = barcode.rawValue
+                if (text.isNullOrBlank()) {
+                    status = "Kuch scan nahi hua — dobara try karein."
+                    return@addOnSuccessListener
+                }
+                lastResult = text
+                history = QrScanHistory.add(context, text)
+            }
+            .addOnFailureListener { error ->
+                status = if (error is ApiException) {
+                    // Play Services missing, outdated or disabled: the
+                    // scanner cannot run on this phone.
+                    "QR scan ke liye Google Play Services chahiye — is phone par Play Services available nahi hai ya update chahiye."
+                } else {
+                    "Scan nahi ho paya — dobara try karein."
+                }
+            }
+    }
+
+    fun copy(text: String) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("QR scan", text))
+        Toast.makeText(context, "Copy ho gaya", Toast.LENGTH_SHORT).show()
+    }
+
+    fun openLink(text: String) {
+        val url = text.trim()
+        if (!url.startsWith("http://") && !url.startsWith("https://")) {
+            Toast.makeText(context, "Ye link nahi hai", Toast.LENGTH_SHORT).show()
+            return
+        }
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    }
+
+    fun share(text: String) {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        context.startActivity(Intent.createChooser(intent, "Share karein"))
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 18.dp)
+            .testTag("qr_scanner_screen")
+    ) {
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack, modifier = Modifier.testTag("qr_scanner_back_btn")) {
+                    Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                }
+                Text(
+                    text = "QR Scanner",
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
+                )
+            }
+
+            Text(
+                text = "QR code scan karein — text ya link milega, jise copy, open ya share kar sakte hain. Camera permission ki zaroorat nahi hai.",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Button(
+                onClick = { startScan() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("qr_scanner_scan_btn")
+            ) {
+                Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Scan QR Code")
+            }
+
+            status?.let {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = it,
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+        }
+
+        lastResult?.let { result ->
+            item {
+                Spacer(modifier = Modifier.height(16.dp))
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    )
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text("Scan result", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(text = result, fontSize = 14.sp)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row {
+                            TextButton(onClick = { copy(result) }) {
+                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Copy")
+                            }
+                            if (result.trim().startsWith("http://") || result.trim().startsWith("https://")) {
+                                TextButton(onClick = { openLink(result) }) {
+                                    Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Open link")
+                                }
+                            }
+                            TextButton(onClick = { share(result) }) {
+                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Share")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (history.isNotEmpty()) {
+            item {
+                Spacer(modifier = Modifier.height(18.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "SCAN HISTORY (${history.size})",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.sp),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = {
+                        QrScanHistory.clear(context)
+                        history = emptyList()
+                        lastResult = null
+                    }) {
+                        Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Clear")
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+            }
+            items(history, key = { it.atMillis.toString() + it.text.hashCode() }) { entry ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .clickable { lastResult = entry.text }
+                        .testTag("qr_history_row"),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                    )
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        Text(
+                            text = entry.text,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 2
+                        )
+                        Text(
+                            text = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
+                                .format(Date(entry.atMillis)),
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Spacer(modifier = Modifier.height(30.dp))
+        }
+    }
+}
+
+/** One past scan. */
+data class QrScanEntry(val text: String, val atMillis: Long)
+
+/** The scan history store: its own prefs file, newest first, capped at 50. */
+object QrScanHistory {
+    private const val PREFS = "sp_launcher_qr"
+    const val KEY_HISTORY = "qr_history_v129"
+    const val MAX_HISTORY = 50
+
+    fun load(context: Context): List<QrScanEntry> {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_HISTORY, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            buildList {
+                for (i in 0 until array.length()) {
+                    val obj = array.getJSONObject(i)
+                    add(QrScanEntry(text = obj.getString("text"), atMillis = obj.getLong("atMillis")))
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /** Adds one scan at the top and returns the new history. */
+    fun add(context: Context, text: String): List<QrScanEntry> {
+        val updated = (listOf(QrScanEntry(text, System.currentTimeMillis())) + load(context))
+            .distinctBy { it.text }
+            .take(MAX_HISTORY)
+        save(context, updated)
+        return updated
+    }
+
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().remove(KEY_HISTORY).apply()
+    }
+
+    private fun save(context: Context, history: List<QrScanEntry>) {
+        val array = JSONArray()
+        for (entry in history) {
+            array.put(JSONObject().apply {
+                put("text", entry.text)
+                put("atMillis", entry.atMillis)
+            })
+        }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_HISTORY, array.toString()).apply()
+    }
+}

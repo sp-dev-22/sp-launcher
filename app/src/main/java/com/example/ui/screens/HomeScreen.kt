@@ -33,10 +33,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AlertItem
-import com.example.data.model.AiBanner
 import com.example.data.model.AppGroup
 import com.example.data.model.AppInfo
-import com.example.data.model.CountdownItem
 import com.example.data.model.GoalItem
 import com.example.data.model.StudyDueItem
 import com.example.data.model.StudyProgress
@@ -44,19 +42,13 @@ import com.example.data.model.TaskItem
 import com.example.ui.anim.DiwaliAnimationLayer
 import com.example.ui.components.AlertsWidget
 import com.example.ui.components.ClockWidget
-import com.example.ui.components.CountdownCard
 import com.example.ui.components.FavoritesBar
 import com.example.ui.components.RainbowFavoritesDivider
 import com.example.ui.components.GoalsWidget
-import com.example.ui.components.HomeBannersPager
 import com.example.ui.components.LoadingIndicator
 import com.example.ui.components.ProgressBarsCard
-import com.example.ui.components.RedSuggestionDivider
 import com.example.ui.components.StudyDueWidget
-import com.example.ui.components.SuggestionPermissionCard
-import com.example.ui.components.SuggestionRow
 import com.example.ui.components.TasksWidget
-import com.example.data.model.SuggestionItem
 import com.example.util.ProgressCalc
 
 @Composable
@@ -114,25 +106,10 @@ fun HomeScreen(
     // true shows 2 rows of 5 (10 slots). Toggled by the rainbow line.
     favoritesExpanded: Boolean = false,
     onToggleFavoritesExpanded: () -> Unit = {},
-    // v1.27.0: Smart App Suggestion — the 3rd row, 5 slots, below the
-    // favorites bar. Rows 1 and 2 never change because of it.
-    // v1.28.0: the row is gated — OFF hides it entirely, and ON without
-    // the Usage Access grant shows the prompt card instead.
-    suggestions: List<SuggestionItem> = emptyList(),
-    suggestionsEnabled: Boolean = true,
-    usageAccessGranted: Boolean = false,
-    onSuggestionClick: (SuggestionItem) -> Unit = {},
-    onOpenUsageAccessSettings: () -> Unit = {},
-    // v1.21.0: the AI banners on Home; v1.22.0: several at once, swiped.
-    homeBanners: List<AiBanner> = emptyList(),
-    onDismissBanner: (String) -> Unit = {},
-    onOpenBanners: () -> Unit = {},
-    countdowns: List<CountdownItem> = emptyList(),
-    onOpenCountdowns: () -> Unit = {},
+    // v1.29.0: Smart App Suggestion, Home banners and the Countdowns
+    // widget removed — dated alerts live in the Alerts widget now.
     // v1.23.0: widget toggles — each widget can be hidden from Home.
     showProgress: Boolean = true,
-    showBannersWidget: Boolean = true,
-    showCountdownsWidget: Boolean = true,
     showChecklist: Boolean = true,
     showPopupsRow: Boolean = true,
     modifier: Modifier = Modifier
@@ -152,11 +129,11 @@ fun HomeScreen(
                 .verticalScroll(scrollState)
                 // Room for whatever is pinned at the bottom: the favorites bar,
                 // plus the search bar above it when that is switched on, plus
-                // the rainbow line and the second favorites row when expanded,
-                // plus the suggestion row (red line + label + 1 row, ~84dp).
+                // the rainbow line and the second favorites row when expanded.
+                // (v1.29.0: the suggestion row's ~84dp is gone with it.)
                 .padding(
                     bottom = ((if (showSearchBar) 150 else 84) +
-                        (if (favoritesExpanded) 64 else 0) + 84).dp
+                        (if (favoritesExpanded) 64 else 0)).dp
                 ),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Top
@@ -178,19 +155,6 @@ fun HomeScreen(
                 )
 
 
-                // v1.22.0: every banner on Home, swiped one per page.
-                // v1.23.0: the Banners widget can be switched off in Widgets settings.
-                if (showBannersWidget && homeBanners.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    HomeBannersPager(
-                        banners = homeBanners,
-                        isDarkTheme = isDarkTheme,
-                        onDismiss = onDismissBanner,
-                        onOpenBanners = onOpenBanners,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
                 // Progress Bars (v1.22.0): today, the 3 days before and the 3
                 // days after — Tasks, Study Tasks, Alerts, Checklist and Study
                 // Popups, each as done/total. This replaces the "Aaj ka Task"
@@ -207,17 +171,6 @@ fun HomeScreen(
                         onOpenStudyPopups = onOpenStudyPopups,
                         showChecklist = showChecklist,
                         showPopups = showPopupsRow,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                // v1.21.0: the nearest deadlines, as "12 din baaki".
-                // v1.23.0: the Countdowns widget can be switched off in Widgets settings.
-                if (showCountdownsWidget && countdowns.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    CountdownCard(
-                        items = countdowns,
-                        onOpen = onOpenCountdowns,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -324,26 +277,6 @@ fun HomeScreen(
                 badgeCounts = badgeCounts,
                 expanded = favoritesExpanded
             )
-            // v1.27.0: Smart App Suggestion — the 3rd row, under the
-            // favorites bar, marked by a thin red line (like the rainbow
-            // line above the bar, but red). It never moves rows 1 and 2.
-            // v1.28.0: OFF hides the row entirely; ON without Usage Access
-            // shows the prompt card instead of wrong suggestions.
-            if (suggestionsEnabled) {
-                RedSuggestionDivider()
-                if (usageAccessGranted) {
-                    SuggestionRow(
-                        suggestions = suggestions,
-                        isDarkTheme = isDarkTheme,
-                        onSuggestionClick = onSuggestionClick
-                    )
-                } else {
-                    SuggestionPermissionCard(
-                        onOpenUsageAccessSettings = onOpenUsageAccessSettings,
-                        isDarkTheme = isDarkTheme
-                    )
-                }
-            }
         }
 
         // Theme animations (v1.14.0): Home screen only, only while their own theme is

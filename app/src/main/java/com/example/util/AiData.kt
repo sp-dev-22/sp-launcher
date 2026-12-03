@@ -1,8 +1,6 @@
 package com.example.util
 
-import com.example.data.model.AiBanner
 import com.example.data.model.AlertItem
-import com.example.data.model.CountdownItem
 import com.example.data.model.FlashcardItem
 import com.example.data.model.GoalItem
 import com.example.data.model.StudyClassRef
@@ -25,8 +23,6 @@ object AiData {
         val tasks: List<TaskItem> = emptyList(),
         val alerts: List<AlertItem> = emptyList(),
         val studyClasses: List<StudyClassRef> = emptyList(),
-        val banners: List<AiBanner> = emptyList(),
-        val countdowns: List<CountdownItem> = emptyList(),
         val goals: List<GoalItem> = emptyList(),
         val cards: List<FlashcardItem> = emptyList(),
         val todayPicks: List<TaskItem> = emptyList(),
@@ -34,17 +30,10 @@ object AiData {
     )
 
     /** The types the AI may ask for, in the words the system prompt teaches it. */
-    val TYPES = listOf("countdowns", "tasks", "study", "alerts", "banners", "goals", "popups", "today")
+    val TYPES = listOf("tasks", "study", "alerts", "goals", "popups", "today")
 
     /** One type's summary, or null when the type is unknown or empty. */
     fun summaryFor(type: String, bundle: Bundle): String? = when (type) {
-        "countdowns" -> if (bundle.countdowns.isEmpty()) null else buildString {
-            appendLine("Countdowns:")
-            bundle.countdowns.take(10).forEach {
-                appendLine("- ${it.title}: ${DateText.pretty(it.targetMillis)} (${Countdowns.label(it, bundle.now)})")
-            }
-        }.trimEnd()
-
         "tasks" -> if (bundle.tasks.isEmpty()) null else buildString {
             appendLine("Checklist:")
             bundle.tasks.take(20).forEach {
@@ -68,13 +57,13 @@ object AiData {
             appendLine("Alerts:")
             bundle.alerts.filterNot { it.archived }.take(20).forEach {
                 val whenText = it.reminderMillis?.let { r -> " reminder ${DateText.pretty(r)}" }.orEmpty()
-                appendLine("- ${it.title}$whenText")
+                // v1.29.0: countdowns live here now — an alert with a target
+                // date carries its days-left line.
+                val targetText = it.targetDateMillis?.let { t ->
+                    " target ${DateText.pretty(t)} (${Countdowns.label(Countdowns.daysLeft(t, bundle.now))})"
+                }.orEmpty()
+                appendLine("- ${it.title}$whenText$targetText")
             }
-        }.trimEnd()
-
-        "banners" -> if (bundle.banners.isEmpty()) null else buildString {
-            appendLine("Banners:")
-            bundle.banners.take(10).forEach { appendLine("- ${it.title}: ${it.body}") }
         }.trimEnd()
 
         "goals" -> if (bundle.goals.isEmpty()) null else buildString {
@@ -106,11 +95,9 @@ object AiData {
     /** Summaries for the session's auto-shared types, joined for the system prompt. */
     fun autoSharedSummary(share: com.example.data.model.AiAutoShare, bundle: Bundle): String {
         val parts = mutableListOf<String>()
-        if (share.countdowns) summaryFor("countdowns", bundle)?.let { parts.add(it) }
         if (share.tasks) summaryFor("tasks", bundle)?.let { parts.add(it) }
         if (share.study) summaryFor("study", bundle)?.let { parts.add(it) }
         if (share.alerts) summaryFor("alerts", bundle)?.let { parts.add(it) }
-        if (share.banners) summaryFor("banners", bundle)?.let { parts.add(it) }
         if (share.goals) summaryFor("goals", bundle)?.let { parts.add(it) }
         if (share.popups) summaryFor("popups", bundle)?.let { parts.add(it) }
         return parts.joinToString("\n\n")

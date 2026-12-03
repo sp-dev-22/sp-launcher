@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.app.DatePickerDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +56,9 @@ import com.example.ui.components.ExactAlarmHint
 import com.example.ui.components.formatDateTime
 import com.example.ui.components.rememberDragStep
 import com.example.ui.components.showDateTimePicker
+import com.example.util.Countdowns
+import com.example.util.DateText
+import java.util.Calendar
 
 /**
  * Alerts, as a proper screen (v1.16.0): the full list, the add form, the edit dialog
@@ -80,6 +84,9 @@ fun AlertsScreen(
     var newAlertTag by remember { mutableStateOf("") }
     var newAlertReminder by remember { mutableStateOf<Long?>(null) }
     var newAlertRepeat by remember { mutableStateOf(RepeatRule.NONE) }
+    // v1.29.0: the old Countdowns feature, merged in — a target date this
+    // alert counts down to (local midnight of that day).
+    var newAlertTargetDate by remember { mutableStateOf<Long?>(null) }
 
     var editingAlert by remember { mutableStateOf<AlertItem?>(null) }
 
@@ -188,6 +195,29 @@ fun AlertsScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
+                    // v1.29.0: target date (countdown) — the day this alert
+                    // counts down to. Shown on the card as "12 din baaki".
+                    Text("Target date (countdown)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text(
+                        text = newAlertTargetDate?.let {
+                            "${DateText.pretty(it)} (${Countdowns.label(Countdowns.daysLeft(it))})"
+                        } ?: "Not set",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                    )
+                    Row {
+                        TextButton(onClick = {
+                            showTargetDatePicker(context, newAlertTargetDate) { newAlertTargetDate = it }
+                        }) {
+                            Text("Set target date")
+                        }
+                        if (newAlertTargetDate != null) {
+                            TextButton(onClick = { newAlertTargetDate = null }) { Text("Clear") }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
                     Button(
                         onClick = {
                             if (newAlertTitle.isNotBlank()) {
@@ -197,7 +227,8 @@ fun AlertsScreen(
                                         content = newAlertContent.trim(),
                                         category = newAlertTag.trim(),
                                         reminderMillis = newAlertReminder,
-                                        repeat = if (newAlertReminder != null) newAlertRepeat else RepeatRule.NONE
+                                        repeat = if (newAlertReminder != null) newAlertRepeat else RepeatRule.NONE,
+                                        targetDateMillis = newAlertTargetDate
                                     )
                                 )
                                 newAlertTitle = ""
@@ -205,6 +236,7 @@ fun AlertsScreen(
                                 newAlertTag = ""
                                 newAlertReminder = null
                                 newAlertRepeat = RepeatRule.NONE
+                                newAlertTargetDate = null
                             }
                         },
                         modifier = Modifier
@@ -304,6 +336,20 @@ fun AlertsScreen(
                                 Text(
                                     text = formatDateTime(millis),
                                     fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                        // v1.29.0: countdown line — target date + days left.
+                        alert.targetDateMillis?.let { target ->
+                            Row(
+                                modifier = Modifier.padding(top = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${DateText.pretty(target)} · ${Countdowns.label(Countdowns.daysLeft(target))}",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             }
@@ -429,6 +475,7 @@ private fun AlertEditDialog(
     var tag by remember { mutableStateOf(original.category) }
     var reminder by remember { mutableStateOf(original.reminderMillis) }
     var repeat by remember { mutableStateOf(original.repeat) }
+    var targetDate by remember { mutableStateOf(original.targetDateMillis) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -483,6 +530,25 @@ private fun AlertEditDialog(
                         ChoiceChip("Weekly", repeat == RepeatRule.WEEKLY) { repeat = RepeatRule.WEEKLY }
                     }
                 }
+                Spacer(modifier = Modifier.height(10.dp))
+                Text("Target date (countdown)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text(
+                    text = targetDate?.let {
+                        "${DateText.pretty(it)} (${Countdowns.label(Countdowns.daysLeft(it))})"
+                    } ?: "Not set",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                )
+                Row {
+                    TextButton(onClick = {
+                        showTargetDatePicker(context, targetDate) { targetDate = it }
+                    }) {
+                        Text("Set target date")
+                    }
+                    if (targetDate != null) {
+                        TextButton(onClick = { targetDate = null }) { Text("Clear") }
+                    }
+                }
             }
         },
         confirmButton = {
@@ -494,7 +560,8 @@ private fun AlertEditDialog(
                             content = content.trim(),
                             category = tag.trim(),
                             reminderMillis = reminder,
-                            repeat = if (reminder != null) repeat else RepeatRule.NONE
+                            repeat = if (reminder != null) repeat else RepeatRule.NONE,
+                            targetDateMillis = targetDate
                         )
                     )
                 }
@@ -502,4 +569,27 @@ private fun AlertEditDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
+}
+
+/**
+ * Date-only picker for an alert's target date (v1.29.0): picks a day and
+ * returns local midnight of that day, so "12 din baaki" counts whole days.
+ * Same DatePickerDialog the reminder picker starts from, without the time
+ * step.
+ */
+private fun showTargetDatePicker(context: android.content.Context, initial: Long?, onPicked: (Long) -> Unit) {
+    val base = Calendar.getInstance().apply { if (initial != null) timeInMillis = initial }
+    DatePickerDialog(
+        context,
+        { _, year, month, day ->
+            val picked = Calendar.getInstance().apply {
+                set(year, month, day, 0, 0, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            onPicked(picked.timeInMillis)
+        },
+        base.get(Calendar.YEAR),
+        base.get(Calendar.MONTH),
+        base.get(Calendar.DAY_OF_MONTH)
+    ).show()
 }

@@ -1,6 +1,6 @@
 package com.example.util
 
-import com.example.data.model.CountdownItem
+import com.example.data.model.AlertItem
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -9,21 +9,27 @@ import java.util.Locale
  * The countdown arithmetic (v1.21.0), free of Android types so it can be unit
  * tested. A countdown is a whole-day difference: the day of the target minus
  * today, in the local timezone.
+ *
+ * v1.29.0: the standalone Countdowns feature is merged into Alerts — a
+ * countdown is now an [AlertItem] with [AlertItem.targetDateMillis] set
+ * (local midnight of the target day). The old item-based overloads are
+ * gone; the millis overloads below are what Alerts reuses.
  */
 object Countdowns {
 
-    /** Whole days from today to the countdown's day: 0 = today, 3 = three days away, -2 = two days ago. */
+    /** Whole days from today to the target day: 0 = today, 3 = three days away, -2 = two days ago. */
     fun daysLeft(targetMillis: Long, now: Long = System.currentTimeMillis()): Long =
         DailyFocus.epochDay(targetMillis) - DailyFocus.epochDay(now)
 
-    fun daysLeft(item: CountdownItem, now: Long = System.currentTimeMillis()): Long =
-        daysLeft(item.targetMillis, now)
+    /** Whole days from today to the alert's target date, or null when it has none. */
+    fun daysLeft(alert: AlertItem, now: Long = System.currentTimeMillis()): Long? =
+        alert.targetDateMillis?.let { daysLeft(it, now) }
 
-    fun isPast(item: CountdownItem, now: Long = System.currentTimeMillis()): Boolean =
-        daysLeft(item, now) < 0
+    fun isPast(targetMillis: Long, now: Long = System.currentTimeMillis()): Boolean =
+        daysLeft(targetMillis, now) < 0
 
     /**
-     * The short line the Home card shows: "Aaj hai", "Kal", "12 din baaki",
+     * The short line the Alerts card shows: "Aaj hai", "Kal", "12 din baaki",
      * "Kal beet gaya", "3 din pehle beet gaya".
      */
     fun label(days: Long): String = when {
@@ -34,14 +40,18 @@ object Countdowns {
         else -> "${-days} din pehle beet gaya"
     }
 
-    fun label(item: CountdownItem, now: Long = System.currentTimeMillis()): String =
-        label(daysLeft(item, now))
+    fun label(targetMillis: Long, now: Long = System.currentTimeMillis()): String =
+        label(daysLeft(targetMillis, now))
 
-    /** Newest deadline first for the Home card, finished ones last. */
-    fun sortForHome(list: List<CountdownItem>, now: Long = System.currentTimeMillis()): List<CountdownItem> =
+    /**
+     * Nearest target date first for the Alerts list, finished ones last,
+     * alerts without a target date after all dated ones.
+     */
+    fun sortForHome(list: List<AlertItem>, now: Long = System.currentTimeMillis()): List<AlertItem> =
         list.sortedWith(
-            compareBy<CountdownItem> { isPast(it, now) }
-                .thenBy { it.targetMillis }
+            compareBy<AlertItem> { it.targetDateMillis == null }
+                .thenBy { it.targetDateMillis?.let { t -> isPast(t, now) } ?: false }
+                .thenBy { it.targetDateMillis ?: Long.MAX_VALUE }
         )
 }
 
