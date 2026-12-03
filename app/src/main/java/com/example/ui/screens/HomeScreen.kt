@@ -51,8 +51,11 @@ import com.example.ui.components.GoalsWidget
 import com.example.ui.components.HomeBannersPager
 import com.example.ui.components.LoadingIndicator
 import com.example.ui.components.ProgressBarsCard
+import com.example.ui.components.RedSuggestionDivider
 import com.example.ui.components.StudyDueWidget
+import com.example.ui.components.SuggestionRow
 import com.example.ui.components.TasksWidget
+import com.example.data.model.SuggestionItem
 import com.example.util.ProgressCalc
 
 @Composable
@@ -110,6 +113,10 @@ fun HomeScreen(
     // true shows 2 rows of 5 (10 slots). Toggled by the rainbow line.
     favoritesExpanded: Boolean = false,
     onToggleFavoritesExpanded: () -> Unit = {},
+    // v1.27.0: Smart App Suggestion — the 3rd row, 5 slots, below the
+    // favorites bar. Rows 1 and 2 never change because of it.
+    suggestions: List<SuggestionItem> = emptyList(),
+    onSuggestionClick: (SuggestionItem) -> Unit = {},
     // v1.21.0: the AI banners on Home; v1.22.0: several at once, swiped.
     homeBanners: List<AiBanner> = emptyList(),
     onDismissBanner: (String) -> Unit = {},
@@ -139,10 +146,11 @@ fun HomeScreen(
                 .verticalScroll(scrollState)
                 // Room for whatever is pinned at the bottom: the favorites bar,
                 // plus the search bar above it when that is switched on, plus
-                // the rainbow line and the second favorites row when expanded.
+                // the rainbow line and the second favorites row when expanded,
+                // plus the suggestion row (red line + label + 1 row, ~84dp).
                 .padding(
-                    bottom = (if (showSearchBar) 150 else 84).dp +
-                        if (favoritesExpanded) 64.dp else 0.dp
+                    bottom = ((if (showSearchBar) 150 else 84) +
+                        (if (favoritesExpanded) 64 else 0) + 84).dp
                 ),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Top
@@ -309,6 +317,15 @@ fun HomeScreen(
                 onEdit = onEditFavorites,
                 badgeCounts = badgeCounts,
                 expanded = favoritesExpanded
+            )
+            // v1.27.0: Smart App Suggestion — the 3rd row, under the
+            // favorites bar, marked by a thin red line (like the rainbow
+            // line above the bar, but red). It never moves rows 1 and 2.
+            RedSuggestionDivider()
+            SuggestionRow(
+                suggestions = suggestions,
+                isDarkTheme = isDarkTheme,
+                onSuggestionClick = onSuggestionClick
             )
         }
 

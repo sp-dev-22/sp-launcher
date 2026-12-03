@@ -41,7 +41,7 @@ fun WhatsNewDialog(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                WHAT_S_NEW_1_26_0.forEach { line ->
+                WHAT_S_NEW_1_27_0.forEach { line ->
                     Text("- $line", fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -67,6 +67,16 @@ private val WHAT_S_NEW_1_21_0 = listOf(
     "AI setup: chat me hi likho \"ek countdown banao\" ya \"5 flashcards banao\" — app khud bana deta hai: countdown Home par, cards Study Popups me, banner Home par.",
     "Model ka naam preset se chuno ya khud likho (gemini-2.5-flash / gemini-2.5-pro). \"Test connection\" se key turant check ho jaati hai.",
     "Internet sirf AI ke liye hai. Jab tak AI on na karo, app bilkul offline rehta hai — key aur chat sirf is phone me."
+)
+
+private val WHAT_S_NEW_1_27_0 = listOf(
+    "Smart App Suggestion: Home par 3rd row \"SUGGESTED FOR YOU\" — 5 slots, upar lal line. Pehli 2 rows kabhi nahi hilti, sirf ye row badalti hai",
+    "Auto suggestion (default ON): launcher offline hi seekhta hai — subah 7 baje BSTC, raat 10 baje YouTube, time + kitni baar khola, dono se. Data phone se bahar nahi jata",
+    "Manual suggestion: Settings > Smart Suggestions me apne time set karo — jaise 7–9 BSTC/Testbook, 2–4 Amazon/Vi/PhonePe. Manual window Auto se upar rehta hai",
+    "Hidden apps Favorites ya Groups ki list me kabhi nahi dikhte, lekin Suggestion me Frozen dikhte hain — \"Hidden\" naam, blur icon, tap par PIN ya fingerprint, sirf ek baar khulta hai",
+    "Settings me \"What's New\" button: dabate hi wahi popup dobara khulta hai jo update ke baad pehli baar aata hai",
+    "2 naye apps: Mobile Recharge Manager aur Expense Manager — dono offline HTML apps, phone me hi data save hota hai. Inka Home widget nahi hai, drawer me bhi nahi dikhte",
+    "AI Auto Reply aur Progress waise hi hain — kuch hataaya nahi gaya"
 )
 
 private val WHAT_S_NEW_1_26_0 = listOf(

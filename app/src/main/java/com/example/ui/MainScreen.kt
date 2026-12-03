@@ -20,7 +20,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -32,6 +34,8 @@ import com.example.ui.anim.RainbowBackground
 import com.example.ui.components.AppActionBottomSheet
 import com.example.ui.components.AppLockPinDialog
 import com.example.ui.components.FavoritesScreen
+import com.example.ui.components.HiddenSuggestionPinDialog
+import com.example.data.model.SuggestionItem
 import com.example.ui.components.ThemesSheet
 import com.example.ui.components.UndoBar
 import com.example.ui.components.WhatsNewDialog
@@ -61,6 +65,8 @@ import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StudyManagerScreen
 import com.example.ui.screens.StudyPopupsScreen
+import com.example.ui.screens.SuggestionSettingsScreen
+import com.example.ui.screens.WebAppScreen
 import com.example.ui.screens.SupportScreen
 import com.example.ui.screens.TasksScreen
 import com.example.ui.screens.TodayPickerSheet
@@ -87,6 +93,8 @@ fun MainScreen(
             viewModel.refreshAutoNightMode()
             viewModel.refreshAutoTheme()
             viewModel.refreshBadgeListenerState()
+            // v1.27.0: suggestions follow the hour — recompute as time passes.
+            viewModel.refreshSuggestions()
             delay(60_000L)
         }
     }
@@ -171,6 +179,19 @@ fun MainScreen(
     val showFocus by viewModel.showFocus.collectAsState()
     val showNotificationTexts by viewModel.showNotificationTexts.collectAsState()
     val openAiContent by viewModel.openAiContent.collectAsState()
+    // v1.27.0: Smart App Suggestion row + settings, and the two offline
+    // HTML apps (WebView). Hidden apps are needed here twice: the
+    // Favorites pickers must never list them, and a frozen suggestion
+    // needs the vault PIN to open.
+    val suggestions by viewModel.suggestions.collectAsState()
+    val hiddenApps by viewModel.hiddenApps.collectAsState()
+    val showSuggestionSettings by viewModel.showSuggestionSettings.collectAsState()
+    val suggestionMode by viewModel.suggestionMode.collectAsState()
+    val suggestionWindows by viewModel.suggestionWindows.collectAsState()
+    val showRechargeManager by viewModel.showRechargeManager.collectAsState()
+    val showExpenseManager by viewModel.showExpenseManager.collectAsState()
+    // v1.27.0: the frozen hidden suggestion waiting for its PIN/fingerprint.
+    var pendingHiddenSuggestion by remember { mutableStateOf<SuggestionItem?>(null) }
     val studyProgress by viewModel.studyProgress.collectAsState()
     val autoNight by viewModel.autoNightMode.collectAsState()
     val nightStart by viewModel.nightStartMinutes.collectAsState()
@@ -216,6 +237,7 @@ fun MainScreen(
         showHiddenApps || showPractice || showAppLock || showAutoAnimations ||
         showCountdowns || showBanners || showAiChat || showAiSettings || showAiMemory ||
         showAutoReplyBot || showProgress || showFocus || showNotificationTexts ||
+        showRechargeManager || showExpenseManager || showSuggestionSettings ||
         openAiContent != null ||
         unlockedReward != null
 
@@ -235,12 +257,16 @@ fun MainScreen(
             showHiddenApps || showPractice || showAutoAnimations || showAppLock ||
             showCountdowns || showBanners || showAiChat || showAiSettings || showAiMemory ||
             showAutoReplyBot || showProgress || showFocus || showNotificationTexts ||
+            showRechargeManager || showExpenseManager || showSuggestionSettings ||
             openAiContent != null ||
             unlockedReward != null
     ) {
         when {
             unlockedReward != null -> viewModel.dismissReward()
             openAiContent != null -> viewModel.setOpenAiContent(null)
+            showSuggestionSettings -> viewModel.setShowSuggestionSettings(false)
+            showExpenseManager -> viewModel.setShowExpenseManager(false)
+            showRechargeManager -> viewModel.setShowRechargeManager(false)
             showNotificationTexts -> viewModel.setShowNotificationTexts(false)
             showFocus -> viewModel.setShowFocus(false)
             showAiMemory -> viewModel.setShowAiMemory(false)
@@ -315,6 +341,12 @@ fun MainScreen(
                             onOpenChecklist = { viewModel.setShowTasksScreen(true) },
                             onOpenFocus = { viewModel.setShowFocus(true) },
                             onOpenNotificationTexts = { viewModel.setShowNotificationTexts(true) },
+                            // v1.27.0: Smart Suggestions settings, What's New
+                            // reopen, and the two offline HTML apps.
+                            onOpenSuggestionSettings = { viewModel.setShowSuggestionSettings(true) },
+                            onOpenWhatsNew = { viewModel.showWhatsNewAgain() },
+                            onOpenRechargeManager = { viewModel.setShowRechargeManager(true) },
+                            onOpenExpenseManager = { viewModel.setShowExpenseManager(true) },
                             // v1.26.0: Add to Favorites from the Apps tab.
                             favorites = favoritePackages,
                             onAddLauncherAppToFavorites = { key ->
@@ -388,6 +420,15 @@ fun MainScreen(
                             onToggleFavoritesExpanded = {
                                 viewModel.setFavoritesExpanded(!favoritesExpanded)
                             },
+                            // v1.27.0: Smart App Suggestion — the 3rd row.
+                            // A normal suggestion launches straight away; a
+                            // frozen hidden one asks for the vault PIN (or
+                            // fingerprint) first and opens only once.
+                            suggestions = suggestions,
+                            onSuggestionClick = { item ->
+                                if (item.hidden) pendingHiddenSuggestion = item
+                                else viewModel.launchApp(item.app)
+                            },
                             // v1.22.0: progress bars + several Home banners
                             weekProgress = weekProgress,
                             onOpenStudyPopups = { viewModel.setShowStudyPopups(true) },
@@ -450,9 +491,11 @@ fun MainScreen(
             }
 
             // Fullscreen Favorites (pick apps + groups, drag to reorder)
+            // v1.27.0: hidden apps never appear in the Favorite Apps picker
+            // or in the group picker (both lists come from this one list).
             if (showAddFavoritesScreen) {
                 FavoritesScreen(
-                    allApps = allApps,
+                    allApps = allApps.filter { it.packageName !in hiddenApps },
                     initialFavorites = favoritePackages,
                     groups = groups,
                     onSave = { newFavorites -> viewModel.reorderFavorites(newFavorites) },
@@ -673,6 +716,37 @@ fun MainScreen(
                 )
             }
 
+            // v1.27.0: the two offline HTML Launcher apps (WebView, no Home
+            // widget, no drawer entry) and Smart Suggestion settings.
+            if (showRechargeManager) {
+                WebAppScreen(
+                    title = "Mobile Recharge Manager",
+                    assetPath = "webapps/recharge_manager.html",
+                    onBack = { viewModel.setShowRechargeManager(false) }
+                )
+            }
+
+            if (showExpenseManager) {
+                WebAppScreen(
+                    title = "Expense Manager",
+                    assetPath = "webapps/expense_tracker.html",
+                    onBack = { viewModel.setShowExpenseManager(false) }
+                )
+            }
+
+            if (showSuggestionSettings) {
+                SuggestionSettingsScreen(
+                    mode = suggestionMode,
+                    windows = suggestionWindows,
+                    allApps = allApps,
+                    hiddenApps = hiddenApps,
+                    onSetMode = { viewModel.setSuggestionMode(it) },
+                    onAddWindow = { viewModel.addSuggestionWindow(it) },
+                    onDeleteWindow = { viewModel.deleteSuggestionWindow(it) },
+                    onBack = { viewModel.setShowSuggestionSettings(false) }
+                )
+            }
+
             openAiContent?.let { block ->
                 AiContentScreen(
                     block = block,
@@ -754,6 +828,20 @@ fun MainScreen(
             onSubmitVerify = { pin -> viewModel.submitAppLockPin(pin) },
             onSubmitBiometric = { viewModel.submitAppLockBiometric() },
             onChangePin = { pin -> viewModel.changeAppLockPin(pin) }
+        )
+    }
+
+    // Frozen hidden suggestion (v1.27.0): PIN or fingerprint opens the app
+    // ONCE — the app is never unhidden, so the next tap asks again.
+    pendingHiddenSuggestion?.let { item ->
+        HiddenSuggestionPinDialog(
+            item = item,
+            onUnlock = {
+                pendingHiddenSuggestion = null
+                viewModel.launchApp(item.app)
+            },
+            checkPin = { pin -> viewModel.checkVaultPin(pin) },
+            onDismiss = { pendingHiddenSuggestion = null }
         )
     }
 

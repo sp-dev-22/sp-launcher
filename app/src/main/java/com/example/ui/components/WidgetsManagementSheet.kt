@@ -43,7 +43,7 @@ import androidx.compose.ui.unit.sp
  * widget appears exactly once here.
  *
  * v1.26.0: the "LAUNCHER ENTRIES" (Drawer Apps Entries) section is gone —
- * the 11 Launcher apps must not be shown in the app drawer, so there is
+ * the 13 Launcher apps must not be shown in the app drawer, so there is
  * nothing left to toggle there. The apps still open from Settings > Apps
  * and from the Home favorites bar.
  */

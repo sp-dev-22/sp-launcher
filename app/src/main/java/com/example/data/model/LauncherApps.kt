@@ -1,9 +1,12 @@
 package com.example.data.model
 
 /**
- * The 11 Launcher apps (v1.26.0): the apps listed in Settings > Apps, in
+ * The 13 Launcher apps (v1.27.0): the apps listed in Settings > Apps, in
  * that order — Study Manager, Study Popups, Goals, Alerts, Checklist,
- * Countdowns, Banners, Progress, Ai Auto Reply, Ai Chats, Focus.
+ * Countdowns, Banners, Progress, Ai Auto Reply, Ai Chats, Focus, Mobile
+ * Recharge Manager, Expense Manager. The last two are offline HTML apps
+ * bundled as assets and opened in an in-app WebView; they have no Home
+ * widget and never appear in the app drawer.
  *
  * These apps are NOT installed apps and must never be forced into the app
  * drawer (v1.26.0 scope change: showing them there hangs the launcher —
@@ -30,7 +33,7 @@ object LauncherApps {
         val screen: String
     )
 
-    /** The 11 apps, in Apps-tab order. */
+    /** The 13 apps, in Apps-tab order. */
     val ALL: List<Entry> = listOf(
         Entry("study", "Study Manager", "study"),
         Entry("popups", "Study Popups", "popups"),
@@ -42,7 +45,9 @@ object LauncherApps {
         Entry("progress", "Progress", "progress"),
         Entry("auto_reply", "Ai Auto Reply", "auto_reply_bot"),
         Entry("ai_chat", "Ai Chats", "ai_chat"),
-        Entry("focus", "Focus", "focus")
+        Entry("focus", "Focus", "focus"),
+        Entry("recharge", "Mobile Recharge Manager", "recharge"),
+        Entry("expense", "Expense Manager", "expense")
     )
 
     val BY_KEY: Map<String, Entry> = ALL.associateBy { it.key }
@@ -60,7 +65,7 @@ object LauncherApps {
     fun entryFor(packageName: String): Entry? = keyFor(packageName)?.let { BY_KEY[it] }
 
     /**
-     * The 11 apps as [AppInfo]s, for the favorites bar, its group sheet and
+     * The 13 apps as [AppInfo]s, for the favorites bar, its group sheet and
      * the Favorites picker. Their activity is MainActivity: tapping one
      * opens its screen inside the launcher, it never launches an activity.
      */

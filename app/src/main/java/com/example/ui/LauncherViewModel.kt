@@ -36,6 +36,9 @@ import com.example.data.model.ContactEntry
 import com.example.data.model.DeviceFile
 import com.example.data.model.FavoriteSlots
 import com.example.data.model.LauncherApps
+import com.example.data.model.ManualSuggestionWindow
+import com.example.data.model.SuggestionItem
+import com.example.data.model.SuggestionMode
 import com.example.data.model.CardStats
 import com.example.data.model.FlashcardItem
 import com.example.data.model.StudyProgress
@@ -425,8 +428,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     // What's New popup (v1.17.0): true when the app was updated since the popup
     // was last shown. Decided once in init; dismissing records the version.
+    // v1.27.0: Settings > "What's New" reopens the same popup on demand —
+    // [_whatsNewPreview] marks that reopen, so dismissing it records nothing.
     private val _showWhatsNew = MutableStateFlow(false)
     val showWhatsNew: StateFlow<Boolean> = _showWhatsNew.asStateFlow()
+    private val _whatsNewPreview = MutableStateFlow(false)
+
+    /** Reopens the current version's What's New popup from Settings (v1.27.0). */
+    fun showWhatsNewAgain() {
+        _whatsNewPreview.value = true
+        _showWhatsNew.value = true
+    }
 
     private val _showSupport = MutableStateFlow(false)
     val showSupport: StateFlow<Boolean> = _showSupport.asStateFlow()
@@ -521,7 +533,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             if (hidden.isEmpty()) apps else apps.filter { it.packageName !in hidden }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // Favorite apps for the Home Screen (installed apps + the 11 Launcher
+    // Favorite apps for the Home Screen (installed apps + the 13 Launcher
     // apps, resolved by the same map — a Launcher app's "sp-launcher:<key>"
     // identity is looked up in LauncherApps, never in the package manager).
     val favoriteAppInfos: StateFlow<List<AppInfo>> =
@@ -570,6 +582,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         TodayReminderScheduler.reschedule(application)
         // What's New popup (v1.17.0): show it once when the app was updated.
         checkWhatsNew()
+        // v1.27.0: Smart App Suggestion row — first compute from whatever
+        // the app list already holds (cache); loadApps recomputes again.
+        refreshSuggestions()
         // Notification badges (v1.18.0): is the listener granted?
         refreshBadgeListenerState()
         StudyPopupScheduler.reschedule(application, preferences.popupSettings.value)
@@ -631,6 +646,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             // entries otherwise. Never prune against the cached list — it can
             // lag behind installs.
             preferences.pruneUninstalledPackages(apps.map { it.packageName }.toSet())
+
+            // v1.27.0: the fresh app list is what suggestions are picked
+            // from — uninstalled apps drop out of the row here.
+            refreshSuggestions()
 
             if (favorites.value.isEmpty() && apps.isNotEmpty()) {
                 val preferredKeywords = listOf("phone", "message", "camera", "gallery", "chrome", "browser", "whatsapp", "music", "contact", "file")
@@ -735,7 +754,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun setFavoritesExpanded(expanded: Boolean) = preferences.setFavoritesExpanded(expanded)
 
     /**
-     * Adds one of the 11 Launcher apps (Settings > Apps) to the favorites
+     * Adds one of the 13 Launcher apps (Settings > Apps) to the favorites
      * bar, as a one-tap shortcut to its screen. Returns false — and says so
      * in the undo bar — when the bar is already full (10 slots); nothing is
      * silently dropped. Already there counts as success. Removing the
@@ -1004,6 +1023,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     /** Dismissing the What's New popup records the version, so it never re-shows. */
     fun dismissWhatsNew() {
+        if (_whatsNewPreview.value) {
+            // v1.27.0: the Settings reopen is display-only — it changes no
+            // shown-version state at all.
+            _whatsNewPreview.value = false
+            _showWhatsNew.value = false
+            return
+        }
         preferences.setLastShownVersionCode(BuildConfig.VERSION_CODE)
         _showWhatsNew.value = false
     }
@@ -1213,6 +1239,85 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _showStudyPopups.value = show
     }
 
+    // ---- Smart App Suggestion (v1.27.0) ----
+    //
+    // The 3rd Favorites row ("SUGGESTED FOR YOU", 5 slots). Rows 1 and 2
+    // are never touched by this — only this row is recomputed. Auto scores
+    // offline launch history (same hour counts most, neighbouring hours
+    // some, total launches a little); Manual windows covering right now
+    // win over Auto, and Auto fills the row when no manual window covers
+    // now. Hidden apps CAN be suggested (frozen, PIN/fingerprint to open);
+    // they are only ever excluded from the Favorites pickers, never here.
+    // Apps already in rows 1–2 (bar slots or inside a group) are never
+    // suggested again, and uninstalled apps drop out on the next refresh.
+
+    val suggestionMode = preferences.suggestionMode
+    val suggestionWindows = preferences.suggestionWindows
+
+    private val _suggestions = MutableStateFlow<List<SuggestionItem>>(emptyList())
+    val suggestions: StateFlow<List<SuggestionItem>> = _suggestions.asStateFlow()
+
+    fun setSuggestionMode(mode: SuggestionMode) {
+        preferences.setSuggestionMode(mode)
+        refreshSuggestions()
+    }
+
+    fun addSuggestionWindow(window: ManualSuggestionWindow) {
+        preferences.addSuggestionWindow(window)
+        refreshSuggestions()
+    }
+
+    fun deleteSuggestionWindow(id: String) {
+        preferences.deleteSuggestionWindow(id)
+        refreshSuggestions()
+    }
+
+    fun refreshSuggestions(nowMillis: Long = System.currentTimeMillis()) {
+        val apps = _installedApps.value
+        if (apps.isEmpty()) return
+        val hidden = preferences.hiddenApps.value
+        val inFavorites = preferences.favorites.value.toSet() +
+            preferences.groups.value.flatMap { it.packages }
+        val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+        val hour = cal.get(Calendar.HOUR_OF_DAY)
+        val minuteOfDay = hour * 60 + cal.get(Calendar.MINUTE)
+        val appMap = apps.associateBy { it.packageName }
+
+        // Manual first: windows covering right now, in the order the user
+        // listed their apps. Manual never blocks Auto — when no window
+        // covers now, Auto fills the row instead.
+        val manualPackages = if (preferences.suggestionMode.value == SuggestionMode.MANUAL) {
+            preferences.suggestionWindows.value
+                .filter { minuteOfDay in it.startMinutes until it.endMinutes }
+                .flatMap { it.packages }
+                .distinct()
+        } else {
+            emptyList()
+        }
+
+        val picked: List<String> = if (manualPackages.isNotEmpty()) {
+            manualPackages
+        } else {
+            val counts = preferences.suggestionLaunches.value
+            val byHour = counts.filter { it.hour == hour }.associate { it.packageName to it.count }
+            val byAdjacent = counts.filter { it.hour == (hour + 23) % 24 || it.hour == (hour + 1) % 24 }
+                .groupBy { it.packageName }.mapValues { (_, list) -> list.sumOf { it.count } }
+            val byTotal = counts.groupBy { it.packageName }.mapValues { (_, list) -> list.sumOf { it.count } }
+            apps.map { it.packageName }
+                .filter { pkg -> (byHour[pkg] ?: 0) > 0 || (byAdjacent[pkg] ?: 0) > 0 || (byTotal[pkg] ?: 0) > 0 }
+                .sortedWith(
+                    compareByDescending<String> { (byHour[it] ?: 0) * 10 + (byAdjacent[it] ?: 0) * 3 + (byTotal[it] ?: 0) }
+                        .thenBy { appMap[it]?.label?.lowercase() ?: it }
+                )
+        }
+
+        _suggestions.value = picked
+            .filter { it in appMap && it !in inFavorites }
+            .distinct()
+            .take(5)
+            .mapNotNull { pkg -> appMap[pkg]?.let { SuggestionItem(it, pkg in hidden) } }
+    }
+
     // Smart App Launching (no usage limits any more — just launch, unless the app is locked)
     fun launchApp(app: AppInfo) {
         // v1.26.0: a Launcher app is not an installed app — its tap opens
@@ -1226,12 +1331,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             _appLockDialog.value = AppLockDialog.VerifyToLaunch(app)
             return
         }
+        // v1.27.0: every real launch through this launcher feeds the
+        // offline suggestion history (hour + package, local only). A
+        // locked app is recorded only after its PIN, in launchLockedApp.
+        preferences.recordSuggestionLaunch(app.packageName)
+        refreshSuggestions()
         appRepository.launchApp(app.packageName)
     }
 
     /** Called by the PIN dialog after a correct PIN for a launch. */
     fun launchLockedApp(app: AppInfo) {
         _appLockDialog.value = null
+        preferences.recordSuggestionLaunch(app.packageName)
+        refreshSuggestions()
         appRepository.launchApp(app.packageName)
     }
 
@@ -2382,6 +2494,30 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _showNotificationTexts.value = show
     }
 
+    // v1.27.0: the two offline HTML Launcher apps (WebView) — Mobile
+    // Recharge Manager and Expense Manager. No Home widget for either.
+    private val _showRechargeManager = MutableStateFlow(false)
+    val showRechargeManager: StateFlow<Boolean> = _showRechargeManager.asStateFlow()
+
+    fun setShowRechargeManager(show: Boolean) {
+        _showRechargeManager.value = show
+    }
+
+    private val _showExpenseManager = MutableStateFlow(false)
+    val showExpenseManager: StateFlow<Boolean> = _showExpenseManager.asStateFlow()
+
+    fun setShowExpenseManager(show: Boolean) {
+        _showExpenseManager.value = show
+    }
+
+    // v1.27.0: Smart App Suggestion settings screen (mode + manual windows).
+    private val _showSuggestionSettings = MutableStateFlow(false)
+    val showSuggestionSettings: StateFlow<Boolean> = _showSuggestionSettings.asStateFlow()
+
+    fun setShowSuggestionSettings(show: Boolean) {
+        _showSuggestionSettings.value = show
+    }
+
     // ---------------------------------------------------------------------
     // v1.25.0: Focus — presets, sessions and the live timer
     // ---------------------------------------------------------------------
@@ -2558,6 +2694,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             "auto_reply_bot" -> setShowAutoReplyBot(true)
             "ai_chat" -> setShowAiChat(true)
             "focus" -> setShowFocus(true)
+            "recharge" -> setShowRechargeManager(true)
+            "expense" -> setShowExpenseManager(true)
         }
     }
 

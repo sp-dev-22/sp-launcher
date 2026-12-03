@@ -198,6 +198,36 @@ Each file is JSON — either a plain list, or an object with a `cards` list:
 `front` is required. Give `back` for the answer, or `options` + `correct` (1-based) for an
 MCQ and the back is filled in as `Answer: 1) Jupiter`. `q`/`a` are accepted as aliases.
 
+## What's new in 1.27.0
+
+- **Smart App Suggestion — 3rd row**: Favorites bar ke neeche ab ek 3rd
+  row hai, "SUGGESTED FOR YOU", 5 slots, uske upar ek patli lal line (rainbow
+  line jaisi, par lal) taaki pata chale ye alag hai. Pehli 2 rows kabhi nahi
+  hilti — sirf ye row badalti hai.
+- **Auto suggestion (default ON)**: launcher offline hi seekhta hai — kis
+  time kaun sa app kitni baar khola (subah 7 baje BSTC, raat 10 baje
+  YouTube). Sirf launcher se khole gaye apps ginay jaate hain, isliye koi
+  nayi permission nahi chahiye, aur data phone se bahar kabhi nahi jaata.
+- **Manual suggestion**: Settings > Smart Suggestions me apne time windows
+  set karo — jaise 7–9 BSTC + Testbook, 2–4 Amazon + Vi + PhonePe. Jo
+  window abhi chal rahi hai wo Auto se upar rehti hai; koi window na ho to
+  Auto hi row bharta hai.
+- **Hidden apps**: Favorites Apps ya Groups ki list me kabhi nahi dikhte,
+  lekin Suggestion me Frozen dikhte hain — fake naam "Hidden", thoda blur
+  icon. Tap par Hidden Apps PIN ya fingerprint maanga jaata hai; sahi hone
+  par app sirf ek baar khulta hai, bahar aate hi wapas hidden, agli baar
+  fir PIN.
+- **Settings > What's New**: button dabate hi wahi popup dobara khulta hai
+  jo update ke baad pehli baar aata hai — sirf dikhane ke liye, koi version
+  state nahi badalta.
+- **2 naye Launcher apps (bina Home widget)**: Mobile Recharge Manager
+  (family recharges, expiry alerts) aur Expense Manager (pocket-money
+  kharcha) — dono offline HTML apps, in-app WebView me chalte hain,
+  localStorage se data phone me hi save hota hai. Settings > Apps me
+  dikhte hain, Favorites me add ho sakte hain, drawer me nahi.
+- **Kuch hataaya nahi**: AI Auto Reply aur Progress poori tarah waise hi
+  kaam karte hain.
+
 ## What's new in 1.26.0
 
 - **Favorites bar ab 10 slots ka**: search bar aur favorites bar ke beech

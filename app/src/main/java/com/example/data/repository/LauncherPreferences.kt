@@ -19,6 +19,9 @@ import com.example.data.model.AiContentBlock
 import com.example.data.model.AiContentItem
 import com.example.data.model.AiMessage
 import com.example.data.model.NotificationTextSet
+import com.example.data.model.SuggestionMode
+import com.example.data.model.SuggestionLaunchCount
+import com.example.data.model.ManualSuggestionWindow
 import com.example.data.model.FocusPreset
 import com.example.data.model.FocusSession
 import com.example.data.model.AppGroup
@@ -160,6 +163,129 @@ class LauncherPreferences(context: Context) {
     fun setFavoritesExpanded(expanded: Boolean) {
         prefs.edit().putBoolean(KEY_FAVORITES_EXPANDED, expanded).apply()
         _favoritesExpanded.value = expanded
+    }
+
+    // ---- Smart App Suggestion (v1.27.0) ----
+    //
+    // Auto mode scores apps from launch history recorded here: one count
+    // per package per hour-of-day, built only from launches made through
+    // this launcher. Nothing is uploaded anywhere — the counts live in this
+    // SharedPreferences file and travel only in the user's own backup, like
+    // every other preference. Manual mode stores the user's own time
+    // windows instead; Auto stays the default until the user switches.
+
+    private val _suggestionMode = MutableStateFlow(
+        runCatching { SuggestionMode.valueOf(prefs.getString(KEY_SUGGESTION_MODE, "AUTO") ?: "AUTO") }
+            .getOrDefault(SuggestionMode.AUTO)
+    )
+    val suggestionMode: StateFlow<SuggestionMode> = _suggestionMode.asStateFlow()
+
+    fun setSuggestionMode(mode: SuggestionMode) {
+        prefs.edit().putString(KEY_SUGGESTION_MODE, mode.name).apply()
+        _suggestionMode.value = mode
+    }
+
+    private val _suggestionWindows = MutableStateFlow(loadSuggestionWindows())
+    val suggestionWindows: StateFlow<List<ManualSuggestionWindow>> = _suggestionWindows.asStateFlow()
+
+    fun saveSuggestionWindows(list: List<ManualSuggestionWindow>) {
+        val cleaned = list.map {
+            it.copy(packages = it.packages.distinct().take(5))
+        }.filter { it.startMinutes in 0..1439 && it.endMinutes in 0..1439 && it.startMinutes < it.endMinutes }
+        val array = JSONArray()
+        for (w in cleaned) {
+            val pkgs = JSONArray()
+            w.packages.forEach { pkgs.put(it) }
+            array.put(JSONObject().apply {
+                put("id", w.id)
+                put("start", w.startMinutes)
+                put("end", w.endMinutes)
+                put("packages", pkgs)
+            })
+        }
+        prefs.edit().putString(KEY_SUGGESTION_WINDOWS, array.toString()).apply()
+        _suggestionWindows.value = cleaned
+    }
+
+    fun addSuggestionWindow(window: ManualSuggestionWindow) =
+        saveSuggestionWindows(_suggestionWindows.value + window)
+
+    fun deleteSuggestionWindow(id: String) =
+        saveSuggestionWindows(_suggestionWindows.value.filterNot { it.id == id })
+
+    private fun loadSuggestionWindows(): List<ManualSuggestionWindow> {
+        val raw = prefs.getString(KEY_SUGGESTION_WINDOWS, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            val list = mutableListOf<ManualSuggestionWindow>()
+            for (i in 0 until array.length()) {
+                val o = array.optJSONObject(i) ?: continue
+                val pkgs = mutableListOf<String>()
+                val arr = o.optJSONArray("packages")
+                if (arr != null) for (j in 0 until arr.length()) pkgs.add(arr.optString(j))
+                list.add(
+                    ManualSuggestionWindow(
+                        id = o.optString("id", "").ifBlank { java.util.UUID.randomUUID().toString() },
+                        startMinutes = o.optInt("start", 0),
+                        endMinutes = o.optInt("end", 0),
+                        packages = pkgs.distinct().take(5)
+                    )
+                )
+            }
+            list.filter { it.startMinutes in 0..1439 && it.endMinutes in 0..1439 && it.startMinutes < it.endMinutes }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private val _suggestionLaunches = MutableStateFlow(loadSuggestionLaunches())
+    val suggestionLaunches: StateFlow<List<SuggestionLaunchCount>> = _suggestionLaunches.asStateFlow()
+
+    /** Records one launch through this launcher (package + hour of day). */
+    fun recordSuggestionLaunch(packageName: String, nowMillis: Long = System.currentTimeMillis()) {
+        if (packageName.isBlank() || LauncherApps.isLauncherApp(packageName)) return
+        val hour = java.util.Calendar.getInstance().apply { timeInMillis = nowMillis }
+            .get(java.util.Calendar.HOUR_OF_DAY)
+        val current = _suggestionLaunches.value.toMutableList()
+        val idx = current.indexOfFirst { it.packageName == packageName && it.hour == hour }
+        if (idx >= 0) current[idx] = current[idx].copy(count = current[idx].count + 1)
+        else current.add(SuggestionLaunchCount(packageName, hour, 1))
+        // Cap: keep the busiest buckets, so the history file stays small.
+        val capped = current.sortedByDescending { it.count }.take(MAX_SUGGESTION_LAUNCH_BUCKETS)
+        saveSuggestionLaunches(capped)
+    }
+
+    private fun saveSuggestionLaunches(list: List<SuggestionLaunchCount>) {
+        val array = JSONArray()
+        for (e in list) {
+            array.put(JSONObject().apply {
+                put("pkg", e.packageName)
+                put("hour", e.hour)
+                put("count", e.count)
+            })
+        }
+        prefs.edit().putString(KEY_SUGGESTION_LAUNCHES, array.toString()).apply()
+        _suggestionLaunches.value = list
+    }
+
+    private fun loadSuggestionLaunches(): List<SuggestionLaunchCount> {
+        val raw = prefs.getString(KEY_SUGGESTION_LAUNCHES, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            val list = mutableListOf<SuggestionLaunchCount>()
+            for (i in 0 until array.length()) {
+                val o = array.optJSONObject(i) ?: continue
+                val pkg = o.optString("pkg", "")
+                val hour = o.optInt("hour", -1)
+                val count = o.optInt("count", 0)
+                if (pkg.isNotBlank() && hour in 0..23 && count > 0) {
+                    list.add(SuggestionLaunchCount(pkg, hour, count))
+                }
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     // App groups (only ever shown in the favourites bar)
@@ -3173,6 +3299,13 @@ class LauncherPreferences(context: Context) {
         _focusSessions.value = loadFocusSessions()
         _aiContents.value = loadAiContents()
         _notificationTexts.value = loadNotificationTexts()
+        // v1.27.0: Smart App Suggestion mode, manual windows and launch
+        // history travel in a backup too.
+        _suggestionMode.value = runCatching {
+            SuggestionMode.valueOf(prefs.getString(KEY_SUGGESTION_MODE, "AUTO") ?: "AUTO")
+        }.getOrDefault(SuggestionMode.AUTO)
+        _suggestionWindows.value = loadSuggestionWindows()
+        _suggestionLaunches.value = loadSuggestionLaunches()
     }
 
     companion object {
@@ -3259,6 +3392,16 @@ class LauncherPreferences(context: Context) {
         private const val KEY_FOCUS_SESSIONS = "focus_sessions_v125"
         private const val KEY_AI_CONTENTS = "ai_contents_v125"
         private const val KEY_NOTIFICATION_TEXTS = "notification_texts_v125"
+
+        // v1.27.0: Smart App Suggestion — mode, manual time windows and the
+        // offline per-package per-hour launch counts. All ride in a backup
+        // like every other preference (exportAllData dumps prefs.all).
+        private const val KEY_SUGGESTION_MODE = "suggestion_mode_v127"
+        private const val KEY_SUGGESTION_WINDOWS = "suggestion_windows_v127"
+        private const val KEY_SUGGESTION_LAUNCHES = "suggestion_launches_v127"
+
+        /** Launch-history cap (v1.27.0): only the busiest hour buckets are kept. */
+        private const val MAX_SUGGESTION_LAUNCH_BUCKETS = 300
 
         /** AI-made content cap (v1.25.0): only the newest blocks are kept. */
         const val MAX_AI_CONTENTS = 100

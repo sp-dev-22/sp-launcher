@@ -1,0 +1,1540 @@
+<!DOCTYPE html>
+<html lang="en-IN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#d92f68">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Expense Tracker — Pocket Money, Kept Honestly</title>
+<style>
+/* ================================================================
+   Pink Penny — पूरा स्टाइल यहीं है
+   कोई CDN नहीं, कोई फ़ॉन्ट नहीं, कोई इंटरनेट नहीं
+   ================================================================ */
+:root{
+  --bg:#f6f2f5; --surface:#ffffff; --surface2:#fbf7fa;
+  --text:#1d151a; --muted:#8b7f88; --line:#ece1e8;
+  --pink:#d92f68; --pinksoft:#fde8ef; --pinkline:#f6c6d8;
+  --green:#0e8f5a; --greensoft:#e3f6ee;
+  --red:#c92a2a; --redsoft:#fdeaea;
+  --gold:#a9741a; --goldsoft:#fdf3e0;
+  --shadow:0 14px 34px -22px rgba(90,20,55,.5);
+  --nav:66px;
+}
+[data-theme="dark"]{
+  --bg:#100e12; --surface:#1a161c; --surface2:#221c24;
+  --text:#f7f0f4; --muted:#a294a0; --line:#2e2730;
+  --pink:#ff5c92; --pinksoft:#2b1720; --pinkline:#4a2434;
+  --green:#3ddc97; --greensoft:#12291f;
+  --red:#ff6b6b; --redsoft:#2b1618;
+  --gold:#ffc857; --goldsoft:#2a2213;
+  --shadow:0 14px 34px -22px #000;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg); color:var(--text);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;
+  font-size:15px; line-height:1.45; min-height:100dvh;
+  touch-action:manipulation; -webkit-font-smoothing:antialiased;
+  overflow-x:hidden;
+}
+button{font-family:inherit;font-size:inherit;color:inherit;background:none;border:none;cursor:pointer}
+input,select,textarea{font-family:inherit;font-size:15px;color:var(--text)}
+.num{font-variant-numeric:tabular-nums}
+
+/* ---------- हेडर ---------- */
+header{
+  position:sticky;top:0;z-index:30;
+  background:var(--bg);
+  background:color-mix(in srgb,var(--bg) 88%,transparent);
+  backdrop-filter:blur(12px);
+  padding:calc(env(safe-area-inset-top) + 10px) 16px 10px;
+  display:flex;align-items:center;gap:10px;
+  border-bottom:1px solid var(--line);
+}
+.logo{
+  width:34px;height:34px;border-radius:11px;flex:0 0 auto;
+  background:linear-gradient(145deg,#ff8fb4,var(--pink));
+  display:grid;place-items:center;color:#fff;font-weight:800;font-size:16px;
+  box-shadow:0 8px 18px -10px var(--pink);
+}
+.htxt{flex:1;min-width:0}
+.htxt h1{margin:0;font-size:16px;font-weight:750;letter-spacing:-.2px}
+.htxt p{margin:0;font-size:11.5px;color:var(--muted);font-weight:500}
+.hbtn{
+  width:38px;height:38px;border-radius:12px;background:var(--surface);
+  border:1px solid var(--line);display:grid;place-items:center;color:var(--muted);
+}
+.hbtn:active{background:var(--surface2)}
+
+main{padding:14px 16px calc(var(--nav) + 34px + env(safe-area-inset-bottom));max-width:520px;margin:0 auto}
+.screen{display:none}
+.screen.on{display:block}
+@keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+/* ---------- कार्ड ---------- */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:16px;box-shadow:var(--shadow)}
+.card.flat{box-shadow:none}
+.hero{
+  background:linear-gradient(150deg,#ff7fae,var(--pink) 70%);
+  color:#fff;border:none;position:relative;overflow:hidden;
+}
+.hero:after{
+  content:"";position:absolute;right:-70px;top:-90px;width:200px;height:200px;border-radius:50%;
+  background:rgba(255,255,255,.16);
+}
+.hero .lab{font-size:11.5px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;opacity:.85}
+.hero .amt{font-size:38px;font-weight:800;letter-spacing:-1.4px;margin:4px 0 2px;font-variant-numeric:tabular-nums}
+.hero .sub{font-size:12.5px;opacity:.9;font-weight:500}
+.hero .split{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.hero .pill{background:rgba(255,255,255,.2);border-radius:999px;padding:5px 11px;font-size:11.5px;font-weight:650}
+
+h2.sec{font-size:11.5px;text-transform:uppercase;letter-spacing:.9px;color:var(--muted);margin:20px 0 9px 3px;font-weight:750}
+
+/* ---------- टाइल ---------- */
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:12px 13px}
+.tile .k{font-size:11px;color:var(--muted);font-weight:700;letter-spacing:.4px;text-transform:uppercase}
+.tile .v{font-size:19px;font-weight:750;margin-top:3px;font-variant-numeric:tabular-nums;letter-spacing:-.4px}
+.v.green{color:var(--green)} .v.red{color:var(--red)}
+
+/* ---------- प्रोग्रेस ---------- */
+.bar{height:9px;border-radius:99px;background:var(--surface2);border:1px solid var(--line);overflow:hidden;margin-top:9px}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,#ff9dc0,var(--pink));border-radius:99px;transition:width .5s ease}
+
+/* ---------- गुल्लक कार्ड ---------- */
+.gcard{display:flex;align-items:center;gap:14px}
+.ring{position:relative;width:74px;height:74px;flex:0 0 auto}
+.ring svg{transform:rotate(-90deg);display:block}
+.ring b{position:absolute;inset:0;display:grid;place-items:center;font-size:13px;font-weight:800}
+.gmeta{flex:1;min-width:0}
+.gmeta .t{font-size:13px;font-weight:700}
+.gmeta .s{font-size:12px;color:var(--muted);margin-top:2px}
+.blur{filter:blur(11px);user-select:none}
+
+/* ---------- लिस्ट ---------- */
+.list{background:var(--surface);border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.row{display:flex;align-items:center;gap:11px;padding:11px 13px;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:none}
+.row:active{background:var(--surface2)}
+.ico{
+  width:34px;height:34px;border-radius:11px;display:grid;place-items:center;flex:0 0 auto;
+  background:var(--surface2);color:var(--muted);border:1px solid var(--line);
+}
+.ico.pink{background:var(--pinksoft);color:var(--pink);border-color:var(--pinkline)}
+.ico.green{background:var(--greensoft);color:var(--green);border-color:transparent}
+.ico.gold{background:var(--goldsoft);color:var(--gold);border-color:transparent}
+.rmain{flex:1;min-width:0}
+.rmain .t{font-size:14px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rmain .d{font-size:11.5px;color:var(--muted);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ramt{font-size:14.5px;font-weight:750;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ramt.in{color:var(--green)} .ramt.out{color:var(--text)} .ramt.gold{color:var(--gold)}
+.badge{display:inline-block;font-size:10px;font-weight:750;padding:2px 7px;border-radius:99px;margin-left:5px;vertical-align:middle}
+.badge.save{background:var(--goldsoft);color:var(--gold)}
+.badge.ref{background:var(--redsoft);color:var(--red)}
+.row.refused .rmain .t{text-decoration:line-through;opacity:.55}
+.empty{padding:26px 18px;text-align:center;color:var(--muted);font-size:13px;line-height:1.6}
+
+/* ---------- बटन ---------- */
+.btn{
+  display:flex;align-items:center;justify-content:center;gap:7px;
+  width:100%;padding:14px;border-radius:15px;font-weight:750;font-size:14.5px;
+  background:var(--pink);color:#fff;box-shadow:0 12px 26px -16px var(--pink);
+}
+.btn:active{filter:brightness(.94)}
+.btn.ghost{background:var(--surface);color:var(--text);border:1px solid var(--line);box-shadow:none}
+.btn.soft{background:var(--pinksoft);color:var(--pink);box-shadow:none}
+.btn.danger{background:var(--redsoft);color:var(--red);box-shadow:none}
+.btn.sm{padding:10px 14px;font-size:13px;border-radius:12px;width:auto}
+.btnrow{display:flex;gap:9px}
+.quickgrid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.quick{
+  background:var(--surface);border:1px solid var(--line);border-radius:15px;padding:12px;
+  display:flex;align-items:center;gap:9px;text-align:left;
+}
+.quick:active{background:var(--surface2)}
+.quick .qi{color:var(--pink);display:grid;place-items:center;flex:0 0 auto}
+.quick .qt{flex:1;min-width:0}
+.quick .ql{display:block;font-size:12.5px;font-weight:650;line-height:1.25}
+.quick .qa{display:block;font-size:11.5px;color:var(--muted);font-weight:700;margin-top:2px}
+
+/* ---------- नेव ---------- */
+nav{
+  position:fixed;left:0;right:0;bottom:0;z-index:35;
+  background:var(--surface);
+  background:color-mix(in srgb,var(--surface) 94%,transparent);
+  backdrop-filter:blur(14px);border-top:1px solid var(--line);
+  display:flex;padding:6px 4px calc(6px + env(safe-area-inset-bottom));
+}
+nav button{
+  flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;
+  padding:6px 2px;color:var(--muted);font-size:10px;font-weight:700;letter-spacing:.2px;
+}
+nav button.on{color:var(--pink)}
+nav button.on .nico{background:var(--pinksoft)}
+.nico{width:34px;height:26px;border-radius:9px;display:grid;place-items:center;transition:background .15s}
+#fab{
+  position:fixed;right:16px;bottom:calc(var(--nav) + 16px + env(safe-area-inset-bottom));
+  width:54px;height:54px;border-radius:18px;background:var(--pink);color:#fff;
+  display:grid;place-items:center;z-index:36;box-shadow:0 16px 30px -14px var(--pink);
+}
+#fab:active{transform:scale(.95)}
+
+/* ---------- शीट ---------- */
+#scrim{position:fixed;inset:0;background:rgba(15,5,12,.5);backdrop-filter:blur(2px);opacity:0;pointer-events:none;transition:opacity .2s;z-index:40}
+#scrim.on{opacity:1;pointer-events:auto}
+.sheet{
+  position:fixed;left:0;right:0;bottom:0;z-index:50;background:var(--surface);
+  border-radius:24px 24px 0 0;border-top:1px solid var(--line);
+  transform:translateY(102%);transition:transform .27s cubic-bezier(.3,.85,.35,1);
+  max-height:92dvh;overflow-y:auto;
+  padding:8px 16px calc(18px + env(safe-area-inset-bottom));
+  box-shadow:0 -20px 60px -24px rgba(0,0,0,.4);
+}
+.sheet.on{transform:translateY(0)}
+.grab{width:38px;height:4px;border-radius:99px;background:var(--line);margin:6px auto 12px}
+.sheet h3{margin:0 0 14px;font-size:17px;font-weight:750;letter-spacing:-.2px}
+label.f{display:block;font-size:11.5px;font-weight:750;color:var(--muted);text-transform:uppercase;letter-spacing:.6px;margin:0 0 5px 2px}
+.inp{
+  width:100%;background:var(--surface2);border:1px solid var(--line);border-radius:13px;
+  padding:12px 13px;outline:none;margin-bottom:12px;
+}
+.inp:focus{border-color:var(--pink)}
+textarea.inp{min-height:110px;resize:vertical;line-height:1.5}
+.seg{display:flex;background:var(--surface2);border:1px solid var(--line);border-radius:13px;padding:3px;margin-bottom:14px}
+.seg button{flex:1;padding:9px;border-radius:10px;font-size:13px;font-weight:700;color:var(--muted)}
+.seg button.on{background:var(--surface);color:var(--pink);box-shadow:0 2px 8px -4px rgba(0,0,0,.3)}
+.amountbox{display:flex;align-items:center;gap:8px;background:var(--surface2);border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin-bottom:12px}
+.amountbox span{font-size:24px;color:var(--muted);font-weight:700}
+.amountbox input{background:none;border:none;outline:none;font-size:26px;font-weight:800;width:100%;font-variant-numeric:tabular-nums;color:var(--text)}
+.hint{font-size:12px;color:var(--muted);margin:-6px 0 12px 3px;line-height:1.5}
+.savechip{
+  display:none;align-items:center;gap:7px;background:var(--goldsoft);color:var(--gold);
+  border-radius:12px;padding:10px 12px;font-size:12.5px;font-weight:700;margin-bottom:12px;
+}
+.savechip.on{display:flex}
+.switchrow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.switchrow .sl{font-size:13.5px;font-weight:650}
+.switchrow .sd{font-size:11.5px;color:var(--muted);margin-top:2px;max-width:230px;line-height:1.4}
+.sw{width:46px;height:27px;border-radius:99px;background:var(--line);position:relative;flex:0 0 auto;transition:.2s}
+.sw:after{content:"";position:absolute;top:3px;left:3px;width:21px;height:21px;border-radius:99px;background:#fff;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.sw.on{background:var(--pink)}
+.sw.on:after{left:22px}
+.note-box{background:var(--surface2);border:1px solid var(--line);border-radius:14px;padding:12px 13px;font-size:12.5px;color:var(--muted);line-height:1.6;margin:14px 0}
+.note-box b{color:var(--text)}
+
+/* ---------- टोस्ट ---------- */
+#toast{
+  position:fixed;left:50%;bottom:calc(var(--nav) + 26px + env(safe-area-inset-bottom));
+  transform:translate(-50%,14px);opacity:0;pointer-events:none;transition:.22s;z-index:90;
+  background:#2a2029;color:#fff;padding:11px 16px;border-radius:12px;font-size:13px;font-weight:650;
+  max-width:86vw;text-align:center;box-shadow:0 14px 34px -18px #000;
+}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+
+/* ---------- रिवील ---------- */
+#reveal{
+  position:fixed;inset:0;z-index:95;display:none;overflow-y:auto;
+  background:linear-gradient(170deg,#ff7fae,var(--pink) 55%,#8e1140);
+  color:#fff;padding:calc(30px + env(safe-area-inset-top)) 20px calc(30px + env(safe-area-inset-bottom));
+}
+#reveal.on{display:block}
+.rv{max-width:420px;margin:0 auto;text-align:center}
+.rv .kick{font-size:11.5px;letter-spacing:1.6px;text-transform:uppercase;font-weight:800;opacity:.85}
+.rv h2{font-size:25px;margin:9px 0 2px;letter-spacing:-.5px}
+.rv .tot{font-size:48px;font-weight:850;letter-spacing:-2px;margin:12px 0 2px;font-variant-numeric:tabular-nums;animation:pop .5s cubic-bezier(.2,1.4,.4,1)}
+@keyframes pop{from{transform:scale(.86);opacity:0}to{transform:none;opacity:1}}
+.rv .sub{opacity:.9;font-size:13px;margin-bottom:20px}
+.rv .brk{background:rgba(255,255,255,.16);border-radius:18px;padding:6px 15px;text-align:left;margin-bottom:14px}
+.rv .b{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.18);font-size:13.5px}
+.rv .b:last-child{border-bottom:none}
+.rv .b span:first-child{opacity:.88}
+.rv .b b{font-variant-numeric:tabular-nums}
+.rv .honest{background:rgba(0,0,0,.16);border-radius:14px;padding:12px 14px;font-size:12.5px;line-height:1.6;text-align:left}
+.rv .btn{background:#fff;color:var(--pink);margin-top:16px;box-shadow:none}
+
+/* ---------- फ़िल्टर ---------- */
+.filters{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;margin-bottom:10px;scrollbar-width:none}
+.filters::-webkit-scrollbar{display:none}
+.filters select,.filters input{
+  background:var(--surface);border:1px solid var(--line);border-radius:11px;
+  padding:9px 11px;font-size:12.5px;font-weight:650;color:var(--text);outline:none;flex:0 0 auto;
+}
+.filters input{flex:1 1 120px;min-width:110px}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">₹</div>
+  <div class="htxt">
+    <h1 id="hTitle">Expense Tracker</h1>
+    <p id="hSub">Pocket money, kept honestly</p>
+  </div>
+  <button class="hbtn" id="btnTheme" aria-label="Theme"><span id="themeIco"></span></button>
+  <button class="hbtn" id="btnSettings" aria-label="Settings"><span id="gearIco"></span></button>
+</header>
+
+<main>
+  <section class="screen on" id="s-home"></section>
+  <section class="screen" id="s-gullak"></section>
+  <section class="screen" id="s-history"></section>
+  <section class="screen" id="s-wallets"></section>
+  <section class="screen" id="s-summary"></section>
+</main>
+
+<nav>
+  <button data-tab="home" class="on"><span class="nico"></span>Home</button>
+  <button data-tab="gullak"><span class="nico"></span>Gullak</button>
+  <button data-tab="history"><span class="nico"></span>History</button>
+  <button data-tab="wallets"><span class="nico"></span>Wallets</button>
+  <button data-tab="summary"><span class="nico"></span>Summary</button>
+</nav>
+
+<button id="fab" aria-label="Add"></button>
+
+<div id="scrim"></div>
+
+<!-- ============ ट्रांज़ैक्शन शीट ============ -->
+<div class="sheet" id="sheet-tx">
+  <div class="grab"></div>
+  <h3 id="txTitle">Add expense</h3>
+  <div class="seg" id="txType">
+    <button data-type="expense" class="on">Expense</button>
+    <button data-type="income">Income</button>
+    <button data-type="transfer">Transfer</button>
+  </div>
+
+  <div id="txNormal">
+    <label class="f">What was it</label>
+    <input class="inp" id="txName" placeholder="e.g. Chai packet" maxlength="48">
+
+    <label class="f" id="amtLabel">Amount you're recording</label>
+    <div class="amountbox"><span>₹</span><input id="txAmt" type="number" inputmode="decimal" placeholder="0" min="0" step="1"></div>
+
+    <div id="itemWrap">
+      <label class="f">Item amount — what it actually cost (optional)</label>
+      <div class="amountbox"><span>₹</span><input id="txItem" type="number" inputmode="decimal" placeholder="0" min="0" step="1"></div>
+      <div class="savechip" id="saveChip"></div>
+    </div>
+
+    <label class="f">Wallet</label>
+    <div style="display:flex;gap:8px;margin-bottom:12px">
+      <select class="inp" id="txWallet" style="flex:1;margin-bottom:0"></select>
+      <button class="btn soft sm" id="txWalletNew" type="button" style="flex:0 0 auto">+ New</button>
+    </div>
+    <div id="txWalletAdd" style="display:none">
+      <input class="inp" id="txWName" placeholder="Wallet name — e.g. SBI" maxlength="24">
+      <div class="amountbox"><span>₹</span><input id="txWOpen" type="number" inputmode="decimal" placeholder="Opening balance (0)" min="0" step="1"></div>
+      <div class="btnrow" style="margin-bottom:12px">
+        <button class="btn sm" id="txWAddBtn" type="button" style="flex:1">Add wallet</button>
+        <button class="btn ghost sm" id="txWCancelBtn" type="button" style="flex:1">Cancel</button>
+      </div>
+    </div>
+
+    <div id="tagWrap">
+      <label class="f">Tag</label>
+      <div style="display:flex;gap:8px;margin-bottom:12px">
+        <select class="inp" id="txTag" style="flex:1;margin-bottom:0"></select>
+        <button class="btn soft sm" id="txTagNew" type="button" style="flex:0 0 auto">+ New</button>
+      </div>
+      <div id="txTagAdd" style="display:none">
+        <input class="inp" id="txTName" placeholder="Tag name — e.g. Recharge" maxlength="24">
+        <div class="btnrow" style="margin-bottom:12px">
+          <button class="btn sm" id="txTAddBtn" type="button" style="flex:1">Add tag</button>
+          <button class="btn ghost sm" id="txTCancelBtn" type="button" style="flex:1">Cancel</button>
+        </div>
+      </div>
+    </div>
+
+    <label class="f">Date</label>
+    <input class="inp" id="txDate" type="date">
+
+    <label class="f">Note (optional)</label>
+    <input class="inp" id="txNote" placeholder="Anything worth remembering" maxlength="90">
+  </div>
+
+  <div id="txTransfer" style="display:none">
+    <label class="f">From</label>
+    <select class="inp" id="trFrom"></select>
+    <label class="f">To</label>
+    <select class="inp" id="trTo"></select>
+    <label class="f">Amount</label>
+    <div class="amountbox"><span>₹</span><input id="trAmt" type="number" inputmode="decimal" placeholder="0" min="0" step="1"></div>
+    <label class="f">Date</label>
+    <input class="inp" id="trDate" type="date">
+  </div>
+
+  <button class="btn" id="txSave">Save</button>
+  <div class="btnrow" id="txActions" style="margin-top:9px;display:none">
+    <button class="btn ghost sm" id="txRefuse" style="flex:1">Mark refused</button>
+    <button class="btn danger sm" id="txDelete" style="flex:1">Delete</button>
+  </div>
+  <button class="btn ghost" id="txCancel" style="margin-top:9px">Cancel</button>
+</div>
+
+<!-- ============ गुल्लक शीट ============ -->
+<div class="sheet" id="sheet-gullak">
+  <div class="grab"></div>
+  <h3 id="gkTitle">Add to gullak</h3>
+  <label class="f">Amount</label>
+  <div class="amountbox"><span>₹</span><input id="gkAmt" type="number" inputmode="decimal" placeholder="0" min="0" step="1"></div>
+
+  <div id="gkMethodWrap">
+    <label class="f">Where it came from</label>
+    <select class="inp" id="gkMethod">
+      <option value="self">I put it in myself</option>
+      <option value="skip">A spend I skipped</option>
+      <option value="save-on-item">Saved on an item</option>
+      <option value="refund">Refund or cashback</option>
+      <option value="other">Something else</option>
+    </select>
+  </div>
+
+  <label class="f" id="gkWalletLabel">Move it from</label>
+  <select class="inp" id="gkWallets"></select>
+
+  <label class="f">Note (optional)</label>
+  <input class="inp" id="gkNote" placeholder="e.g. Skipped chai" maxlength="60">
+
+  <button class="btn" id="gkSave">Add to gullak</button>
+  <button class="btn ghost" id="gkCancel" style="margin-top:9px">Cancel</button>
+</div>
+
+<!-- ============ वॉलेट शीट ============ -->
+<div class="sheet" id="sheet-wallet">
+  <div class="grab"></div>
+  <h3 id="wTitle">New wallet</h3>
+  <label class="f">Name</label>
+  <input class="inp" id="wName" placeholder="e.g. UPI / SBI" maxlength="24">
+  <label class="f">Opening balance</label>
+  <div class="amountbox"><span>₹</span><input id="wOpen" type="number" inputmode="decimal" placeholder="0" min="0" step="1"></div>
+  <button class="btn" id="wSave">Save wallet</button>
+  <div class="btnrow" id="wActions" style="margin-top:9px;display:none">
+    <button class="btn danger sm" id="wDelete" style="flex:1">Delete wallet</button>
+  </div>
+  <button class="btn ghost" id="wCancel" style="margin-top:9px">Cancel</button>
+</div>
+
+<!-- ============ सेटिंग्स शीट ============ -->
+<div class="sheet" id="sheet-set">
+  <div class="grab"></div>
+  <h3>Settings</h3>
+
+  <div class="switchrow">
+    <div><div class="sl">Dark mode</div><div class="sd">Easier at night</div></div>
+    <button class="sw" id="setDark"></button>
+  </div>
+
+  <div class="switchrow">
+    <div><div class="sl">Monthly budget</div><div class="sd">Shown as a bar on the home screen</div></div>
+    <input class="inp" id="setBudget" type="number" inputmode="numeric" min="0" step="100" style="width:110px;margin:0;text-align:right;padding:8px 10px">
+  </div>
+
+  <div class="switchrow">
+    <div><div class="sl">Gullak goal</div><div class="sd">The ring fills toward this</div></div>
+    <input class="inp" id="setGoal" type="number" inputmode="numeric" min="0" step="100" style="width:110px;margin:0;text-align:right;padding:8px 10px">
+  </div>
+
+  <div class="note-box">
+    <b>The honest version.</b> Money only enters the gullak by moving from one of your wallets. Nothing is invented.
+    Sources are tracked separately — <b>self</b>, <b>skipped spends</b>, <b>saved on items</b>, <b>refunds</b> — so the
+    breakdown always tells you where each rupee actually came from.
+  </div>
+
+  <button class="btn ghost" id="btnExport">Backup — download (JSON)</button>
+  <button class="btn ghost" id="btnImport" style="margin-top:9px">Restore backup (JSON)</button>
+  <input type="file" id="fileImport" accept="application/json,.json" style="display:none">
+  <button class="btn danger" id="btnReset" style="margin-top:9px">Reset everything</button>
+  <button class="btn ghost" id="btnCloseSet" style="margin-top:9px">Close</button>
+
+  <div style="text-align:center;color:var(--muted);font-size:11px;margin-top:16px;line-height:1.7">
+    Expense Tracker · Version 2.0<br>
+    Works fully offline · No account · Nothing leaves this phone
+  </div>
+</div>
+
+<!-- ============ कन्फ़र्म शीट ============ -->
+<div class="sheet" id="sheet-confirm">
+  <div class="grab"></div>
+  <h3 id="cfTitle">Are you sure?</h3>
+  <p id="cfMsg" style="font-size:13.5px;color:var(--muted);margin:0 0 16px;line-height:1.6"></p>
+  <button class="btn danger" id="cfYes">Yes, do it</button>
+  <button class="btn ghost" id="cfNo" style="margin-top:9px">Cancel</button>
+</div>
+
+<div id="toast"></div>
+
+<script>
+/* ================================================================
+   1. छोटे हेल्पर
+   ================================================================ */
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const INR = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
+const fmt = n => '₹' + INR.format(Math.round(Number(n) || 0));
+const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+
+function today() {
+  const d = new Date(), t = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
+  return t.toISOString().slice(0, 10);
+}
+function addDays(s, n) {
+  const d = new Date(s + 'T00:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10);
+}
+function diffDays(a, b) {
+  return Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 86400000);
+}
+function prettyDate(s) {
+  const d = new Date(s + 'T00:00:00');
+  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: d.getFullYear() === new Date().getFullYear() ? undefined : '2-digit' });
+}
+function monthOf(s) { return s.slice(0, 7); }
+function monthName(s) {
+  return new Date(s + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+}
+
+/* आइकन — सब इनलाइन SVG, इसलिए कोई आइकन-फ़ॉन्ट डाउनलोड नहीं करना पड़ता */
+const P = {
+  home:'M4 11 12 4l8 7 M6 10v9h12v-9',
+  jar:'M8 7h8a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3v-7a3 3 0 0 1 3-3Z M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2 M9 13h6',
+  list:'M4 7h16 M4 12h16 M4 17h10',
+  wallet:'M5 7h11a3 3 0 0 1 3 3v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7Z M19 11h-3a2 2 0 0 0 0 4h3',
+  note:'M7 4h7l4 4v12H7z M14 4v4h4 M10 12h5 M10 16h5',
+  chart:'M5 20v-9 M12 20V4 M19 20v-6 M3 20h18',
+  plus:'M12 5v14 M5 12h14',
+  gear:'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z M19 12a7 7 0 0 0-.1-1l2-1.5-2-3.4-2.3 1a7 7 0 0 0-1.7-1L14.5 3h-5l-.4 2.6a7 7 0 0 0-1.7 1l-2.3-1-2 3.4L5 10.5a7 7 0 0 0 0 2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 1.7 1l.4 2.6h5l.4-2.6a7 7 0 0 0 1.7-1l2.3 1 2-3.4-2-1.5c.1-.3.1-.7.1-1Z',
+  sun:'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z M12 2v2 M12 20v2 M2 12h2 M20 12h2 M5 5l1.5 1.5 M17.5 17.5 19 19 M19 5l-1.5 1.5 M6.5 17.5 5 19',
+  moon:'M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z',
+  cup:'M6 8h9v6a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4V8Z M15 9h2a2.5 2.5 0 0 1 0 5h-2',
+  bus:'M5 16V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v9 M5 12h14 M7 19v-3 M17 19v-3',
+  film:'M4 6h16v12H4z M8 6v12 M16 6v12',
+  spark:'M12 4l1.8 4.6L18 10l-4.2 1.4L12 16l-1.8-4.6L6 10l4.2-1.4Z',
+  bank:'M4 10 12 5l8 5 M6 10v8 M12 10v8 M18 10v8 M4 20h16',
+  down:'M12 5v14 M6 13l6 6 6-6',
+  up:'M12 19V5 M6 11l6-6 6 6',
+  swap:'M4 8h13l-3-3 M20 16H7l3 3',
+  ban:'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Z M6.5 6.5l11 11',
+  trash:'M5 7h14 M9 7V5h6v2 M7 7l1 13h8l1-13',
+  check:'M5 13l4 4 10-11',
+  chev:'M9 6l6 6-6 6'
+};
+function icon(n, s) {
+  const d = P[n] || P.spark;
+  const paths = d.split(' M').map((p, i) => '<path d="' + (i ? 'M' : '') + p + '"/>').join('');
+  return '<svg viewBox="0 0 24 24" width="' + (s || 18) + '" height="' + (s || 18) + '" fill="none" ' +
+    'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + paths + '</svg>';
+}
+
+/* ================================================================
+   2. स्टोरेज
+   ================================================================ */
+const KEY = 'pinkpenny_v3';
+const store = (function () {
+  let ok = true;
+  try { localStorage.setItem('__p', '1'); localStorage.removeItem('__p'); } catch (e) { ok = false; }
+  let mem = null;
+  return {
+    ok,
+    read() { if (!ok) return mem; try { return localStorage.getItem(KEY); } catch (e) { return mem; } },
+    write(v) { mem = v; if (ok) { try { localStorage.setItem(KEY, v); } catch (e) {} } },
+    wipe() { mem = null; if (ok) { try { localStorage.removeItem(KEY); } catch (e) {} } }
+  };
+})();
+
+/* ================================================================
+   3. डेटा का ढाँचा
+   ================================================================ */
+function defaults() {
+  return {
+    v: 3,
+    settings: { theme: 'light', budget: 0 },
+    wallets: [
+      { id: 'w_cash', name: 'Cash', opening: 0, gullak: false },
+      { id: 'w_upi', name: 'UPI / Bank', opening: 0, gullak: false },
+      { id: 'w_gullak', name: 'Gullak', opening: 0, gullak: true }
+    ],
+    tags: [
+      { id: 'g_food', name: 'Food' }, { id: 'g_travel', name: 'Travel' },
+      { id: 'g_study', name: 'Study' }, { id: 'g_fun', name: 'Fun' },
+      { id: 'g_other', name: 'Other' }
+    ],
+    txs: [],
+    gullak: {
+      goal: 3000, entries: []
+    }
+  };
+}
+let state = defaults();
+
+function load() {
+  const raw = store.read();
+  if (!raw) return;
+  try {
+    const p = JSON.parse(raw);
+    if (!p || typeof p !== 'object') return;
+    const d = defaults();
+    state = Object.assign(d, p);
+    state.settings = Object.assign(d.settings, p.settings || {});
+    state.gullak = Object.assign(d.gullak, p.gullak || {});
+    state.wallets = Array.isArray(p.wallets) && p.wallets.length ? p.wallets : d.wallets;
+    state.tags = Array.isArray(p.tags) ? p.tags : d.tags;
+    state.txs = Array.isArray(p.txs) ? p.txs : [];
+    state.gullak.entries = Array.isArray(state.gullak.entries) ? state.gullak.entries : [];
+    /* v2.0 — हटाए गए systems (round-up, no-peek, game, notes) की पुरानी fields साफ़ कर दो */
+    delete state.settings.roundup; delete state.settings.game;
+    delete state.gullak.noPeek; delete state.gullak.revealDate;
+    delete state.gullak.revealed; delete state.gullak.streak;
+    delete state.notes;
+  } catch (e) { /* खराब बैकअप — नए सिरे से */ }
+}
+function save() { store.write(JSON.stringify(state)); }
+
+/* ================================================================
+   4. हिसाब-किताब
+   हर रुपया ट्रांज़ैक्शन से निकलता है, इसलिए बैलेंस कभी गड़बड़ नहीं होता
+   ================================================================ */
+const gullakW = () => state.wallets.find(w => w.gullak);
+const normalWallets = () => state.wallets.filter(w => !w.gullak);
+const walletById = id => state.wallets.find(w => w.id === id);
+const tagById = id => state.tags.find(t => t.id === id);
+
+/* किसी खर्च में जो हिस्सा गुल्लक में गया, वह बटुए से दोबारा नहीं कटना चाहिए */
+function txRealAmount(t) {
+  if (t.type === 'expense' && t.saveAmount > 0 && t.itemAmount > 0) return t.itemAmount;
+  return t.amount;
+}
+
+function wbal(id) {
+  const w = walletById(id);
+  if (!w) return 0;
+  let b = Number(w.opening) || 0;
+  for (const t of state.txs) {
+    if (t.type === 'transfer') {
+      if (t.from === id) b -= t.amount;
+      if (t.to === id) b += t.amount;
+      continue;
+    }
+    if (t.refused) continue;              /* ठुकराया हुआ खर्च बटुए से नहीं कटता */
+    if (t.type === 'income' && t.wallet === id) b += t.amount;
+    if (t.type === 'expense' && t.wallet === id) b -= txRealAmount(t);
+  }
+  return b;
+}
+const gullakBalance = () => {
+  const g = gullakW();
+  return g ? wbal(g.id) : 0;
+};
+const totalMoney = () => state.wallets.reduce((s, w) => s + wbal(w.id), 0);
+const liquidMoney = () => normalWallets().reduce((s, w) => s + wbal(w.id), 0);
+
+function monthStats(m) {
+  let spent = 0, got = 0, savedOnItems = 0, refused = 0;
+  state.txs.forEach(t => {
+    if (monthOf(t.date) !== m) return;
+    if (t.type === 'expense') {
+      if (t.refused) { refused += t.amount; return; }
+      spent += txRealAmount(t);
+      if (t.saveAmount) savedOnItems += t.saveAmount;
+    }
+    if (t.type === 'income') got += t.amount;
+  });
+  return { spent, got, savedOnItems, refused };
+}
+
+function gullakBySource() {
+  const out = { self: 0, skip: 0, 'save-on-item': 0, refund: 0, other: 0, reward: 0, withdraw: 0 };
+  state.gullak.entries.forEach(e => {
+    if (e.source === 'withdraw') out.withdraw += e.amount;
+    else out[e.source] = (out[e.source] || 0) + e.amount;
+  });
+  return out;
+}
+
+/* ================================================================
+   5. गुल्लक में पैसा डालना
+   हर एंट्री के साथ एक ट्रांसफ़र भी बनता है — पैसा एक जगह से दूसरी जगह जाता है
+   ================================================================ */
+function moveToGullak(amount, source, fromWalletId, note, date, linkTxId) {
+  amount = Math.round(Number(amount) || 0);
+  const g = gullakW();
+  if (amount <= 0 || !g) return false;
+  const from = fromWalletId || (normalWallets()[0] || {}).id;
+  if (!from) return false;
+  const d = date || today();
+  const tx = {
+    id: uid('t'), type: 'transfer', title: 'To gullak',
+    amount, from, to: g.id, date: d, note: note || '', source
+  };
+  state.txs.push(tx);
+  state.gullak.entries.push({
+    id: uid('g'), txId: tx.id, srcTxId: linkTxId || null,
+    date: d, amount, source, note: note || '', ts: Date.now()
+  });
+  return tx.id;
+}
+
+function takeFromGullak(amount, toWalletId, note, date) {
+  amount = Math.round(Number(amount) || 0);
+  const g = gullakW();
+  if (amount <= 0 || !g) return false;
+  const d = date || today();
+  const tx = {
+    id: uid('t'), type: 'transfer', title: 'Out of gullak',
+    amount, from: g.id, to: toWalletId, date: d, note: note || '', source: 'withdraw'
+  };
+  state.txs.push(tx);
+  state.gullak.entries.push({ id: uid('g'), txId: tx.id, date: d, amount, source: 'withdraw', note: note || '', ts: Date.now() });
+  return tx.id;
+}
+
+function sourceLabel(s) {
+  return ({
+    'self': 'money I added',
+    'skip': 'a skipped spend',
+    'save-on-item': 'saved on an item',
+    'refund': 'a refund',
+    'other': 'other',
+    'reward': 'a streak reward',
+    'withdraw': 'taken out'
+  })[s] || 'gullak';
+}
+
+
+
+/* ================================================================
+   6. टोस्ट, शीट, कन्फ़र्म
+   ================================================================ */
+let toastT = null;
+function toast(msg) {
+  const el = $('toast');
+  el.textContent = msg; el.classList.add('on');
+  clearTimeout(toastT);
+  toastT = setTimeout(() => el.classList.remove('on'), 2200);
+}
+let openSheetId = null;
+function openSheet(id) {
+  closeSheets();
+  openSheetId = id;
+  $('scrim').classList.add('on');
+  $(id).classList.add('on');
+}
+function closeSheets() {
+  $('scrim').classList.remove('on');
+  document.querySelectorAll('.sheet.on').forEach(s => s.classList.remove('on'));
+  openSheetId = null;
+}
+let confirmCb = null;
+function askConfirm(title, msg, cb) {
+  $('cfTitle').textContent = title;
+  $('cfMsg').textContent = msg;
+  confirmCb = cb;
+  openSheet('sheet-confirm');
+}
+
+/* ================================================================
+   7. स्क्रीन रेंडर
+   ================================================================ */
+let tab = 'home';
+let histFilter = { q: '', wallet: 'all', tag: 'all', type: 'all' };
+let sumMonth = monthOf(today());
+
+function setTab(t) {
+  tab = t;
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('on'));
+  $('s-' + t).classList.add('on');
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+  const titles = {
+    home: ['Expense Tracker', 'Pocket money, kept honestly'],
+    gullak: ['Gullak', 'The part you did not spend'],
+    history: ['History', 'Every rupee, accounted for'],
+    wallets: ['Wallets', 'Where your money actually sits'],
+    summary: ['Summary', 'Your month, at a glance']
+  };
+  $('hTitle').textContent = titles[t][0];
+  $('hSub').textContent = titles[t][1];
+  $('fab').innerHTML = icon('plus', 24);
+  render();
+  window.scrollTo({ top: 0 });
+}
+
+function render() {
+  if (tab === 'home') renderHome();
+  if (tab === 'gullak') renderGullak();
+  if (tab === 'history') renderHistory();
+  if (tab === 'wallets') renderWallets();
+  if (tab === 'summary') renderSummary();
+}
+
+/* ---------- होम ---------- */
+function renderHome() {
+  const m = monthOf(today());
+  const st = monthStats(m);
+  const budget = Number(state.settings.budget) || 0;
+  const pct = budget > 0 ? Math.min(100, Math.round(st.spent / budget * 100)) : 0;
+  const g = gullakBalance();
+  const goal = Number(state.gullak.goal) || 0;
+  const gpct = goal > 0 ? Math.min(1, g / goal) : 0;
+  const C = 2 * Math.PI * 31;
+
+  const recent = state.txs.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.id.localeCompare(a.id)).slice(0, 5);
+
+  $('s-home').innerHTML =
+    '<div class="card hero">' +
+      '<div class="lab">This month</div>' +
+      '<div class="amt num">' + fmt(st.spent) + '</div>' +
+      '<div class="sub">spent in ' + monthName(m) + '</div>' +
+      '<div class="split">' +
+        '<div class="pill">Received ' + fmt(st.got) + '</div>' +
+        '<div class="pill">' + (st.got - st.spent >= 0 ? 'Kept ' + fmt(st.got - st.spent) : 'Overspent ' + fmt(st.spent - st.got)) + '</div>' +
+      '</div>' +
+    '</div>' +
+
+    (budget > 0 ?
+      '<div class="card flat" style="margin-top:12px">' +
+        '<div style="display:flex;justify-content:space-between;align-items:baseline">' +
+          '<div style="font-size:12.5px;font-weight:700">Monthly budget</div>' +
+          '<div style="font-size:12px;color:var(--muted)">' + fmt(st.spent) + ' of ' + fmt(budget) + '</div>' +
+        '</div>' +
+        '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
+        '<div style="font-size:11.5px;color:var(--muted);margin-top:7px">' +
+          (budget - st.spent >= 0 ? fmt(budget - st.spent) + ' left this month' : fmt(st.spent - budget) + ' over budget') +
+        '</div>' +
+      '</div>' : '') +
+
+    '<h2 class="sec">Your gullak</h2>' +
+    '<div class="card gcard" id="homeGullak">' +
+      '<div class="ring">' +
+        '<svg width="74" height="74" viewBox="0 0 74 74">' +
+          '<circle cx="37" cy="37" r="31" fill="none" stroke="var(--line)" stroke-width="7"/>' +
+          '<circle cx="37" cy="37" r="31" fill="none" stroke="var(--pink)" stroke-width="7" stroke-linecap="round" ' +
+            'stroke-dasharray="' + C.toFixed(1) + '" stroke-dashoffset="' + (C * (1 - gpct)).toFixed(1) + '"/>' +
+        '</svg><b>' + Math.round(gpct * 100) + '%</b>' +
+      '</div>' +
+      '<div class="gmeta">' +
+        '<div class="t num">' + fmt(g) + '</div>' +
+        '<div class="s">' + (goal > 0 ? 'Goal ' + fmt(goal) : 'No goal set') + '</div>' +
+      '</div>' +
+    '</div>' +
+
+    '<h2 class="sec">Recent</h2>' +
+    '<div class="list">' + (recent.length ? recent.map(txRow).join('') :
+      '<div class="empty">Nothing yet.<br>Tap + to record your first expense.</div>') + '</div>';
+
+}
+
+/* ---------- गुल्लक ---------- */
+function renderGullak() {
+  const g = gullakBalance();
+  const goal = Number(state.gullak.goal) || 0;
+  const gpct = goal > 0 ? Math.min(1, g / goal) : 0;
+  const C = 2 * Math.PI * 31;
+  const by = gullakBySource();
+  const entries = state.gullak.entries.slice().sort((a, b) => b.ts - a.ts).slice(0, 12);
+
+  const rows = [
+    ['self', 'Money I added', by.self],
+    ['skip', 'Spends I skipped', by.skip],
+    ['save-on-item', 'Saved on items', by['save-on-item']],
+    ['refund', 'Refunds and cashback', by.refund],
+    ['other', 'Other', by.other]
+  ];
+  if (by.reward > 0) rows.push(['reward', 'Streak rewards', by.reward]);
+  if (by.withdraw > 0) rows.push(['withdraw', 'Taken out', -by.withdraw]);
+
+  $('s-gullak').innerHTML =
+    '<div class="card" id="gullakCard" style="text-align:center;padding:20px 16px">' +
+      '<div class="ring" style="margin:0 auto 10px;width:112px;height:112px">' +
+        '<svg width="112" height="112" viewBox="0 0 74 74">' +
+          '<circle cx="37" cy="37" r="31" fill="none" stroke="var(--line)" stroke-width="6"/>' +
+          '<circle cx="37" cy="37" r="31" fill="none" stroke="var(--pink)" stroke-width="6" stroke-linecap="round" ' +
+            'stroke-dasharray="' + C.toFixed(1) + '" stroke-dashoffset="' + (C * (1 - gpct)).toFixed(1) + '"/>' +
+        '</svg><b style="font-size:15px">' + Math.round(gpct * 100) + '%</b>' +
+      '</div>' +
+      '<div class="lab" style="font-size:11px;color:var(--muted);font-weight:750;letter-spacing:.8px;text-transform:uppercase">In the gullak</div>' +
+      '<div class="num" id="gullakNum" style="font-size:38px;font-weight:850;letter-spacing:-1.4px;margin-top:2px">' +
+        fmt(g) + '</div>' +
+      '<div style="font-size:12.5px;color:var(--muted);margin-top:3px">' +
+        (goal > 0 ? (g >= goal ? 'Goal reached. Raise it in settings.' : fmt(goal - g) + ' to go') : 'Set a goal in settings') +
+      '</div>' +
+    '</div>' +
+
+    '<div class="btnrow" style="margin-top:12px">' +
+      '<button class="btn" id="gAdd">' + icon('down', 17) + 'Add money</button>' +
+      '<button class="btn ghost" id="gOut">' + icon('up', 17) + 'Take out</button>' +
+    '</div>' +
+
+    '<h2 class="sec">Where it came from</h2>' +
+    '<div class="list">' +
+      rows.map(r =>
+        '<div class="row"><div class="ico ' + (r[0] === 'withdraw' ? 'gold' : 'pink') + '">' + icon(r[0] === 'withdraw' ? 'up' : 'jar', 16) + '</div>' +
+        '<div class="rmain"><div class="t">' + r[1] + '</div></div>' +
+        '<div class="ramt ' + (r[2] < 0 ? 'gold' : '') + '">' + (r[2] < 0 ? '−' : '') + fmt(Math.abs(r[2])) + '</div></div>'
+      ).join('') +
+    '</div>' +
+
+    '<h2 class="sec">Gullak activity</h2>' +
+    '<div class="list">' + (entries.length ? entries.map(e => {
+      const pos = e.source !== 'withdraw';
+      return '<div class="row"><div class="ico ' + (pos ? 'green' : 'gold') + '">' + icon(pos ? 'down' : 'up', 16) + '</div>' +
+        '<div class="rmain"><div class="t">' + esc(e.note || sourceLabel(e.source)) + '</div>' +
+        '<div class="d">' + prettyDate(e.date) + ' · ' + sourceLabel(e.source) + '</div></div>' +
+        '<div class="ramt ' + (pos ? 'in' : 'gold') + '">' + (pos ? '+' : '−') + fmt(e.amount) + '</div></div>';
+    }).join('') : '<div class="empty">The gullak is empty.<br>Skip one chai and log it above.</div>') + '</div>';
+
+  $('gAdd').onclick = () => openGullakSheet('add');
+  $('gOut').onclick = () => openGullakSheet('out');
+}
+
+/* ---------- ट्रांज़ैक्शन की एक पंक्ति ---------- */
+function txRow(t) {
+  if (t.type === 'transfer') {
+    const g = gullakW();
+    const into = t.to === (g && g.id);
+    const wf = walletById(t.wallet), wt = walletById(t.to);
+    const route = (wf ? wf.name : '') + ' → ' + (wt ? wt.name : '');
+    return '<div class="row" data-tx="' + t.id + '">' +
+      '<div class="ico ' + (into ? 'green' : 'gold') + '">' + icon(into ? 'down' : 'up', 16) + '</div>' +
+      '<div class="rmain"><div class="t">' + esc(t.title) + '</div>' +
+      '<div class="d">' + prettyDate(t.date) + ' · ' + esc(route) + (t.note ? ' · ' + esc(t.note) : '') + '</div></div>' +
+      '<div class="ramt ' + (into ? 'in' : '') + '">' + (into ? '+' : '−') + fmt(t.amount) + '</div></div>';
+  }
+  const inc = t.type === 'income';
+  const w = walletById(t.wallet), tg = tagById(t.tag);
+  return '<div class="row ' + (t.refused ? 'refused' : '') + '" data-tx="' + t.id + '">' +
+    '<div class="ico ' + (inc ? 'green' : '') + '">' + icon(inc ? 'down' : 'spark', 16) + '</div>' +
+    '<div class="rmain"><div class="t">' + esc(t.title) +
+      (t.saveAmount ? '<span class="badge save">saved ' + fmt(t.saveAmount) + '</span>' : '') +
+      (t.refused ? '<span class="badge ref">refused</span>' : '') + '</div>' +
+    '<div class="d">' + prettyDate(t.date) + (w ? ' · ' + esc(w.name) : '') + (tg ? ' · ' + esc(tg.name) : '') + '</div></div>' +
+    '<div class="ramt ' + (inc ? 'in' : 'out') + '">' + (inc ? '+' : '−') + fmt(t.amount) + '</div></div>';
+}
+
+/* ---------- हिस्ट्री ---------- */
+function renderHistory() {
+  const q = histFilter.q.toLowerCase();
+  let rows = state.txs.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.id.localeCompare(a.id));
+  rows = rows.filter(t => {
+    if (histFilter.type !== 'all' && t.type !== histFilter.type) return false;
+    if (histFilter.wallet !== 'all') {
+      if (t.type === 'transfer') { if (t.from !== histFilter.wallet && t.to !== histFilter.wallet) return false; }
+      else if (t.wallet !== histFilter.wallet) return false;
+    }
+    if (histFilter.tag !== 'all' && t.tag !== histFilter.tag) return false;
+    if (q && !((t.title || '') + ' ' + (t.note || '')).toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  $('s-history').innerHTML =
+    '<div class="filters">' +
+      '<input id="fq" placeholder="Search" value="' + esc(histFilter.q) + '">' +
+      '<select id="ftype">' +
+        [['all', 'All types'], ['expense', 'Expense'], ['income', 'Income'], ['transfer', 'Transfer']]
+          .map(o => '<option value="' + o[0] + '"' + (histFilter.type === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') +
+      '</select>' +
+      '<select id="fwallet"><option value="all">All wallets</option>' +
+        state.wallets.map(w => '<option value="' + w.id + '"' + (histFilter.wallet === w.id ? ' selected' : '') + '>' + esc(w.name) + '</option>').join('') +
+      '</select>' +
+      '<select id="ftag"><option value="all">All tags</option>' +
+        state.tags.map(t => '<option value="' + t.id + '"' + (histFilter.tag === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>').join('') +
+      '</select>' +
+    '</div>' +
+    '<div class="list">' + (rows.length ? rows.map(txRow).join('') :
+      '<div class="empty">Nothing matches these filters.</div>') + '</div>' +
+    '<div style="font-size:11.5px;color:var(--muted);text-align:center;margin-top:12px">' +
+      rows.length + ' entr' + (rows.length === 1 ? 'y' : 'ies') + (rows.length ? ' · tap any record to edit it' : '') + '</div>';
+
+  document.querySelectorAll('#s-history [data-tx]').forEach(r => {
+    r.onclick = () => openTxSheet(r.dataset.tx);
+  });
+  $('fq').oninput = e => { histFilter.q = e.target.value; renderHistory(); $('fq').focus(); $('fq').setSelectionRange(999, 999); };
+  $('ftype').onchange = e => { histFilter.type = e.target.value; renderHistory(); };
+  $('fwallet').onchange = e => { histFilter.wallet = e.target.value; renderHistory(); };
+  $('ftag').onchange = e => { histFilter.tag = e.target.value; renderHistory(); };
+}
+
+/* ---------- वॉलेट ---------- */
+function renderWallets() {
+  const list = state.wallets.map(w => {
+    const bal = wbal(w.id);
+    return '<div class="row" data-wallet="' + w.id + '">' +
+      '<div class="ico ' + (w.gullak ? 'gold' : 'pink') + '">' + icon(w.gullak ? 'jar' : 'wallet', 17) + '</div>' +
+      '<div class="rmain"><div class="t">' + esc(w.name) + (w.gullak ? '<span class="badge save">locked pot</span>' : '') + '</div>' +
+      '<div class="d">Opening ' + fmt(w.opening) + '</div></div>' +
+      '<div class="ramt">' + fmt(bal) + '</div></div>';
+  }).join('');
+
+  $('s-wallets').innerHTML =
+    '<div class="card"><div class="lab" style="font-size:11px;color:var(--muted);font-weight:750;text-transform:uppercase;letter-spacing:.8px">Across all wallets</div>' +
+      '<div class="num" style="font-size:30px;font-weight:850;letter-spacing:-1px;margin-top:3px">' + fmt(totalMoney()) + '</div></div>' +
+    '<h2 class="sec">Wallets</h2>' +
+    '<div class="list">' + list + '</div>' +
+    '<div class="btnrow" style="margin-top:12px">' +
+      '<button class="btn ghost" id="wNew">' + icon('plus', 16) + 'New wallet</button>' +
+      '<button class="btn ghost" id="wMove">' + icon('swap', 16) + 'Move money</button>' +
+    '</div>' +
+    '<div class="note-box">Balances are worked out from your transactions, never typed by hand — so they cannot drift.</div>';
+
+  $('wNew').onclick = () => openWalletSheet(null);
+  $('wMove').onclick = () => openTxSheet(null, 'transfer');
+  document.querySelectorAll('[data-wallet]').forEach(r => {
+    r.onclick = () => {
+      const w = walletById(r.dataset.wallet);
+      if (w.gullak) { toast('The gullak is managed from its own tab'); return; }
+      openWalletSheet(w.id);
+    };
+  });
+}
+
+/* ---------- सारांश (Summary) ---------- */
+function shiftMonth(m, n) {
+  let y = +m.slice(0, 4), mo = +m.slice(5, 7) - 1 + n;
+  y += Math.floor(mo / 12); mo = ((mo % 12) + 12) % 12;
+  return y + '-' + String(mo + 1).padStart(2, '0');
+}
+
+function renderSummary() {
+  const m = sumMonth;
+  const st = monthStats(m);
+  const isCur = m === monthOf(today());
+  const net = st.got - st.spent;
+
+  const dim = new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate();
+  const daysCounted = isCur ? +today().slice(8, 10) : dim;
+  const avg = daysCounted > 0 ? Math.round(st.spent / daysCounted) : 0;
+
+  const exps = state.txs.filter(t => t.type === 'expense' && !t.refused && monthOf(t.date) === m);
+  const biggest = exps.slice().sort((a, b) => txRealAmount(b) - txRealAmount(a))[0];
+
+  const byTag = {};
+  exps.forEach(t => { const k = t.tag || 'none'; byTag[k] = (byTag[k] || 0) + txRealAmount(t); });
+  const tagRows = Object.keys(byTag).map(k => ({ k, amt: byTag[k] })).sort((a, b) => b.amt - a.amt);
+  const maxTag = tagRows.length ? tagRows[0].amt : 0;
+
+  const budget = Number(state.settings.budget) || 0;
+  const bpct = budget > 0 ? Math.min(100, Math.round(st.spent / budget * 100)) : 0;
+
+  const g = gullakBalance();
+  const goal = Number(state.gullak.goal) || 0;
+  const gpct = goal > 0 ? Math.min(100, Math.round(g / goal * 100)) : 0;
+  const by = gullakBySource();
+  const srcRows = [
+    ['self', 'Money I added', by.self], ['skip', 'Spends I skipped', by.skip],
+    ['save-on-item', 'Saved on items', by['save-on-item']], ['refund', 'Refunds and cashback', by.refund],
+    ['other', 'Other', by.other]
+  ];
+  if (by.reward > 0) srcRows.push(['reward', 'Streak rewards', by.reward]);
+  if (by.withdraw > 0) srcRows.push(['withdraw', 'Taken out', -by.withdraw]);
+  const srcShown = srcRows.filter(r => r[2] !== 0);
+
+  $('s-summary').innerHTML =
+    '<div class="card hero">' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;position:relative;z-index:1">' +
+        '<button class="btn soft sm" id="sumPrev">‹ Prev</button>' +
+        '<div style="text-align:center"><div class="lab">' + monthName(m) + '</div>' +
+        '<div class="amt num" style="font-size:30px">' + (net < 0 ? '−' : '') + fmt(Math.abs(net)) + '</div>' +
+        '<div class="sub">' + (net >= 0 ? 'kept this month (received − spent)' : 'spent more than received') + '</div></div>' +
+        '<button class="btn soft sm" id="sumNext"' + (isCur ? ' disabled style="opacity:.4"' : '') + '>Next ›</button>' +
+      '</div>' +
+    '</div>' +
+
+    '<div class="tiles" style="margin-top:12px">' +
+      '<div class="tile"><div class="k">Spent</div><div class="v red num">' + fmt(st.spent) + '</div></div>' +
+      '<div class="tile"><div class="k">Received</div><div class="v green num">' + fmt(st.got) + '</div></div>' +
+      '<div class="tile"><div class="k">Saved on items</div><div class="v num">' + fmt(st.savedOnItems) + '</div></div>' +
+      '<div class="tile"><div class="k">Refused spends</div><div class="v num">' + fmt(st.refused) + '</div></div>' +
+    '</div>' +
+
+    '<h2 class="sec">At a glance</h2>' +
+    '<div class="list">' +
+      '<div class="row"><div class="rmain"><div class="t">Daily average spend</div><div class="d">' + daysCounted + ' day' + (daysCounted === 1 ? '' : 's') + ' counted</div></div><div class="ramt">' + fmt(avg) + '</div></div>' +
+      '<div class="row"><div class="rmain"><div class="t">Expenses recorded</div></div><div class="ramt">' + exps.length + '</div></div>' +
+      (biggest ? '<div class="row"><div class="rmain"><div class="t">Biggest expense</div><div class="d">' + esc(biggest.title) + ' · ' + prettyDate(biggest.date) + '</div></div><div class="ramt">' + fmt(txRealAmount(biggest)) + '</div></div>' : '') +
+    '</div>' +
+
+    (budget > 0 ?
+      '<h2 class="sec">Budget</h2>' +
+      '<div class="card flat">' +
+        '<div style="display:flex;justify-content:space-between;align-items:baseline">' +
+          '<div style="font-size:12.5px;font-weight:700">Monthly budget</div>' +
+          '<div style="font-size:12px;color:var(--muted)">' + fmt(st.spent) + ' of ' + fmt(budget) + '</div>' +
+        '</div>' +
+        '<div class="bar"><i style="width:' + bpct + '%"></i></div>' +
+        '<div style="font-size:11.5px;color:var(--muted);margin-top:7px">' +
+          (budget - st.spent >= 0 ? fmt(budget - st.spent) + ' left' : fmt(st.spent - budget) + ' over budget') +
+        '</div>' +
+      '</div>' : '') +
+
+    '<h2 class="sec">Spent by tag</h2>' +
+    '<div class="list">' + (tagRows.length ? tagRows.map(r => {
+        const tg = tagById(r.k);
+        const pctShare = st.spent > 0 ? Math.round(r.amt / st.spent * 100) : 0;
+        return '<div class="row"><div class="rmain"><div class="t">' + esc(tg ? tg.name : 'No tag') + '</div>' +
+          '<div class="bar" style="margin-top:6px"><i style="width:' + (maxTag > 0 ? Math.round(r.amt / maxTag * 100) : 0) + '%"></i></div></div>' +
+          '<div class="ramt">' + fmt(r.amt) + '<div style="font-size:11px;color:var(--muted);font-weight:600">' + pctShare + '%</div></div></div>';
+      }).join('') : '<div class="empty">No expenses this month.</div>') + '</div>' +
+
+    '<h2 class="sec">Wallets</h2>' +
+    '<div class="list">' + state.wallets.map(w =>
+      '<div class="row"><div class="ico ' + (w.gullak ? 'gold' : 'pink') + '">' + icon(w.gullak ? 'jar' : 'wallet', 16) + '</div>' +
+      '<div class="rmain"><div class="t">' + esc(w.name) + '</div></div>' +
+      '<div class="ramt">' + fmt(wbal(w.id)) + '</div></div>').join('') + '</div>' +
+
+    '<h2 class="sec">Gullak</h2>' +
+    '<div class="card flat">' +
+      '<div style="display:flex;justify-content:space-between;align-items:baseline">' +
+        '<div style="font-size:12.5px;font-weight:700">In the gullak</div>' +
+        '<div class="num" style="font-size:17px;font-weight:800">' + fmt(g) + '</div>' +
+      '</div>' +
+      (goal > 0 ? '<div class="bar"><i style="width:' + gpct + '%"></i></div>' +
+        '<div style="font-size:11.5px;color:var(--muted);margin-top:7px">' + gpct + '% of ' + fmt(goal) + ' goal</div>' : '') +
+      (srcShown.length ? '<div style="margin-top:10px">' + srcShown.map(r =>
+        '<div style="display:flex;justify-content:space-between;font-size:12.5px;padding:4px 0;color:var(--muted)"><span>' + r[1] + '</span><b style="color:var(--text)">' + (r[2] < 0 ? '−' : '') + fmt(Math.abs(r[2])) + '</b></div>').join('') + '</div>' : '') +
+    '</div>' +
+
+    '<button class="btn ghost" id="sumExport" style="margin-top:14px">Export summary (.txt)</button>';
+
+  $('sumPrev').onclick = () => { sumMonth = shiftMonth(sumMonth, -1); renderSummary(); };
+  const nx = $('sumNext');
+  if (nx && !isCur) nx.onclick = () => { sumMonth = shiftMonth(sumMonth, 1); renderSummary(); };
+  $('sumExport').onclick = () => exportSummary(m);
+}
+
+function exportSummary(m) {
+  const st = monthStats(m);
+  const by = gullakBySource();
+  const L = [];
+  L.push('Expense Tracker — ' + monthName(m) + ' Summary');
+  L.push('='.repeat(34));
+  L.push('Spent: ' + fmt(st.spent));
+  L.push('Received: ' + fmt(st.got));
+  L.push('Kept (received - spent): ' + fmt(st.got - st.spent));
+  L.push('Saved on items: ' + fmt(st.savedOnItems));
+  L.push('Refused spends: ' + fmt(st.refused));
+  L.push('');
+  L.push('Spent by tag:');
+  const byTag = {};
+  state.txs.filter(t => t.type === 'expense' && !t.refused && monthOf(t.date) === m)
+    .forEach(t => { const k = t.tag || 'none'; byTag[k] = (byTag[k] || 0) + txRealAmount(t); });
+  const rows = Object.keys(byTag).map(k => ({ k, amt: byTag[k] })).sort((a, b) => b.amt - a.amt);
+  if (rows.length) rows.forEach(r => { const tg = tagById(r.k); L.push('  ' + (tg ? tg.name : 'No tag') + ': ' + fmt(r.amt)); });
+  else L.push('  (no expenses)');
+  L.push('');
+  L.push('Wallets:');
+  state.wallets.forEach(w => L.push('  ' + w.name + ': ' + fmt(wbal(w.id))));
+  L.push('');
+  L.push('Gullak: ' + fmt(gullakBalance()) + ' of ' + fmt(state.gullak.goal) + ' goal');
+  L.push('  Money I added: ' + fmt(by.self));
+  L.push('  Spends I skipped: ' + fmt(by.skip));
+  L.push('  Saved on items: ' + fmt(by['save-on-item']));
+  L.push('  Refunds and cashback: ' + fmt(by.refund));
+  if (by.withdraw > 0) L.push('  Taken out: ' + fmt(by.withdraw));
+  const blob = new Blob([L.join('\n')], { type: 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'expense-tracker-summary-' + m + '.txt';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  toast('Summary downloaded');
+}
+
+/* ================================================================
+   8. ट्रांज़ैक्शन शीट
+   ================================================================ */
+let txMode = 'expense';
+let editingTx = null;
+
+function openTxSheet(id, forceType) {
+  editingTx = id ? state.txs.find(t => t.id === id) : null;
+  txMode = editingTx ? editingTx.type : (forceType || 'expense');
+
+  $('txTitle').textContent = editingTx ? 'Edit entry' : (txMode === 'transfer' ? 'Move money' : 'New entry');
+  document.querySelectorAll('#txType button').forEach(b => b.classList.toggle('on', b.dataset.type === txMode));
+  $('txType').style.display = editingTx ? 'none' : 'flex';
+
+  const opts = normalWallets().map(w => '<option value="' + w.id + '">' + esc(w.name) + '</option>').join('');
+  $('txWallet').innerHTML = opts;
+  $('trFrom').innerHTML = opts;
+  $('trTo').innerHTML = opts;
+  $('txTag').innerHTML = state.tags.map(t => '<option value="' + t.id + '">' + esc(t.name) + '</option>').join('');
+  $('txWalletAdd').style.display = 'none';
+  $('txTagAdd').style.display = 'none';
+
+  $('txName').value = editingTx ? editingTx.title : '';
+  $('txAmt').value = editingTx ? editingTx.amount : '';
+  $('txItem').value = editingTx && editingTx.itemAmount ? editingTx.itemAmount : '';
+  $('txDate').value = editingTx ? editingTx.date : today();
+  $('txNote').value = editingTx ? (editingTx.note || '') : '';
+  if (editingTx && editingTx.wallet) $('txWallet').value = editingTx.wallet;
+  if (editingTx && editingTx.tag) $('txTag').value = editingTx.tag;
+
+  if (editingTx && editingTx.type === 'transfer') {
+    $('trFrom').value = editingTx.from;
+    $('trTo').value = editingTx.to;
+    $('trAmt').value = editingTx.amount;
+    $('trDate').value = editingTx.date;
+  } else {
+    $('trAmt').value = '';
+    $('trDate').value = today();
+  }
+
+  $('txActions').style.display = (editingTx && editingTx.type !== 'transfer') ? 'flex' : 'none';
+  if (editingTx && editingTx.type !== 'transfer') {
+    $('txRefuse').textContent = editingTx.refused ? 'Undo refuse' : 'Mark refused';
+  }
+  applyTxMode();
+  updateSaveChip();
+  openSheet('sheet-tx');
+}
+
+function applyTxMode() {
+  const isTr = txMode === 'transfer';
+  $('txNormal').style.display = isTr ? 'none' : 'block';
+  $('txTransfer').style.display = isTr ? 'block' : 'none';
+  $('txSave').textContent = isTr ? 'Move money' : 'Save';
+  $('amtLabel').textContent = txMode === 'income' ? 'Amount received' : 'Amount you are recording';
+  $('itemWrap').style.display = txMode === 'expense' ? 'block' : 'none';
+  $('tagWrap').style.display = txMode === 'transfer' ? 'none' : 'block';
+}
+
+function updateSaveChip() {
+  const rec = Number($('txAmt').value) || 0;
+  const item = Number($('txItem').value) || 0;
+  const chip = $('saveChip');
+  if (txMode === 'expense' && item > 0 && rec > item) {
+    const d = rec - item;
+    chip.className = 'savechip on';
+    chip.innerHTML = icon('jar', 15) + '<span>' + fmt(d) + ' will go to your gullak automatically</span>';
+  } else {
+    chip.className = 'savechip';
+    chip.innerHTML = '';
+  }
+}
+
+function saveTx() {
+  if (txMode === 'transfer') {
+    const amount = Math.round(Number($('trAmt').value) || 0);
+    const from = $('trFrom').value, to = $('trTo').value;
+    if (amount <= 0) return toast('Enter an amount');
+    if (from === to) return toast('Pick two different wallets');
+    if (editingTx) {
+      const t = state.txs.find(x => x.id === editingTx.id);
+      Object.assign(t, { amount, from, to, date: $('trDate').value || today() });
+    } else {
+      state.txs.push({
+        id: uid('t'), type: 'transfer', title: 'Wallet transfer', amount, from, to,
+        date: $('trDate').value || today(), note: ''
+      });
+    }
+    save(); closeSheets(); render(); toast('Money moved');
+    return;
+  }
+
+  const title = $('txName').value.trim();
+  const amount = Math.round(Number($('txAmt').value) || 0);
+  const wallet = $('txWallet').value;
+  const tag = $('txTag').value;
+  const date = $('txDate').value || today();
+  const note = $('txNote').value.trim();
+  const item = Math.round(Number($('txItem').value) || 0);
+
+  if (!title) return toast('Give it a name');
+  if (amount <= 0) return toast('Enter a valid amount');
+  if (!wallet) return toast('Pick a wallet');
+  if (txMode === 'expense' && item > amount) return toast('Item amount cannot be more than what you recorded');
+
+  const saveAmount = (txMode === 'expense' && item > 0 && amount > item) ? amount - item : 0;
+
+  if (editingTx) {
+    const t = state.txs.find(x => x.id === editingTx.id);
+    /* पुरानी बचत वापस निकालो, फिर नई लगाओ */
+    removeGullakForTx(t.id);
+    Object.assign(t, { title, amount, wallet, tag, date, note, itemAmount: item || 0, saveAmount, type: txMode });
+    if (saveAmount > 0) moveToGullak(saveAmount, 'save-on-item', wallet, title + ' — saved ' + fmt(saveAmount), date, t.id);
+    save(); closeSheets(); render(); toast('Updated');
+    return;
+  }
+
+  const tx = {
+    id: uid('t'), type: txMode, title, amount, wallet, tag, date, note,
+    itemAmount: item || 0, saveAmount, refused: false
+  };
+  state.txs.push(tx);
+
+  if (saveAmount > 0) moveToGullak(saveAmount, 'save-on-item', wallet, title + ' — saved ' + fmt(saveAmount), date, tx.id);
+
+  save(); closeSheets(); render();
+  if (saveAmount > 0) toast(fmt(saveAmount) + ' saved into your gullak');
+  else toast('Saved');
+}
+
+function removeGullakForTx(txId) {
+  /* जो भी गुल्लक एंट्री इस ट्रांज़ैक्शन से बनी थी — चाहे वह खुद ट्रांसफ़र हो
+     या कोई खर्च जिसने बचत बनाई — उसे और उसके ट्रांसफ़र को हटा दो */
+  const kill = state.gullak.entries.filter(e => e.txId === txId || e.srcTxId === txId);
+  if (!kill.length) return;
+  const txIds = kill.map(e => e.txId);
+  state.gullak.entries = state.gullak.entries.filter(e => kill.indexOf(e) === -1);
+  state.txs = state.txs.filter(t => !(t.type === 'transfer' && txIds.indexOf(t.id) > -1));
+}
+
+function deleteTx(id) {
+  const t = state.txs.find(x => x.id === id);
+  if (!t) return;
+  removeGullakForTx(id);
+  state.txs = state.txs.filter(x => x.id !== id);
+  save(); closeSheets(); render(); toast('Deleted');
+}
+
+function toggleRefuse(id) {
+  const t = state.txs.find(x => x.id === id);
+  if (!t || t.type !== 'expense') return;
+  if (!t.refused) {
+    t.refused = true;
+    /* पहले इस खर्च से बनी बचत वाली एंट्री हटाओ, फिर पूरा अमाउंट गुल्लक में डालो —
+       वरना एक ही पैसा दो जगह गिना जाएगा */
+    removeGullakForTx(t.id);
+    moveToGullak(t.amount, 'skip', t.wallet, 'Refused: ' + t.title, t.date, t.id);
+    toast(fmt(t.amount) + ' moved to your gullak');
+  } else {
+    t.refused = false;
+    removeGullakForTx(t.id);
+    if (t.saveAmount > 0) {
+      moveToGullak(t.saveAmount, 'save-on-item', t.wallet,
+        t.title + ' — saved ' + fmt(t.saveAmount), t.date, t.id);
+    }
+    toast('Refuse undone');
+  }
+  save(); closeSheets(); render();
+}
+
+/* ================================================================
+   9. गुल्लक शीट
+   ================================================================ */
+let gkMode = 'add';
+function openGullakSheet(mode, amount, method, note) {
+  gkMode = mode || 'add';
+  const opts = normalWallets().map(w => '<option value="' + w.id + '">' + esc(w.name) + '</option>').join('');
+  $('gkWallets').innerHTML = opts;
+  $('gkAmt').value = amount || '';
+  $('gkNote').value = note || '';
+  $('gkMethod').value = method || 'self';
+  $('gkTitle').textContent = gkMode === 'add' ? 'Add to gullak' : 'Take out of gullak';
+  $('gkMethodWrap').style.display = gkMode === 'add' ? 'block' : 'none';
+  $('gkWalletLabel').textContent = gkMode === 'add' ? 'Move it from' : 'Move it into';
+  $('gkSave').textContent = gkMode === 'add' ? 'Add to gullak' : 'Take out';
+  openSheet('sheet-gullak');
+  if (!amount) setTimeout(() => $('gkAmt').focus(), 260);
+}
+
+/* ================================================================
+   10. वॉलेट शीट
+   ================================================================ */
+let editingWallet = null;
+function openWalletSheet(id) {
+  editingWallet = id ? walletById(id) : null;
+  $('wTitle').textContent = editingWallet ? 'Edit wallet' : 'New wallet';
+  $('wName').value = editingWallet ? editingWallet.name : '';
+  $('wOpen').value = editingWallet ? editingWallet.opening : '';
+  $('wActions').style.display = editingWallet ? 'flex' : 'none';
+  openSheet('sheet-wallet');
+}
+
+/* ================================================================
+   12. इवेंट बाइंडिंग
+   ================================================================ */
+$('themeIco').innerHTML = icon('moon', 18);
+$('gearIco').innerHTML = icon('gear', 18);
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => setTab(b.dataset.tab));
+document.querySelectorAll('nav .nico').forEach((n, i) => {
+  n.innerHTML = icon(['home', 'jar', 'list', 'wallet', 'chart'][i], 17);
+});
+
+$('btnTheme').onclick = () => {
+  state.settings.theme = state.settings.theme === 'dark' ? 'light' : 'dark';
+  applyTheme(); save();
+};
+function applyTheme() {
+  document.documentElement.setAttribute('data-theme', state.settings.theme);
+  $('themeIco').innerHTML = icon(state.settings.theme === 'dark' ? 'sun' : 'moon', 18);
+  document.querySelector('meta[name=theme-color]').setAttribute('content', state.settings.theme === 'dark' ? '#100e12' : '#d92f68');
+}
+
+$('fab').onclick = () => openTxSheet(null, 'expense');
+$('scrim').onclick = closeSheets;
+
+document.querySelectorAll('#txType button').forEach(b => b.onclick = () => {
+  txMode = b.dataset.type;
+  document.querySelectorAll('#txType button').forEach(x => x.classList.toggle('on', x === b));
+  applyTxMode(); updateSaveChip();
+});
+$('txAmt').oninput = updateSaveChip;
+$('txItem').oninput = updateSaveChip;
+$('txSave').onclick = saveTx;
+$('txCancel').onclick = closeSheets;
+$('txDelete').onclick = () => {
+  if (!editingTx) return;
+  askConfirm('Delete this entry?', 'It will be removed from your history and your balances recalculated.', () => deleteTx(editingTx.id));
+};
+$('txRefuse').onclick = () => { if (editingTx) toggleRefuse(editingTx.id); };
+
+/* expense screen से ही नया wallet / tag बनाना */
+$('txWalletNew').onclick = () => { $('txWalletAdd').style.display = 'block'; $('txWName').focus(); };
+$('txWCancelBtn').onclick = () => { $('txWalletAdd').style.display = 'none'; };
+$('txWAddBtn').onclick = () => {
+  const name = $('txWName').value.trim();
+  if (!name) return toast('Give the wallet a name');
+  if (state.wallets.some(w => w.name.toLowerCase() === name.toLowerCase())) return toast('That wallet already exists');
+  const w = { id: uid('w'), name, opening: Math.round(Number($('txWOpen').value) || 0), gullak: false };
+  state.wallets.push(w); save();
+  $('txWallet').innerHTML = normalWallets().map(x => '<option value="' + x.id + '">' + esc(x.name) + '</option>').join('');
+  $('txWallet').value = w.id;
+  $('txWName').value = ''; $('txWOpen').value = '';
+  $('txWalletAdd').style.display = 'none';
+  toast('Wallet added');
+};
+$('txTagNew').onclick = () => { $('txTagAdd').style.display = 'block'; $('txTName').focus(); };
+$('txTCancelBtn').onclick = () => { $('txTagAdd').style.display = 'none'; };
+$('txTAddBtn').onclick = () => {
+  const name = $('txTName').value.trim();
+  if (!name) return toast('Give the tag a name');
+  if (state.tags.some(t => t.name.toLowerCase() === name.toLowerCase())) return toast('That tag already exists');
+  const t = { id: uid('g'), name };
+  state.tags.push(t); save();
+  $('txTag').innerHTML = state.tags.map(x => '<option value="' + x.id + '">' + esc(x.name) + '</option>').join('');
+  $('txTag').value = t.id;
+  $('txTName').value = '';
+  $('txTagAdd').style.display = 'none';
+  toast('Tag added');
+};
+
+$('gkSave').onclick = () => {
+  const amount = Math.round(Number($('gkAmt').value) || 0);
+  const wallet = $('gkWallets').value;
+  const note = $('gkNote').value.trim();
+  if (amount <= 0) return toast('Enter an amount');
+  if (gkMode === 'add') {
+    const method = $('gkMethod').value;
+    moveToGullak(amount, method, wallet, note || sourceLabel(method), today());
+    toast(fmt(amount) + ' added to your gullak');
+  } else {
+    if (amount > gullakBalance()) return toast('The gullak does not have that much');
+    takeFromGullak(amount, wallet, note || 'Taken out', today());
+    toast(fmt(amount) + ' taken out');
+  }
+  save(); closeSheets(); render();
+};
+$('gkCancel').onclick = closeSheets;
+
+$('wSave').onclick = () => {
+  const name = $('wName').value.trim();
+  const opening = Math.round(Number($('wOpen').value) || 0);
+  if (!name) return toast('Give the wallet a name');
+  if (editingWallet) {
+    editingWallet.name = name; editingWallet.opening = opening;
+  } else {
+    state.wallets.push({ id: uid('w'), name, opening, gullak: false });
+  }
+  save(); closeSheets(); render(); toast('Wallet saved');
+};
+$('wCancel').onclick = closeSheets;
+$('wDelete').onclick = () => {
+  if (!editingWallet) return;
+  const used = state.txs.some(t => t.wallet === editingWallet.id || t.from === editingWallet.id || t.to === editingWallet.id);
+  if (used) return toast('This wallet has entries — delete those first');
+  const id = editingWallet.id;
+  askConfirm('Delete this wallet?', 'Only possible because it has no entries.', () => {
+    state.wallets = state.wallets.filter(w => w.id !== id);
+    save(); closeSheets(); render();
+  });
+};
+
+$('cfYes').onclick = () => { const cb = confirmCb; confirmCb = null; closeSheets(); if (cb) cb(); };
+$('cfNo').onclick = () => { confirmCb = null; closeSheets(); };
+
+/* ---------- सेटिंग्स ---------- */
+$('btnSettings').onclick = () => {
+  $('setDark').classList.toggle('on', state.settings.theme === 'dark');
+  $('setBudget').value = state.settings.budget || '';
+  $('setGoal').value = state.gullak.goal || '';
+  openSheet('sheet-set');
+};
+$('btnCloseSet').onclick = closeSheets;
+$('setDark').onclick = function () {
+  state.settings.theme = state.settings.theme === 'dark' ? 'light' : 'dark';
+  this.classList.toggle('on', state.settings.theme === 'dark');
+  applyTheme(); save();
+};
+$('setBudget').onchange = function () { state.settings.budget = Math.max(0, Number(this.value) || 0); save(); render(); };
+$('setGoal').onchange = function () { state.gullak.goal = Math.max(0, Number(this.value) || 0); save(); render(); };
+
+$('btnExport').onclick = () => {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'expense-tracker-backup.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  toast('Backup downloaded');
+};
+$('btnImport').onclick = () => $('fileImport').click();
+$('fileImport').onchange = function (e) {
+  const f = e.target.files[0];
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try {
+      const p = JSON.parse(r.result);
+      if (!p || !Array.isArray(p.txs)) throw new Error('bad');
+      askConfirm('Replace everything?', 'Your current data will be overwritten by this backup.', () => {
+        store.wipe();
+        state = Object.assign(defaults(), p);
+        state.settings = Object.assign(defaults().settings, p.settings || {});
+        state.gullak = Object.assign(defaults().gullak, p.gullak || {});
+        state.gullak.entries = Array.isArray(state.gullak.entries) ? state.gullak.entries : [];
+        delete state.settings.roundup; delete state.settings.game;
+        delete state.gullak.noPeek; delete state.gullak.revealDate;
+        delete state.gullak.revealed; delete state.gullak.streak;
+        delete state.notes;
+        save(); applyTheme(); render();
+        toast('Backup restored');
+      });
+    } catch (err) { toast('That file does not look like a backup'); }
+  };
+  r.readAsText(f);
+  e.target.value = '';
+};
+$('btnReset').onclick = () => {
+  askConfirm('Reset everything?', 'All entries, notes and the gullak will be erased. This cannot be undone.', () => {
+    store.wipe(); state = defaults(); save(); applyTheme(); setTab('home'); toast('Fresh start');
+  });
+};
+
+/* बैक बटन — सिर्फ़ शीट खुली हो तब पकड़ो */
+try {
+  history.pushState(null, '');
+  window.addEventListener('popstate', () => {
+    if (document.querySelector('.sheet.on')) {
+      closeSheets();
+      history.pushState(null, '');
+    }
+  });
+} catch (e) {}
+
+/* ================================================================
+   14. शुरुआत
+   ================================================================ */
+load();
+applyTheme();
+setTab('home');
+
+/* अगर ब्राउज़र स्टोरेज रोक रहा है तो चुप मत रहो — बता दो */
+if (!store.ok) {
+  setTimeout(function () {
+    toast('Storage is blocked here, so entries will not be saved. Open this file in Chrome.');
+  }, 900);
+}
+</script>
+</body>
+</html>

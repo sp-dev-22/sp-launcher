@@ -30,6 +30,8 @@ import androidx.compose.material.icons.filled.Message
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.TextFields
@@ -74,6 +76,10 @@ import com.example.data.model.LauncherApps
  * Progress, Ai Auto Reply, Ai Chats, Focus. Checklist opens the Tasks
  * screen (the Home Checklist is the task list); Focus is the new timed
  * study-session app.
+ * v1.27.0: thirteen apps — Mobile Recharge Manager and Expense Manager
+ * join at the end. Both are offline HTML apps in a WebView, with no Home
+ * widget and no drawer entry. Settings tab gains "Smart Suggestions"
+ * (v1.27.0) and "What's New" (v1.27.0: reopens the update popup).
  */
 @Composable
 fun SettingsScreen(
@@ -104,6 +110,12 @@ fun SettingsScreen(
     onOpenFocus: () -> Unit = {},
     // v1.25.0: Notification Texts — a launcher setting, so it lives here.
     onOpenNotificationTexts: () -> Unit = {},
+    // v1.27.0: Smart Suggestions settings, the What's New popup reopen,
+    // and the two new offline HTML apps.
+    onOpenSuggestionSettings: () -> Unit = {},
+    onOpenWhatsNew: () -> Unit = {},
+    onOpenRechargeManager: () -> Unit = {},
+    onOpenExpenseManager: () -> Unit = {},
     // v1.26.0: Add to Favorites from the Apps tab — the bar's current slots
     // (to show "already in Favorites") and the add action (false = full).
     favorites: List<String> = emptyList(),
@@ -282,6 +294,25 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
+                // Smart Suggestions (v1.27.0): Auto time+frequency learning
+                // (offline) or your own manual time windows for the 3rd row.
+                SettingsItemRow(
+                    title = "Smart Suggestions",
+                    subtitle = "Auto ya manual time windows — 3rd row \"SUGGESTED FOR YOU\"",
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    },
+                    onClick = onOpenSuggestionSettings,
+                    testTag = "settings_smart_suggestions"
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
                 // Favorites (pick apps for the Home Screen + drag to reorder)
                 SettingsItemRow(
                     title = "Favorites",
@@ -372,6 +403,26 @@ fun SettingsScreen(
                     testTag = "settings_default_launcher"
                 )
 
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // What's New (v1.27.0): reopens the same popup shown on
+                // first launch after an update — display only, it changes
+                // no shown-version state.
+                SettingsItemRow(
+                    title = "What's New",
+                    subtitle = "Is update me kya naya hai — wahi popup dobara dekho",
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.Star,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    },
+                    onClick = onOpenWhatsNew,
+                    testTag = "settings_whats_new"
+                )
+
                 Spacer(modifier = Modifier.height(24.dp))
 
                 // Version marker — makes it obvious which build is installed.
@@ -384,7 +435,7 @@ fun SettingsScreen(
                         .testTag("settings_version")
                 )
             } else {
-                // ---- Apps tab: exactly eleven apps, in this order (v1.25.0) ----
+                // ---- Apps tab: exactly thirteen apps, in this order (v1.27.0) ----
 
                 // 1. Study Manager
                 SettingsItemRow(
@@ -606,6 +657,50 @@ fun SettingsScreen(
                     onLongClick = { openLauncherActions("focus") },
                     onMoreClick = { openLauncherActions("focus") },
                     testTag = "settings_focus"
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // 12. Mobile Recharge Manager (v1.27.0): offline HTML app in
+                // a WebView — family recharges, expiry alerts, localStorage.
+                // No Home widget, no drawer entry.
+                SettingsItemRow(
+                    title = "Mobile Recharge Manager",
+                    subtitle = "Family recharges aur expiry — offline, phone me hi save hota hai",
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.Phone,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    },
+                    onClick = onOpenRechargeManager,
+                    onLongClick = { openLauncherActions("recharge") },
+                    onMoreClick = { openLauncherActions("recharge") },
+                    testTag = "settings_recharge_manager"
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // 13. Expense Manager (v1.27.0): offline HTML app in a
+                // WebView — pocket-money expense tracker, localStorage.
+                // No Home widget, no drawer entry.
+                SettingsItemRow(
+                    title = "Expense Manager",
+                    subtitle = "Pocket money kharcha track karo — offline, phone me hi save hota hai",
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.Receipt,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    },
+                    onClick = onOpenExpenseManager,
+                    onLongClick = { openLauncherActions("expense") },
+                    onMoreClick = { openLauncherActions("expense") },
+                    testTag = "settings_expense_manager"
                 )
             }
 
