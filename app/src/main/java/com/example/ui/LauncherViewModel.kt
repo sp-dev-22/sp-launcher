@@ -1282,6 +1282,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val suggestionWindows = preferences.suggestionWindows
     val suggestionsEnabled = preferences.suggestionsEnabled
 
+    private val _suggestions = MutableStateFlow<List<SuggestionItem>>(emptyList())
+    val suggestions: StateFlow<List<SuggestionItem>> = _suggestions.asStateFlow()
+
     private val _usageAccessGranted = MutableStateFlow(false)
     val usageAccessGranted: StateFlow<Boolean> = _usageAccessGranted.asStateFlow()
 
