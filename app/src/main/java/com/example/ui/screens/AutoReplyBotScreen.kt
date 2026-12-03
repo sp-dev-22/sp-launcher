@@ -34,7 +34,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,19 +42,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.model.AlertItem
 import com.example.data.model.BotChannel
 import com.example.data.model.BotLogEntry
 import com.example.data.model.BotMemoryItem
 import com.example.data.model.BotProfile
-import com.example.data.repository.BotEngine
 import com.example.ui.LauncherViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -81,10 +77,9 @@ private val BOT_MODEL_PRESETS = listOf(
  * Memory is where the bot's power lives now: the user can add ANYTHING to
  * a bot's memory, and every line goes into that bot's replies. The bot
  * also writes its own short notes about each contact; both kinds can be
- * deleted any time. v1.29.0 smart-save: when "Important cheez suggest
- * karo" is on, the bot spots important things in chat and files them in
- * the Pending section below — NOTHING is saved without the user tapping
- * Save, Save+Alert or Ignore.
+ * deleted any time. v1.30.0 auto-save: when "Important cheez auto-save
+ * karo" is on, the bot spots important things in chat and saves them to
+ * memory at once, plus an Alert whose reminder fires 1 minute later.
  */
 @Composable
 fun AutoReplyBotScreen(
@@ -270,11 +265,6 @@ private fun BotProfileEditor(
     var newContact by remember { mutableStateOf("") }
     var newMemory by remember { mutableStateOf("") }
     var showDeleteConfirm by remember { mutableStateOf(false) }
-    // v1.29.0 Pending smart-save: the engine's suggestions for this bot.
-    val context = LocalContext.current
-    val pendingAll by BotEngine.pendingItems.collectAsState()
-    LaunchedEffect(Unit) { BotEngine.refreshPending(context) }
-    val pending = pendingAll.filter { it.profileId == profile.id }
     // v1.25.0: editing one memory line (view + add + delete already existed).
     var editingMemory by remember { mutableStateOf<BotMemoryItem?>(null) }
     var editingMemoryText by remember { mutableStateOf("") }
@@ -388,20 +378,20 @@ private fun BotProfileEditor(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Important cheez suggest karo — smart-save ka on/off.
+        // Important cheez auto-save karo — auto-save ka on/off.
         SettingRow(
-            title = "Important cheez suggest karo",
-            subtitle = if (profile.suggestImportant) {
+            title = "Important cheez auto-save karo",
+            subtitle = if (profile.autoSaveImportant) {
                 "Chat me \"yaad rakhna, kal 10 baje test hai\" jaisi baat dikhe to " +
-                    "Pending me suggest karega — save tumhare haan ke bina nahi hoga"
+                    "bot use turant memory me save karega aur 1 minute baad Alert se yaad dilayega"
             } else {
-                "Band — bot kuch suggest nahi karega, sirf jawab dega"
+                "Band — bot kuch auto-save nahi karega, sirf jawab dega"
             }
         ) {
             Switch(
-                checked = profile.suggestImportant,
-                onCheckedChange = { viewModel.saveBotProfile(profile.copy(suggestImportant = it)) },
-                modifier = Modifier.testTag("bot_suggest_important_switch")
+                checked = profile.autoSaveImportant,
+                onCheckedChange = { viewModel.saveBotProfile(profile.copy(autoSaveImportant = it)) },
+                modifier = Modifier.testTag("bot_auto_save_important_switch")
             )
         }
 
@@ -768,95 +758,10 @@ private fun BotProfileEditor(
             }
         }
 
-        // Pending — important cheezein jo bot ne chat me dekhi. NOTHING is
-        // saved without approval: Save writes it to memory (as a bot note,
-        // so it counts in the bot's 5 auto-note prompt slots), Save+Alert
-        // also creates an Alert with the suggested title, Ignore drops it.
-        // Items expire after 7 days, max 3 per bot.
-        Spacer(modifier = Modifier.height(14.dp))
-        SectionTitle("Pending — save karne se pehle poochha jayega")
-        Text(
-            text = "Bot ko chat me koi important baat dikhi (\"yaad rakhna, kal 10 " +
-                "baje test hai\") to wo yahan suggest karega. Tumhare haan ke " +
-                "bina kuch save nahi hoga.",
-            fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        if (pending.isEmpty()) {
-            Text(
-                text = "Abhi koi pending suggestion nahi hai.",
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-            )
-        } else {
-            pending.forEach { item ->
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 3.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                    )
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text(
-                            text = item.suggestedText,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "${item.phone.ifBlank { "Bot" }} · ${formatMillis(item.createdAtMillis)}",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = {
-                                    viewModel.addBotMemory(
-                                        BotMemoryItem(
-                                            profileId = profile.id,
-                                            phone = item.phone,
-                                            text = item.suggestedText,
-                                            addedByUser = false
-                                        )
-                                    )
-                                    BotEngine.removePending(context, item.id)
-                                },
-                                modifier = Modifier.testTag("pending_save_${item.id}")
-                            ) { Text("Save", fontSize = 13.sp) }
-                            Button(
-                                onClick = {
-                                    viewModel.addBotMemory(
-                                        BotMemoryItem(
-                                            profileId = profile.id,
-                                            phone = item.phone,
-                                            text = item.suggestedText,
-                                            addedByUser = false
-                                        )
-                                    )
-                                    viewModel.addAlert(
-                                        AlertItem(
-                                            title = item.suggestedAlertTitle,
-                                            content = item.suggestedText
-                                        )
-                                    )
-                                    BotEngine.removePending(context, item.id)
-                                },
-                                modifier = Modifier.testTag("pending_save_alert_${item.id}")
-                            ) { Text("Save+Alert", fontSize = 13.sp) }
-                            TextButton(
-                                onClick = { BotEngine.removePending(context, item.id) },
-                                modifier = Modifier.testTag("pending_ignore_${item.id}")
-                            ) { Text("Ignore", fontSize = 13.sp) }
-                        }
-                    }
-                }
-            }
-        }
+        // v1.30.0: the Pending approval list is gone — an important thing
+        // the bot spots is auto-saved to memory at once, with an Alert
+        // reminding 1 minute later (see BotEngine.maybeAutoSave). Nothing
+        // waits for approval any more.
 
         // Log — last 20 entries, newest first.
         Spacer(modifier = Modifier.height(14.dp))

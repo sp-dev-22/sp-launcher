@@ -32,6 +32,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -213,6 +214,14 @@ fun RechargeScreen(
                         toast("Save ho gaya")
                     },
                     onDeleteMember = { deleteId = member.id },
+                    onToggleValidity = {
+                        onSaveMembers(
+                            members.map {
+                                if (it.id == member.id) it.copy(validityReminder = !it.validityReminder)
+                                else it
+                            }
+                        )
+                    },
                     onDeleteHistory = { index ->
                         val kept = member.history.toMutableList().apply { removeAt(index) }
                         val last = kept.lastOrNull()
@@ -310,6 +319,7 @@ private fun RechargeMemberCard(
     onRecharge: (amount: Int, start: String?, end: String?, validity: Int) -> Unit,
     onEdit: (RechargeMember) -> Unit,
     onDeleteMember: () -> Unit,
+    onToggleValidity: () -> Unit,
     onDeleteHistory: (Int) -> Unit
 ) {
     val daysLeft = member.daysLeft()
@@ -380,6 +390,26 @@ private fun RechargeMemberCard(
                     Text("History (${member.history.size})", fontSize = 13.sp)
                 }
                 OutlinedButton(onClick = onToggleEdit) { Text("✏️", fontSize = 13.sp) }
+            }
+
+            // v1.30.0: validity reminder — notify 1 day before and on the
+            // day this plan's validity ends. Default ON.
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Validity khatm hone par notification",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+                    modifier = Modifier.weight(1f)
+                )
+                Switch(
+                    checked = member.validityReminder,
+                    onCheckedChange = { onToggleValidity() },
+                    modifier = Modifier.testTag("recharge_reminder_switch_${member.id}")
+                )
             }
 
             if (rechargeOpen) {

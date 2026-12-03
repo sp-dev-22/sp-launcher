@@ -16,6 +16,9 @@
 
     <!-- Notifications (Android 13+): required for Alerts and Study reminders -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- v1.30.0: QR Scanner WiFi Connect — only asked when the user taps
+         Connect on a WiFi code; the system needs it to add a network suggestion. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
     <!-- Re-arm Alerts and Study Manager reminders after a reboot -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />

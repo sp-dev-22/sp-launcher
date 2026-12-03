@@ -11,8 +11,8 @@ android {
     applicationId = "com.SomdattPrajapat.SpLauncher"
     minSdk = 24
     targetSdk = 36
-    versionCode = 46
-    versionName = "1.29.0"
+    versionCode = 47
+    versionName = "1.30.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -83,6 +83,8 @@ dependencies {
   implementation(libs.kotlinx.coroutines.core)
   // v1.29.0: QR Scanner — Google's code scanner, no CAMERA permission needed.
   implementation(libs.play.services.code.scanner)
+  // v1.30.0: Recharge validity notifications — daily WorkManager check.
+  implementation(libs.androidx.work.runtime.ktx)
 
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)

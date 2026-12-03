@@ -61,6 +61,7 @@ import com.example.service.AlertReminderScheduler
 import com.example.service.AutoBackupScheduler
 import com.example.service.AiContentNotifier
 import com.example.service.BadgeListenerService
+import com.example.service.RechargeValidityWorker
 import com.example.service.TaskReminderScheduler
 import com.example.service.TodayReminderScheduler
 import com.example.service.isBadgeListenerEnabled
@@ -575,6 +576,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         rescheduleAlertReminders()
         rescheduleStudyReminders()
         rescheduleTaskReminders()
+        // v1.30.0: the daily Recharge validity check (KEEP — already
+        // enqueued work is left alone, so this is a no-op after the first run).
+        RechargeValidityWorker.enqueue(getApplication())
         // Aaj ka Task (v1.19.4): arm today's morning and evening nudges.
         TodayReminderScheduler.reschedule(application)
         // What's New popup (v1.17.0): show it once when the app was updated.
@@ -2383,8 +2387,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val rechargeMembers = preferences.rechargeMembers
     val expenseState = preferences.expenseState
 
-    fun saveRechargeMembers(members: List<RechargeMember>) =
+    fun saveRechargeMembers(members: List<RechargeMember>) {
         preferences.saveRechargeMembers(members)
+        // v1.30.0: check validity soon after a plan changes, so an expiry
+        // tomorrow is caught even before the next daily run.
+        RechargeValidityWorker.enqueueOneTime(getApplication())
+    }
 
     fun saveExpenseState(state: ExpenseState) = preferences.saveExpenseState(state)
 

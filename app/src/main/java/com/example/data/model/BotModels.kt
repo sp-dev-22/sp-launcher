@@ -15,10 +15,11 @@ package com.example.data.model
  *   no 1/2/3 menu, no quiz bank.
  * - [BotMemoryItem.phone] is blank for a bot-level memory (applies to every
  *   contact of that bot); otherwise it is the contact the line is about.
- * - v1.29.0 smart-save: when [BotProfile.suggestImportant] is on, the
+ * - v1.30.0 auto-save: when [BotProfile.autoSaveImportant] is on, the
  *   engine spots important things in chat ("yaad rakhna, kal 10 baje test
- *   hai") and files them as [PendingMemoryItem]s — NOTHING is saved
- *   without the user's approval in the Pending section of the bot screen.
+ *   hai") and saves them to memory at once, plus an Alert whose reminder
+ *   fires 1 minute later — no approval step any more (the v1.29.0 Pending
+ *   list is gone; see [BotEngine]).
  *
  * Profiles, memory and logs live in [LauncherPreferences] as JSON strings;
  * nothing here touches the network or Android types.
@@ -49,11 +50,12 @@ data class BotProfile(
     /** Contacts the bot is paused for (STOP). */
     val pausedContacts: List<String> = emptyList(),
     /**
-     * v1.29.0: when true, the engine suggests important things it spots in
-     * chat as Pending items (Save / Save+Alert / Ignore) instead of
-     * silently saving them. Nothing is ever saved without approval.
+     * v1.30.0: when true, the engine auto-saves important things it spots
+     * in chat to memory and creates an Alert with a 1-minute-later
+     * reminder — no approval step (the v1.29.0 Pending list is gone).
+     * When false, the bot only answers; nothing is auto-saved.
      */
-    val suggestImportant: Boolean = true,
+    val autoSaveImportant: Boolean = true,
     val createdAtMillis: Long = 0L
 ) {
     /**
@@ -171,32 +173,6 @@ data class BotMemoryItem(
     val phone: String = "",
     val text: String,
     val addedByUser: Boolean = false,
-    val createdAtMillis: Long = System.currentTimeMillis()
-)
-
-/**
- * One important thing the bot spotted in chat and is SUGGESTING the user
- * save (v1.29.0 smart-save, offline keyword detection in [BotEngine]).
- *
- * Nothing here is saved yet: the Pending section of the bot screen shows
- * each item with Save / Save+Alert / Ignore, and only an explicit tap
- * writes anything — Save adds [suggestedText] to memory
- * ([BotMemoryItem] with addedByUser=false, so it counts in the bot's 5
- * auto-note prompt slots), Save+Alert also creates an Alert titled
- * [suggestedAlertTitle], Ignore just drops the item. Items expire after
- * 7 days and at most 3 are kept per bot.
- *
- * [sourceText] is the raw incoming message the suggestion came from;
- * [suggestedText] is the cleaned-up memory line (the "yaad rakhna" /
- * "note kar lo" trigger words stripped out).
- */
-data class PendingMemoryItem(
-    val id: String = java.util.UUID.randomUUID().toString(),
-    val profileId: String,
-    val phone: String = "",
-    val sourceText: String,
-    val suggestedText: String,
-    val suggestedAlertTitle: String,
     val createdAtMillis: Long = System.currentTimeMillis()
 )
 

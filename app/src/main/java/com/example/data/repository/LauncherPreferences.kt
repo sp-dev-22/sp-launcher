@@ -77,6 +77,12 @@ class LauncherPreferences(context: Context) {
         // of losing the widget with no way to bring it back.
         applyWidgetDefaultsV128()
         applyMigrationV129()
+        // v1.30.0: the Pending approval list is gone (auto-save replaced
+        // it) — drop any leftover "bot_pending_v129" rows so they never
+        // travel in a backup or reappear. Cheap and idempotent.
+        if (prefs.contains(KEY_PENDING_V129)) {
+            prefs.edit().remove(KEY_PENDING_V129).apply()
+        }
     }
 
     /**
@@ -766,7 +772,7 @@ class LauncherPreferences(context: Context) {
         put("id", p.id)
         put("title", p.title)
         put("channels", JSONArray().apply { p.channels.forEach { put(it) } })
-        put("suggestImportant", p.suggestImportant)
+        put("autoSaveImportant", p.autoSaveImportant)
         put("enabled", p.enabled)
         put("apiKey", p.apiKey)
         put("model", p.model)
@@ -816,7 +822,10 @@ class LauncherPreferences(context: Context) {
             dailyLimit = o.optInt("dailyLimit", 50),
             contacts = strings("contacts"),
             pausedContacts = strings("pausedContacts"),
-            suggestImportant = o.optBoolean("suggestImportant", true),
+            // v1.30.0: the toggle is "autoSaveImportant" now; a profile
+            // stored by v1.29.0 still carries "suggestImportant" — same
+            // meaning, so it is honoured instead of resetting to default.
+            autoSaveImportant = o.optBoolean("autoSaveImportant", o.optBoolean("suggestImportant", true)),
             createdAtMillis = o.optLong("createdAtMillis", 0L)
         )
     }
@@ -3312,6 +3321,9 @@ class LauncherPreferences(context: Context) {
         // v1.29.0: Banners/Countdowns → Alerts, Smart Suggestion removal
         // and the "sms" bot purge (see applyMigrationV129).
         private const val KEY_MIGRATION_V129 = "migration_applied_v129"
+        // v1.30.0: the Pending approval list ("bot_pending_v129") is gone
+        // with auto-save — any leftover rows are dropped in init.
+        private const val KEY_PENDING_V129 = "bot_pending_v129"
         private const val KEY_WEBAPP_MIGRATION_DONE = "webapp_migration_done_v128"
         private const val KEY_WIDGET_DEFAULTS_V128 = "widget_defaults_applied_v128"
         private const val KEY_RECHARGE_MEMBERS = "recharge_members_v128"

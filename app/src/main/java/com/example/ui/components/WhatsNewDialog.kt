@@ -41,7 +41,7 @@ fun WhatsNewDialog(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                WHAT_S_NEW_1_29_0.forEach { line -> 
+                WHAT_S_NEW_1_30_0.forEach { line ->
                     Text("- $line", fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -67,6 +67,13 @@ private val WHAT_S_NEW_1_21_0 = listOf(
     "AI setup: chat me hi likho \"ek countdown banao\" ya \"5 flashcards banao\" — app khud bana deta hai: countdown Home par, cards Study Popups me, banner Home par.",
     "Model ka naam preset se chuno ya khud likho (gemini-2.5-flash / gemini-2.5-pro). \"Test connection\" se key turant check ho jaati hai.",
     "Internet sirf AI ke liye hai. Jab tak AI on na karo, app bilkul offline rehta hai — key aur chat sirf is phone me."
+)
+
+private val WHAT_S_NEW_1_30_0 = listOf(
+    "Auto Reply bot ab approval ka intezaar nahi karta: 'kal 10 baje test hai' jaisi zaroori baat turant memory me save hoti hai aur 1 minute baad Alert se yaad dilata hai — Pending list khatm",
+    "QR Scanner ab smart hai: UPI par Pay, WiFi par Connect, link par Browse, number par Call, email par Mail — har type ke liye sahi button. WiFi password screen par masked dikhta hai",
+    "QR history me har item par apna delete button — ek scan hatane ke liye poori history clear nahi karni padegi",
+    "Mobile Recharge: validity khatm hone se 1 din pehle aur khatm hone wale din notification aayega — har plan par on/off switch hai, default ON"
 )
 
 private val WHAT_S_NEW_1_29_0 = listOf(

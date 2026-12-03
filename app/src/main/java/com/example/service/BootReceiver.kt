@@ -17,6 +17,9 @@ class BootReceiver : BroadcastReceiver() {
                 TaskReminderScheduler.rescheduleAll(context, prefs.tasks.value)
                 StudyPopupScheduler.reschedule(context, prefs.popupSettings.value)
                 AutoBackupScheduler.reschedule(context, prefs.autoBackupEnabled.value)
+                // v1.30.0: the daily Recharge validity check (KEEP — already
+                // enqueued work is left alone).
+                RechargeValidityWorker.enqueue(context)
                 // Aaj ka Task (v1.19.4): the daily nudges and any running focus timer.
                 TodayReminderScheduler.reschedule(context)
                 val focusEnd = prefs.focusEndsAtMillis.value

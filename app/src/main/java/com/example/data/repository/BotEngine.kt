@@ -2,16 +2,15 @@ package com.example.data.repository
 
 import android.content.Context
 import com.example.data.model.AiMessage
+import com.example.data.model.AlertItem
 import com.example.data.model.BotChannel
 import com.example.data.model.BotContactState
 import com.example.data.model.BotLogEntry
+import com.example.data.model.BotMemoryItem
 import com.example.data.model.BotProfile
-import com.example.data.model.PendingMemoryItem
+import com.example.service.AlertReminderScheduler
 import com.example.util.DailyFocus
 import com.example.util.PhoneNumbers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * The Auto-Reply Bot engine (v1.24.0): memory-driven, no menu.
@@ -28,13 +27,14 @@ import kotlinx.coroutines.flow.asStateFlow
  * incoming channel and whose contacts match the sender. There is no
  * per-channel bot any more: the same bot answers WhatsApp and Messages.
  *
- * Smart-save (v1.29.0, offline — no Gemini): when the bot's
- * [BotProfile.suggestImportant] is on and an incoming message says
+ * Auto-save (v1.30.0, offline — no Gemini): when the bot's
+ * [BotProfile.autoSaveImportant] is on and an incoming message says
  * "yaad rakhna / note kar lo" about something dated ("kal / aaj / 10 baje /
- * test / exam / fees / recharge"), the engine files a [PendingMemoryItem]
- * (max 3 per bot, 7-day expiry, never a duplicate of existing memory).
- * NOTHING is saved without the user tapping Save / Save+Alert / Ignore on
- * the bot screen — plain chat creates nothing.
+ * test / exam / fees / recharge"), the engine saves the cleaned-up line to
+ * the bot's memory at once (a bot note, so it counts in the 5 auto-note
+ * prompt slots — the user's own 15 lines are never evicted) AND creates
+ * an Alert whose reminder fires 1 minute later, so the important thing is
+ * never missed. No approval step: the v1.29.0 Pending list is gone.
  *
  * Duplicate guard (the Messages double-reply fix): the SAME incoming SMS
  * reaches the bot twice — once as an SMS broadcast ([SmsBotReceiver]) and
@@ -360,9 +360,9 @@ object BotEngine {
         )
         log(prefs, profileId, sender, "in", trimmed)
 
-        // Smart-save (v1.29.0): an important thing in this message becomes a
-        // Pending suggestion for the user to approve — never saved silently.
-        maybePendSmartSave(prefs, context, profile, sender, trimmed)
+        // Auto-save (v1.30.0): an important thing in this message is
+        // saved to memory at once, with an Alert reminding 1 minute later.
+        maybeAutoSave(prefs, context, profile, sender, trimmed)
 
         val replies = processConversation(prefs, profile, channel, state, trimmed, isFirst)
         prefs.saveBotState(state.copy(menu = "chat"))
@@ -464,33 +464,10 @@ object BotEngine {
         }
     }
 
-    // ------------------------------------------------------------- smart-save (v1.29.0, offline)
+    // ------------------------------------------------------------- auto-save (v1.30.0, offline)
 
-    /**
-     * The Pending list the bot screen shows, newest last. The engine only
-     * ADDS suggestions (see [maybePendSmartSave]); the screen removes them
-     * when the user taps Save / Save+Alert / Ignore. Call [refreshPending]
-     * once when the screen opens so it shows the stored list.
-     */
-    private val _pendingItems = MutableStateFlow<List<PendingMemoryItem>>(emptyList())
-    val pendingItems: StateFlow<List<PendingMemoryItem>> = _pendingItems.asStateFlow()
-
-    fun refreshPending(context: Context) {
-        try {
-            _pendingItems.value = PendingMemoryStore.load(context)
-        } catch (_: Exception) {
-            // A broken pending list must never break the screen.
-        }
-    }
-
-    /** Drops one pending item (after Save, Save+Alert or Ignore) and refreshes the flow. */
-    fun removePending(context: Context, id: String) {
-        try {
-            _pendingItems.value = PendingMemoryStore.remove(context, id)
-        } catch (_: Exception) {
-            // Already gone — nothing to do.
-        }
-    }
+    /** One detected important thing: the cleaned-up memory line and its Alert title. */
+    private data class ImportantThing(val text: String, val alertTitle: String)
 
     /** Trigger phrases: the sender is telling the bot to remember something. */
     private val SMART_SAVE_TRIGGERS = listOf(
@@ -505,17 +482,22 @@ object BotEngine {
     /** Times like "10 baje" or "10:30" — a date word on their own. */
     private val SMART_SAVE_TIME_REGEX = Regex("\\d{1,2}\\s*baje|\\d{1,2}:\\d{2}")
 
+    /** The reminder for an auto-saved Alert fires this long after the message arrived. */
+    private const val AUTO_SAVE_REMINDER_DELAY_MILLIS = 60_000L
+
     /**
-     * Offline smart-save detection (v1.29.0): a message that BOTH asks to
+     * Offline auto-save detection (v1.30.0): a message that BOTH asks to
      * be remembered ("yaad rakhna / yaad rakh / note kar lo") AND names
      * something dated ("kal / aaj / 10 baje / test / exam / fees /
-     * recharge") becomes a [PendingMemoryItem] — max 3 per bot, 7-day
-     * expiry (both enforced by [PendingMemoryStore]), and never a
-     * duplicate of existing memory. Plain chat creates nothing, and
-     * nothing here writes to memory: the user approves on the bot screen.
+     * recharge") is saved to the bot's memory at once (a bot note, so it
+     * counts in the 5 auto-note prompt slots — the user's 15 lines are
+     * never evicted) and an Alert is created with a reminder 1 minute
+     * later, so the important thing is never missed. Plain chat creates
+     * nothing, and a line already in memory is never saved twice. The
+     * v1.29.0 Pending approval flow is gone — nothing waits for a tap.
      * Never throws.
      */
-    private fun maybePendSmartSave(
+    private fun maybeAutoSave(
         prefs: LauncherPreferences,
         context: Context,
         profile: BotProfile,
@@ -523,20 +505,36 @@ object BotEngine {
         text: String
     ) {
         try {
-            if (!profile.suggestImportant) return
-            val pending = detectPending(profile.id, sender, text) ?: return
+            if (!profile.autoSaveImportant) return
+            val important = detectImportant(text) ?: return
             val alreadyKnown = prefs.botMemory.value.any {
                 it.profileId == profile.id &&
-                    it.text.trim().equals(pending.suggestedText, ignoreCase = true)
+                    it.text.trim().equals(important.text, ignoreCase = true)
             }
             if (alreadyKnown) return
-            _pendingItems.value = PendingMemoryStore.add(context, pending)
+            val now = System.currentTimeMillis()
+            prefs.addBotMemory(
+                BotMemoryItem(
+                    profileId = profile.id,
+                    phone = sender,
+                    text = important.text,
+                    addedByUser = false
+                )
+            )
+            prefs.addAlert(
+                AlertItem(
+                    title = important.alertTitle,
+                    content = important.text,
+                    reminderMillis = now + AUTO_SAVE_REMINDER_DELAY_MILLIS
+                )
+            )
+            AlertReminderScheduler.rescheduleAll(context, prefs.alerts.value)
         } catch (_: Exception) {
-            // Smart-save must never break a reply.
+            // Auto-save must never break a reply.
         }
     }
 
-    private fun detectPending(profileId: String, sender: String, text: String): PendingMemoryItem? {
+    private fun detectImportant(text: String): ImportantThing? {
         val lower = text.lowercase()
         val trigger = SMART_SAVE_TRIGGERS.firstOrNull { it in lower } ?: return null
         val dated = SMART_SAVE_DATE_WORDS.any { it in lower } ||
@@ -544,12 +542,9 @@ object BotEngine {
         if (!dated) return null
         val suggested = cleanSuggestedText(text, trigger)
         if (suggested.isBlank()) return null
-        return PendingMemoryItem(
-            profileId = profileId,
-            phone = sender,
-            sourceText = text.trim(),
-            suggestedText = suggested,
-            suggestedAlertTitle = alertTitleFor(suggested)
+        return ImportantThing(
+            text = suggested,
+            alertTitle = alertTitleFor(suggested)
         )
     }
 

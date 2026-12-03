@@ -197,6 +197,26 @@ Each file is JSON — either a plain list, or an object with a `cards` list:
 `front` is required. Give `back` for the answer, or `options` + `correct` (1-based) for an
 MCQ and the back is filled in as `Answer: 1) Jupiter`. `q`/`a` are accepted as aliases.
 
+## What's new in 1.30.0
+
+- **Bot auto-save**: the Pending approval list is gone. When the bot spots
+  something important in chat ("yaad rakhna, kal 10 baje test hai") it
+  saves the line to memory at once and creates an Alert whose reminder
+  fires 1 minute later, so nothing important is missed. Toggle: "Important
+  cheez auto-save karo" (default ON); OFF means the bot only answers.
+- **QR Scanner smart actions**: the result is typed first and the card shows
+  the action that fits — UPI Pay, WiFi Connect, Link Browse, 10-digit Call,
+  Email Mail, Location Maps; plain text and code get Copy/Share only (code
+  is never run, a bare ₹ amount has no payee so no Pay button). WiFi
+  passwords are masked on screen. Tapping a history item re-opens its
+  result card.
+- **QR history per-item clear**: every history item has its own delete
+  button now, next to Clear all. (Gallery scan is NOT in this version.)
+- **Mobile Recharge validity notifications**: a daily check notifies 1 day
+  before and on the day a plan's validity ends; each plan has a "Validity
+  reminder" switch (default ON). Tapping the notification opens the
+  Recharge Manager.
+
 ## What's new in 1.29.0
 
 - **Banners removed, migrated to Alerts**: the Banners feature is gone — no banner

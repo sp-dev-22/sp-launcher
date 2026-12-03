@@ -35,6 +35,11 @@ data class RechargeMember(
     val start: String? = null,
     val end: String? = null,
     val note: String = "",
+    /**
+     * v1.30.0: notify 1 day before and on the day this plan's validity
+     * ends. Default ON — old stored plans (no key) get reminders too.
+     */
+    val validityReminder: Boolean = true,
     val history: List<RechargeHistoryEntry> = emptyList()
 )
 
@@ -170,6 +175,7 @@ fun RechargeMember.toJson(): JSONObject = JSONObject().apply {
     if (start != null) put("start", start) else put("start", JSONObject.NULL)
     if (end != null) put("end", end) else put("end", JSONObject.NULL)
     put("note", note)
+    put("validityReminder", validityReminder)
     val hist = JSONArray()
     history.forEach { h ->
         hist.put(JSONObject().apply {
@@ -219,6 +225,7 @@ fun parseRechargeMembers(raw: String?): List<RechargeMember> {
                     start = o.optString("start", "").ifBlank { null },
                     end = o.optString("end", "").ifBlank { null },
                     note = o.optString("note", ""),
+                    validityReminder = o.optBoolean("validityReminder", true),
                     history = hist
                 )
             )

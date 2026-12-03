@@ -1,13 +1,18 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import android.content.pm.PackageManager
+import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,6 +38,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,6 +53,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.google.android.gms.common.api.ApiException
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import org.json.JSONArray
@@ -61,6 +68,14 @@ import java.util.Locale
  * the scanner UI is Google's. Shows the scanned text/link with Copy /
  * Open link / Share, and keeps a small local scan history.
  *
+ * v1.30.0 smart actions: the result is typed first (see
+ * [QrSmartActions.kt]) and the card shows the action that fits — Pay for
+ * UPI, Connect for WiFi, Browse for a link, Call for a number, Mail for
+ * an email, Maps for a location; plain text and code get Copy/Share only
+ * (code is never run). A WiFi password is masked on screen. Tapping a
+ * history item re-opens the same result card, and every history item has
+ * its own delete button next to Clear all.
+ *
  * History lives in its own SharedPreferences file ("sp_launcher_qr",
  * key [QrScanHistory.KEY_HISTORY], newest first, capped at 50) — kept
  * out of LauncherPreferences on purpose, so no other worker's storage
@@ -73,6 +88,40 @@ fun QrScannerScreen(onBack: () -> Unit) {
     var lastResult by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
     var history by remember { mutableStateOf(QrScanHistory.load(context)) }
+
+    // WiFi Connect (v1.30.0): location is only asked when the user taps
+    // Connect on a WiFi code — the pending network waits for the answer.
+    var pendingWifi by remember { mutableStateOf<QrWifiInfo?>(null) }
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val wifi = pendingWifi ?: return@rememberLauncherForActivityResult
+        pendingWifi = null
+        if (granted) {
+            Toast.makeText(context, qrConnectWifi(context, wifi), Toast.LENGTH_LONG).show()
+        } else {
+            Toast.makeText(
+                context,
+                "WiFi connect ke liye location permission chahiye — Settings se de sakte hain",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    fun connectWifi(wifi: QrWifiInfo) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            Toast.makeText(context, "WiFi connect ke liye Android 10 ya upar chahiye", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            Toast.makeText(context, qrConnectWifi(context, wifi), Toast.LENGTH_LONG).show()
+        } else {
+            pendingWifi = wifi
+            locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+    }
 
     fun startScan() {
         status = null
@@ -102,15 +151,6 @@ fun QrScannerScreen(onBack: () -> Unit) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("QR scan", text))
         Toast.makeText(context, "Copy ho gaya", Toast.LENGTH_SHORT).show()
-    }
-
-    fun openLink(text: String) {
-        val url = text.trim()
-        if (!url.startsWith("http://") && !url.startsWith("https://")) {
-            Toast.makeText(context, "Ye link nahi hai", Toast.LENGTH_SHORT).show()
-            return
-        }
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     }
 
     fun share(text: String) {
@@ -145,7 +185,7 @@ fun QrScannerScreen(onBack: () -> Unit) {
             }
 
             Text(
-                text = "QR code scan karein — text ya link milega, jise copy, open ya share kar sakte hain. Camera permission ki zaroorat nahi hai.",
+                text = "QR code scan karein — UPI, WiFi, link, number ya text, har type ke liye sahi button milega. Camera permission ki zaroorat nahi hai.",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
             )
@@ -174,6 +214,9 @@ fun QrScannerScreen(onBack: () -> Unit) {
         }
 
         lastResult?.let { result ->
+            // v1.30.0 smart actions: the type chip + the action that fits.
+            // WiFi shows its password masked; Copy/Share still use the raw text.
+            val detected = remember(result) { detectQrResult(result) }
             item {
                 Spacer(modifier = Modifier.height(16.dp))
                 Card(
@@ -184,22 +227,64 @@ fun QrScannerScreen(onBack: () -> Unit) {
                     )
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
-                        Text("Scan result", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("Scan result", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Text(
+                                    text = detected.kind.chipLabel,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
                         Spacer(modifier = Modifier.height(6.dp))
-                        Text(text = result, fontSize = 14.sp)
+                        Text(text = detected.displayText, fontSize = 14.sp)
                         Spacer(modifier = Modifier.height(10.dp))
                         Row {
+                            when (detected.kind) {
+                                QrKind.UPI -> TextButton(onClick = { qrPayUpi(context, result) }) {
+                                    Text("Pay")
+                                }
+                                QrKind.WIFI -> TextButton(
+                                    onClick = { detected.wifi?.let { connectWifi(it) } }
+                                ) {
+                                    Text("Connect")
+                                }
+                                QrKind.LINK -> TextButton(onClick = { qrOpenLink(context, result) }) {
+                                    Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Browse")
+                                }
+                                QrKind.PHONE -> TextButton(
+                                    onClick = { detected.phoneDigits?.let { qrDial(context, it) } }
+                                ) {
+                                    Text("Call")
+                                }
+                                QrKind.EMAIL -> TextButton(
+                                    onClick = { detected.email?.let { qrSendMail(context, it) } }
+                                ) {
+                                    Text("Mail")
+                                }
+                                QrKind.GEO -> TextButton(onClick = { qrOpenMaps(context, result) }) {
+                                    Text("Maps")
+                                }
+                                QrKind.AMOUNT, QrKind.CODE, QrKind.TEXT -> {
+                                    // No primary action: a bare ₹ amount has no
+                                    // payee, and code is never run — Copy only.
+                                }
+                            }
                             TextButton(onClick = { copy(result) }) {
                                 Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("Copy")
-                            }
-                            if (result.trim().startsWith("http://") || result.trim().startsWith("https://")) {
-                                TextButton(onClick = { openLink(result) }) {
-                                    Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Open link")
-                                }
                             }
                             TextButton(onClick = { share(result) }) {
                                 Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -249,18 +334,36 @@ fun QrScannerScreen(onBack: () -> Unit) {
                         containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
                     )
                 ) {
-                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                        Text(
-                            text = entry.text,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 2
-                        )
-                        Text(
-                            text = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
-                                .format(Date(entry.atMillis)),
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                        )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = entry.text,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 2
+                            )
+                            Text(
+                                text = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
+                                    .format(Date(entry.atMillis)),
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                            )
+                        }
+                        // v1.30.0: per-item clear — only this entry goes,
+                        // the rest of the history stays.
+                        IconButton(
+                            onClick = { history = QrScanHistory.remove(context, entry) },
+                            modifier = Modifier.testTag("qr_history_delete_btn")
+                        ) {
+                            Icon(
+                                Icons.Default.Delete,
+                                contentDescription = "Delete this scan",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -309,6 +412,13 @@ object QrScanHistory {
     fun clear(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().remove(KEY_HISTORY).apply()
+    }
+
+    /** Removes one entry (v1.30.0 per-item clear) and returns the new history. */
+    fun remove(context: Context, entry: QrScanEntry): List<QrScanEntry> {
+        val updated = load(context).filterNot { it.text == entry.text && it.atMillis == entry.atMillis }
+        save(context, updated)
+        return updated
     }
 
     private fun save(context: Context, history: List<QrScanEntry>) {
