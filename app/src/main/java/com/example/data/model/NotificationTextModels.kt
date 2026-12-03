@@ -39,8 +39,12 @@ object NotificationTextKind {
         STUDY_DEADLINE to "Study Manager — deadlines",
         STUDY_POPUP to "Study Popups",
         ALERT_REMINDER to "Alerts — reminders",
-        CHECKLIST_REMINDER to "Checklist — reminders",
-        TASK_REMINDER to "Tasks — reminders",
+        // v1.28.0: one "Checklist" row on the Notification Texts screen —
+        // the old checklist_reminder kind is kept as a legacy fallback for
+        // stored texts (see NotificationTextHelper.resolveAny), but the
+        // screen shows only this one entry so the same feature is never
+        // named twice.
+        TASK_REMINDER to "Checklist — reminders",
         AI_CREATED to "AI ne kuch banaya (Notes, Quiz, Flashcards, Test…)",
         AI_BANNER to "AI banners",
         BHAI to "Bhai se baat"

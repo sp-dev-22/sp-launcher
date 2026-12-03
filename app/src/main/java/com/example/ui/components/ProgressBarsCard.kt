@@ -37,8 +37,12 @@ import java.util.Locale
 /**
  * Progress Bars (v1.22.0) — replaces the "Aaj ka Task" (Today 3 Tasks) widget.
  * One page per day: today, the three days before it and the three days after
- * it, swiped like the Tasks and Alerts widgets. Each page shows five bars —
- * Tasks, Study Tasks, Alerts, Checklist and Study Popups — as done/total.
+ * it, swiped like the Checklist and Alerts widgets. Each page shows five bars
+ * — Checklist, Study Tasks, Alerts, Study Popups and Focus — as done/total.
+ *
+ * (v1.28.0: the old "Tasks" bar is gone — it measured the same list as the
+ * "Checklist" bar, so the two were one feature under two names. The Checklist
+ * bar counts due-dated items plus undated pending items for today.)
  *
  * Alerts have no done flag, so their bar means "reminders fired / scheduled
  * that day". A day with nothing in a category shows 0/0, never a fake 100%.
@@ -115,11 +119,8 @@ fun ProgressBarsCard(
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(bottom = 6.dp)
                     )
-                    ProgressRow(
-                        label = "Tasks",
-                        progress = day.tasks,
-                        onClick = onOpenTasks
-                    )
+                    // v1.28.0: the single "Checklist" bar (the old "Tasks"
+                    // bar measured the same list — one feature, one name).
                     ProgressRow(
                         label = "Study Tasks",
                         progress = day.study,

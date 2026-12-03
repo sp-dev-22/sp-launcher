@@ -86,7 +86,7 @@ import com.example.util.SearchKind
 import java.util.Locale
 
 /**
- * The SP Assistant (v1.12): one search box over apps, contacts, files, tasks, notes,
+ * The SP Assistant (v1.12): one search box over apps, contacts, files, checklist, notes,
  * study classes and cards, with a calculator on top, Call / SMS / WhatsApp actions on
  * people and numbers, Google and YouTube shortcuts at the bottom, and voice input
  * from the mic. The three-dot menu holds Search Settings (which sources take part),
@@ -303,7 +303,7 @@ fun SearchScreen(
 
         when {
             query.isBlank() -> Hint(
-                "Type or speak to search apps, contacts, files, tasks, notes, study classes and cards.\n\n" +
+                "Type or speak to search apps, contacts, files, checklist, notes, study classes and cards.\n\n" +
                     "Try:   45*12   -   5 km in m   -   a phone number"
             )
             !hasContent -> Hint("No results for \"$query\"")

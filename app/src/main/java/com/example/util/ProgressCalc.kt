@@ -13,19 +13,25 @@ import java.util.Locale
  * The 7-day progress arithmetic (v1.22.0), free of Android types so it can be
  * unit tested. One day's progress is always "done / total" per category:
  *
- * - Tasks: tasks due that day (or completed that day). A task completed on a day
- *   counts as done for that day; its due date, when it has one, puts it in the
- *   total for that day.
+ * - Checklist: items due that day (or completed that day). An item completed
+ *   on a day counts as done for that day; its due date, when it has one, puts
+ *   it in the total for that day.
  * - Study tasks: classes with a deadline that day (or completed that day).
  *   A class loses its deadline when it is completed, so a completed class only
  *   ever adds to the numerator of its completion day — the denominator for a
  *   past day can therefore be smaller than the day really had.
  * - Alerts: alerts have no done flag, so progress means "reminder fired / total
  *   reminders that day" — a reminder in the past counts as fired.
- * - Checklist: every task, not just due-dated ones — completed that day, out of
- *   the tasks due or completed that day, plus today's undated pending tasks.
+ * - Checklist (wider count): every item, not just due-dated ones — completed
+ *   that day, out of the items due or completed that day, plus today's undated
+ *   pending items. This is the number the Progress Bars card shows.
  * - Study popups: cards mastered that day, out of the cards due or mastered
  *   that day (a card with no next-due date counts as due today).
+ * (v1.28.0: "Tasks" and "Checklist" were the same list under two names, so
+ * the UI shows one "Checklist" bar now. [taskProgress] and the [ProgressDay]
+ * `tasks` field are kept — they still measure that same list, and
+ * `ProgressCalcTest` asserts on them — but nothing on screen reads them any
+ * more; [checklistProgress] is the row the card shows.)
  *
  * Days are local calendar days ([DailyFocus.epochDay]); the week is today, the
  * three days before it and the three days after it.

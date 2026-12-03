@@ -38,8 +38,8 @@ import com.example.ui.components.HiddenSuggestionPinDialog
 import com.example.data.model.SuggestionItem
 import com.example.ui.components.ThemesSheet
 import com.example.ui.components.UndoBar
+import com.example.ui.components.WebAppDataMigration
 import com.example.ui.components.WhatsNewDialog
-import com.example.ui.components.WidgetsManagementSheet
 import com.example.ui.screens.AlertsScreen
 import com.example.ui.screens.AppLockScreen
 import com.example.ui.screens.AutoAnimationsScreen
@@ -54,6 +54,7 @@ import com.example.ui.screens.CalendarScreen
 import com.example.ui.screens.CardsScreen
 import com.example.ui.screens.CountdownsScreen
 import com.example.ui.screens.DrawerScreen
+import com.example.ui.screens.ExpenseScreen
 import com.example.ui.screens.FocusScreen
 import com.example.ui.screens.GoalsScreen
 import com.example.ui.screens.HiddenAppsScreen
@@ -61,12 +62,12 @@ import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.NotificationTextsScreen
 import com.example.ui.screens.PracticeScreen
 import com.example.ui.screens.ProgressScreen
+import com.example.ui.screens.RechargeScreen
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StudyManagerScreen
 import com.example.ui.screens.StudyPopupsScreen
 import com.example.ui.screens.SuggestionSettingsScreen
-import com.example.ui.screens.WebAppScreen
 import com.example.ui.screens.SupportScreen
 import com.example.ui.screens.TasksScreen
 import com.example.ui.screens.TodayPickerSheet
@@ -129,7 +130,6 @@ fun MainScreen(
 
     val selectedAppForActions by viewModel.selectedAppForActions.collectAsState()
     val showAddFavoritesScreen by viewModel.showAddFavoritesScreen.collectAsState()
-    val showWidgetsDialog by viewModel.showWidgetsDialog.collectAsState()
     val showThemesSheet by viewModel.showThemesSheet.collectAsState()
     val showStudyManager by viewModel.showStudyManager.collectAsState()
     val showBackupRestore by viewModel.showBackupRestore.collectAsState()
@@ -180,16 +180,23 @@ fun MainScreen(
     val showNotificationTexts by viewModel.showNotificationTexts.collectAsState()
     val openAiContent by viewModel.openAiContent.collectAsState()
     // v1.27.0: Smart App Suggestion row + settings, and the two offline
-    // HTML apps (WebView). Hidden apps are needed here twice: the
+    // apps (native from v1.28.0). Hidden apps are needed here twice: the
     // Favorites pickers must never list them, and a frozen suggestion
     // needs the vault PIN to open.
     val suggestions by viewModel.suggestions.collectAsState()
+    val suggestionsEnabled by viewModel.suggestionsEnabled.collectAsState()
+    val usageAccessGranted by viewModel.usageAccessGranted.collectAsState()
     val hiddenApps by viewModel.hiddenApps.collectAsState()
     val showSuggestionSettings by viewModel.showSuggestionSettings.collectAsState()
     val suggestionMode by viewModel.suggestionMode.collectAsState()
     val suggestionWindows by viewModel.suggestionWindows.collectAsState()
     val showRechargeManager by viewModel.showRechargeManager.collectAsState()
     val showExpenseManager by viewModel.showExpenseManager.collectAsState()
+    val rechargeMembers by viewModel.rechargeMembers.collectAsState()
+    val expenseState by viewModel.expenseState.collectAsState()
+    // v1.28.0: the one-time WebView → native migration runs once, on first
+    // launch after the update, through a hidden WebView (see below).
+    var webAppMigrationDone by remember { mutableStateOf(viewModel.isWebAppMigrationAttempted()) }
     // v1.27.0: the frozen hidden suggestion waiting for its PIN/fingerprint.
     var pendingHiddenSuggestion by remember { mutableStateOf<SuggestionItem?>(null) }
     val studyProgress by viewModel.studyProgress.collectAsState()
@@ -329,20 +336,18 @@ fun MainScreen(
                             onOpenStudyPopups = { viewModel.setShowStudyPopups(true) },
                             onOpenGoals = { viewModel.setShowGoals(true) },
                             onOpenProgress = { viewModel.setShowProgress(true) },
-                            onOpenWidgetsManagement = { viewModel.setShowWidgetsDialog(true) },
                             onOpenFavorites = { viewModel.setShowAddFavoritesScreen(true) },
                             onOpenBackupRestore = { viewModel.setShowBackupRestore(true) },
                             onOpenSupport = { viewModel.setShowSupport(true) },
                             onOpenCountdowns = { viewModel.setShowCountdowns(true) },
                             onOpenBanners = { viewModel.setShowBanners(true) },
                             onOpenAiChat = { viewModel.setShowAiChat(true) },
-                            onOpenAiSettings = { viewModel.setShowAiSettings(true) },
                             onOpenAutoReplyBot = { viewModel.setShowAutoReplyBot(true) },
                             onOpenChecklist = { viewModel.setShowTasksScreen(true) },
                             onOpenFocus = { viewModel.setShowFocus(true) },
                             onOpenNotificationTexts = { viewModel.setShowNotificationTexts(true) },
                             // v1.27.0: Smart Suggestions settings, What's New
-                            // reopen, and the two offline HTML apps.
+                            // reopen, and the two offline apps.
                             onOpenSuggestionSettings = { viewModel.setShowSuggestionSettings(true) },
                             onOpenWhatsNew = { viewModel.showWhatsNewAgain() },
                             onOpenRechargeManager = { viewModel.setShowRechargeManager(true) },
@@ -352,6 +357,17 @@ fun MainScreen(
                             onAddLauncherAppToFavorites = { key ->
                                 viewModel.addLauncherAppToFavorites(key)
                             },
+                            // v1.28.0: the Apps-tab ⋮ menu — per-app widget
+                            // toggle, remove-from-favorites, app settings.
+                            isWidgetVisible = { key -> viewModel.isAppWidgetVisible(key) },
+                            onToggleAppWidget = { key ->
+                                val visible = viewModel.isAppWidgetVisible(key)
+                                viewModel.setAppWidgetVisible(key, !visible)
+                            },
+                            onRemoveLauncherAppFromFavorites = { key ->
+                                viewModel.removeLauncherAppFromFavorites(key)
+                            },
+                            onOpenAppSettings = { key -> viewModel.openAppSettings(key) },
                             onSetDefaultLauncher = onSetDefaultLauncher,
                             backupWarning = backupWarning,
                             badgesEnabled = badgeListenerEnabled,
@@ -424,10 +440,17 @@ fun MainScreen(
                             // A normal suggestion launches straight away; a
                             // frozen hidden one asks for the vault PIN (or
                             // fingerprint) first and opens only once.
+                            // v1.28.0: OFF hides the row; ON without Usage
+                            // Access shows the prompt card instead.
                             suggestions = suggestions,
+                            suggestionsEnabled = suggestionsEnabled,
+                            usageAccessGranted = usageAccessGranted,
                             onSuggestionClick = { item ->
                                 if (item.hidden) pendingHiddenSuggestion = item
                                 else viewModel.launchApp(item.app)
+                            },
+                            onOpenUsageAccessSettings = {
+                                viewModel.openUsageAccessSettings(context)
                             },
                             // v1.22.0: progress bars + several Home banners
                             weekProgress = weekProgress,
@@ -716,20 +739,20 @@ fun MainScreen(
                 )
             }
 
-            // v1.27.0: the two offline HTML Launcher apps (WebView, no Home
-            // widget, no drawer entry) and Smart Suggestion settings.
+            // v1.27.0: the two offline Launcher apps (native from v1.28.0)
+            // and Smart Suggestion settings.
             if (showRechargeManager) {
-                WebAppScreen(
-                    title = "Mobile Recharge Manager",
-                    assetPath = "webapps/recharge_manager.html",
+                RechargeScreen(
+                    members = rechargeMembers,
+                    onSaveMembers = { viewModel.saveRechargeMembers(it) },
                     onBack = { viewModel.setShowRechargeManager(false) }
                 )
             }
 
             if (showExpenseManager) {
-                WebAppScreen(
-                    title = "Expense Manager",
-                    assetPath = "webapps/expense_tracker.html",
+                ExpenseScreen(
+                    state = expenseState,
+                    onSaveState = { viewModel.saveExpenseState(it) },
                     onBack = { viewModel.setShowExpenseManager(false) }
                 )
             }
@@ -743,8 +766,25 @@ fun MainScreen(
                     onSetMode = { viewModel.setSuggestionMode(it) },
                     onAddWindow = { viewModel.addSuggestionWindow(it) },
                     onDeleteWindow = { viewModel.deleteSuggestionWindow(it) },
+                    suggestionsEnabled = suggestionsEnabled,
+                    onSetSuggestionsEnabled = { viewModel.setSuggestionsEnabled(it) },
+                    usageAccessGranted = usageAccessGranted,
+                    onOpenUsageAccessSettings = {
+                        viewModel.openUsageAccessSettings(context)
+                    },
                     onBack = { viewModel.setShowSuggestionSettings(false) }
                 )
+            }
+
+            // v1.28.0: one-time WebView → native migration. Runs once, on
+            // first launch after the update, through a hidden WebView that
+            // reads the old localStorage keys; afterwards the flag is set
+            // and this leaves the composition.
+            if (!webAppMigrationDone) {
+                WebAppDataMigration { rechargeJson, expenseJson ->
+                    viewModel.migrateWebAppData(rechargeJson, expenseJson)
+                    webAppMigrationDone = true
+                }
             }
 
             openAiContent?.let { block ->
@@ -842,51 +882,6 @@ fun MainScreen(
             },
             checkPin = { pin -> viewModel.checkVaultPin(pin) },
             onDismiss = { pendingHiddenSuggestion = null }
-        )
-    }
-
-    // Widgets Management Bottom Sheet (v1.23.1: the single Widgets settings
-    // place — every Home widget on/off plus the launcher entries. Alerts and
-    // Tasks live on their own screens since v1.16.0.)
-    if (showWidgetsDialog) {
-        WidgetsManagementSheet(
-            showTime = showTime,
-            showDate = showDate,
-            showAlerts = showAlerts,
-            showTasks = showTasks,
-            showStudyDue = showStudyDue,
-            onToggleShowTime = { viewModel.setShowTime(it) },
-            onToggleShowDate = { viewModel.setShowDate(it) },
-            // These four keep their older toggle in sync with the v1.23.0
-            // widget-visibility map, so the two never disagree.
-            onToggleShowAlerts = {
-                viewModel.setShowAlerts(it)
-                viewModel.setWidgetVisible("alerts", it)
-            },
-            onToggleShowTasks = {
-                viewModel.setShowTasks(it)
-                viewModel.setWidgetVisible("tasks", it)
-            },
-            onToggleShowStudyDue = {
-                viewModel.setShowStudyDue(it)
-                viewModel.setWidgetVisible("study", it)
-            },
-            showGoals = showGoalsWidget,
-            onToggleShowGoals = {
-                viewModel.setShowGoalsWidget(it)
-                viewModel.setWidgetVisible("goals", it)
-            },
-            onOpenGoals = {
-                viewModel.setShowWidgetsDialog(false)
-                viewModel.setShowGoals(true)
-            },
-            onDismiss = { viewModel.setShowWidgetsDialog(false) },
-            dateOpensSystem = dateOpensSystem,
-            onSetDateOpensSystem = { viewModel.setDateOpensSystem(it) },
-            widgetVisibility = widgetVisibility,
-            onToggleWidgetVisible = { key, visible ->
-                viewModel.setWidgetVisible(key, visible)
-            }
         )
     }
 

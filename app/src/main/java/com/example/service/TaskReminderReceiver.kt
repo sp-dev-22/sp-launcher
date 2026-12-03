@@ -87,7 +87,7 @@ class TaskReminderReceiver : BroadcastReceiver() {
         )
         val notification = NotificationCompat.Builder(context, TaskReminderScheduler.CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_focus)
-            .setContentTitle("Task pure — film unlocked")
+            .setContentTitle("Checklist item done — film unlocked")
             .setContentText("${movie.title} (${movie.year})")
             .setStyle(NotificationCompat.BigTextStyle().bigText("${movie.title} (${movie.year}) — ${movie.why}"))
             .setAutoCancel(true)
@@ -152,7 +152,7 @@ class TaskReminderReceiver : BroadcastReceiver() {
 
         val notification = NotificationCompat.Builder(context, TaskReminderScheduler.CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_focus)
-            .setContentTitle("Task")
+            .setContentTitle("Checklist")
             .setContentText(resolvedText)
             .setStyle(NotificationCompat.BigTextStyle().bigText(resolvedText))
             .setAutoCancel(true)

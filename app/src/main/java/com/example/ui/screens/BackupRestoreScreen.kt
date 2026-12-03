@@ -140,7 +140,7 @@ fun BackupRestoreScreen(
                 Text("What gets backed up", fontWeight = FontWeight.SemiBold)
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "• All settings & themes\n• All Alerts (with tags & reminders)\n• All home-screen tasks\n• All Study Manager data",
+                    text = "• All settings & themes\n• All Alerts (with tags & reminders)\n• All home-screen checklist items\n• All Study Manager data",
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f),
                     lineHeight = 19.sp

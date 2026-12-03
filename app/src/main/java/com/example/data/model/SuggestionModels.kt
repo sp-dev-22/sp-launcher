@@ -1,14 +1,21 @@
 package com.example.data.model
 
 /**
- * Smart App Suggestion (v1.27.0): the 3rd Favorites row, "SUGGESTED FOR
- * YOU", 5 slots. Rows 1 and 2 never move — only this row changes.
+ * Smart App Suggestion (v1.27.0, real UsageStats from v1.28.0): the 3rd
+ * Favorites row, "SUGGESTED FOR YOU", 5 slots. Rows 1 and 2 never move —
+ * only this row changes.
  *
- * Everything is offline and local-only: launch history is a per-package,
- * per-hour count stored in SharedPreferences, and it never leaves the
- * phone. No UsageStats, no new permission — only launches made through
- * this launcher itself are recorded, so apps opened elsewhere are simply
- * not counted.
+ * v1.27.0 scored only launches made through this launcher itself
+ * (per-package, per-hour counts in SharedPreferences) — apps opened
+ * anywhere else were never counted, so the row looked dead. v1.28.0
+ * scores real usage instead: [android.app.usage.UsageStatsManager]
+ * foreground time over the last 7 days (needs the Usage Access system
+ * permission, granted in system settings — the launcher asks for it from
+ * Settings > Smart Suggestions). Everything stays offline and local-only:
+ * usage stats are read on the phone and never leave it.
+ *
+ * The v1.27.0 launch-history counts are still stored (and still travel in
+ * the user's own backup) but no longer drive Auto scoring.
  */
 
 /** How the suggestion row picks its 5 apps. Auto is the default. */

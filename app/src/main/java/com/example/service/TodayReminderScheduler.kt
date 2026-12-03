@@ -46,10 +46,11 @@ object TodayReminderScheduler {
             if (manager.getNotificationChannel(CHANNEL_ID) == null) {
                 val channel = NotificationChannel(
                     CHANNEL_ID,
-                    "Aaj ka Task",
+                    "Aaj ki Checklist",
+                // v1.28.0: the daily checklist nudges channel.
                     NotificationManager.IMPORTANCE_DEFAULT
                 ).apply {
-                    description = "Morning and evening nudges for today's tasks"
+                    description = "Morning and evening nudges for today's checklist"
                     setShowBadge(false)
                 }
                 manager.createNotificationChannel(channel)

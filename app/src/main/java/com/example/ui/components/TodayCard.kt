@@ -53,12 +53,12 @@ private val MOTIVATION_LINES = listOf(
     "Chhota step bhi step hai.",
     "Aaj ek kaam, kal aadat.",
     "Shuru karna hi sabse mushkil part hai.",
-    "Ek task pure — ek film unlocked.",
+    "Ek checklist item pure — ek film unlocked.",
     "Dheere chalo, bas rukna nahi."
 )
 
 /**
- * Home card for "Aaj ka Task" (v1.19.4).
+ * Home card for "Aaj ki Checklist" (v1.19.4).
  *
  * The whole idea in one card: pick one to three tasks in the morning, tick them
  * off during the day, and run a short focus timer on the one you are doing right
@@ -121,7 +121,7 @@ fun TodayCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "AAJ KA TASK",
+                    text = "AAJ KI CHECKLIST",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.sp
@@ -147,7 +147,7 @@ fun TodayCard(
 
             if (picks.isEmpty()) {
                 Text(
-                    text = "Aaj ke liye 1 se 3 task chuno. Chhote wale — jo aaj sach me ho sakein.",
+                    text = "Aaj ke liye 1 se 3 checklist items chuno. Chhote wale — jo aaj sach me ho sakein.",
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
                 )

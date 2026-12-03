@@ -63,7 +63,7 @@ private val CARD_COLOR = Color(0xFF43A047)
  * due dates / reminders and card review days. Local only.
  *
  * Tapping a row opens the screen that owns it — Study Manager for study deadlines and
- * reminders, the Alerts screen for notes and the Tasks screen for tasks, Study Popups
+ * reminders, the Alerts screen for notes and the Checklist screen for checklist items, Study Popups
  * for cards. Completed items stay
  * on the day, struck through and cut to one line, until the user clears them with the small
  * cross; clearing only hides them from this calendar and leaves the item itself alone.

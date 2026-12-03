@@ -28,9 +28,9 @@ nothing ever leaves your phone.
 
 ## Features
 
-- **Aaj ka Task** — pick one to three tasks in the morning, tick them through the
+- **Aaj ki Checklist** — pick one to three checklist items in the morning, tick them through the
   day, and see "Aaj 2/3 pure" on the Home card. A short focus timer (15 / 25 / 45
-  minutes) runs on any picked task, and finishing one unlocks a comedy film from a
+  minutes) runs on any picked item, and finishing one unlocks a comedy film from a
   local list — never the same film twice in a week. The streak grows when a whole
   day is done and keeps its best record when one is missed. Two gentle reminders
   (morning and evening) keep it on track. Fully offline, no new permissions.
@@ -45,6 +45,8 @@ nothing ever leaves your phone.
 - **AI Chat (optional, off by default)** — a Gemini chat inside the launcher for study
   plans, doubts and motivation. You bring your own API key (Settings > AI Assistant), pick
   a model from the presets or type any model name, and test the connection in one tap.
+  (v1.28.0: the AI settings moved from the Settings tab into the Ai Chats app's
+  ⋮ menu > Settings.)
   Ask it in Hindi, Hinglish or English. Many chats, each with its own name, model and
   history; attach text files to a turn; keep an editable AI Memory. The conversation is
   stored on the phone.
@@ -56,7 +58,7 @@ nothing ever leaves your phone.
   validated before it is stored. Each chat chooses which data Gemini gets automatically;
   data the AI was not sent, it can ask for by name and the app sends it in the next turn.
 - **Progress Bars** — Home shows 7 days of progress (today, the 3 days before and the
-  3 after) for Tasks, Study Tasks, Alerts, Checklist, Study Popups and Focus, each as done/total.
+  3 after) for Checklist, Study Tasks, Alerts, Study Popups and Focus, each as done/total.
   Swipe to change the day; tap a row to open its screen.
 - **Focus** — timed study sessions from a preset (15 / 25 / 45 / 60 min, plus your own),
   from a new study task (created inline in Study Manager), from any Study Manager task,
@@ -197,6 +199,46 @@ Each file is JSON — either a plain list, or an object with a `cards` list:
 
 `front` is required. Give `back` for the answer, or `options` + `correct` (1-based) for an
 MCQ and the back is filled in as `Answer: 1) Jupiter`. `q`/`a` are accepted as aliases.
+
+## What's new in 1.28.0
+
+- **Smart App Suggestion ab asli usage se seekhta hai**: pehle sirf
+  launcher se khole gaye apps ginay jaate the, isliye suggestion aksar
+  khaali ya galat rehta tha. Ab Settings > Smart Suggestions me **Usage
+  Access** dein — system ki Usage Access screen khulti hai, ek baar allow
+  karte hi launcher pichle 7 din ka sachcha usage (kaun sa app, kitni der)
+  padhta hai. Data phone se bahar kabhi nahi jaata. **On/off toggle** bhi
+  hai — band karte hi Home ki 3rd row bilkul gayab ho jaati hai; on ho aur
+  permission na ho to khaali suggestions ki jagah ek card dikhta hai,
+  \"Usage Access dein\", jo seedha system settings kholta hai.
+- **Recharge Manager aur Expense Manager ab native hain**: dono HTML
+  WebView apps hata diye gaye — ab pure Kotlin + Compose screens hain,
+  saare features waise hi (recharge expiry alerts, monthly estimate,
+  history; kharcha, Gullak, budget, wallets, tags, summary, JSON
+  export/import). Purana WebView data pehli baar update ke baad apne aap
+  import ho jaata hai (ek baar ki koshish; na ho to apps khaali khulte
+  hain aur JSON backup se restore karna padta hai).
+- **Settings > Widgets hata diya**: ab har app ki widget setting usi app
+  ki **3-dot menu** me hai — jaise Study Manager > Show Widget / Hide
+  Widget. Sirf jin apps ka Home widget hai, unhi ki menu me ye option
+  dikhta hai. Date aur Time ab hamesha dikhte hain (unka koi app nahi hai,
+  isliye unhe band karne ka raasta nahi raha).
+- **App ki Settings bhi 3-dot menu me**: Ai Chats ki Settings (Gemini key,
+  model, on/off) ab Ai Chats app ki 3-dot menu > Settings se khulti hai.
+  Settings tab se per-app settings hata di — wahan sirf launcher ki apni
+  **10 settings** bachi hain: Themes, Automatics, Notification badges,
+  Notification Texts, Smart Suggestions, Favorites, Backup & Restore,
+  Support the developer, Set Default Launcher, What's New.
+- **Tasks aur Checklist ek hi cheez thi — ab sirf ek naam: Checklist**:
+  audit me mila ki dono ka ek hi data, ek hi screen aur ek hi list thi,
+  bas do jagah do naam the. Ab har jagah — Apps tab, widget, Progress
+  Bars (ek hi Checklist bar), notifications, AI — sirf \"Checklist\".
+  \"Study Tasks\" alag hai, wo waise hi hai. Koi data nahi badla, koi
+  alag Tasks app nahi bana.
+- **13 apps, 10 settings**: Study Manager, Study Popups, Goals, Alerts,
+  Checklist, Countdowns, Banners, Progress, Ai Auto Reply, Ai Chats,
+  Focus, Mobile Recharge Manager, Expense Manager. Kuch hataaya nahi gaya,
+  bas jagah badli hai.
 
 ## What's new in 1.27.0
 

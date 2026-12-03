@@ -32,10 +32,11 @@ object TaskReminderScheduler {
             if (manager.getNotificationChannel(CHANNEL_ID) == null) {
                 val channel = NotificationChannel(
                     CHANNEL_ID,
-                    "Tasks",
+                    "Checklist",
+                    // v1.28.0: the checklist reminders channel.
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
-                    description = "Reminders for your tasks"
+                    description = "Reminders for your checklist items"
                 }
                 manager.createNotificationChannel(channel)
             }

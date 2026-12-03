@@ -26,6 +26,16 @@ import com.example.data.model.FocusPreset
 import com.example.data.model.FocusSession
 import com.example.data.model.AppGroup
 import com.example.data.model.CountdownItem
+import com.example.data.model.ExpenseState
+import com.example.data.model.ExpenseTx
+import com.example.data.model.ExpenseWallet
+import com.example.data.model.ExpenseTag
+import com.example.data.model.ExpenseGullak
+import com.example.data.model.GullakEntry
+import com.example.data.model.RechargeMember
+import com.example.data.model.parseExpenseState
+import com.example.data.model.parseRechargeMembers
+import com.example.data.model.rechargeMembersToJson
 import com.example.data.model.FavoriteSlots
 import com.example.data.model.LauncherApps
 import com.example.data.model.FlashcardItem
@@ -66,6 +76,28 @@ class LauncherPreferences(context: Context) {
         // that already ran out is cleared here so the Home card never shows a
         // countdown that stopped hours ago.
         rollOverTodayIfNeeded()
+        // v1.28.0: Settings > Widgets is gone, so the Date and Time widgets
+        // have no toggle any more — they are always shown. A user who had
+        // hidden one in an older version gets it back once, here, instead
+        // of losing the widget with no way to bring it back.
+        applyWidgetDefaultsV128()
+    }
+
+    /**
+     * v1.28.0 one-time migration: Date/Time widgets are always visible now
+     * (their toggles left with Settings > Widgets), so force them on once.
+     * The "Date opens" choice is untouched — it still decides what a tap
+     * on the Date widget opens.
+     */
+    private fun applyWidgetDefaultsV128() {
+        if (prefs.getBoolean(KEY_WIDGET_DEFAULTS_V128, false)) return
+        prefs.edit()
+            .putBoolean(KEY_SHOW_TIME, true)
+            .putBoolean(KEY_SHOW_DATE, true)
+            .putBoolean(KEY_WIDGET_DEFAULTS_V128, true)
+            .apply()
+        // The showTime/showDate flows initialise from prefs after this init
+        // block, so they pick the forced-on values up on their own.
     }
 
     /**
@@ -185,6 +217,32 @@ class LauncherPreferences(context: Context) {
         _suggestionMode.value = mode
     }
 
+    /**
+     * Smart Suggestion on/off (v1.28.0): OFF hides the 3rd Favorites row
+     * entirely — no row, no prompt card. ON is the v1.27.0 default, kept
+     * so an update never silently switches suggestions off.
+     */
+    private val _suggestionsEnabled = MutableStateFlow(prefs.getBoolean(KEY_SUGGESTIONS_ENABLED, true))
+    val suggestionsEnabled: StateFlow<Boolean> = _suggestionsEnabled.asStateFlow()
+
+    fun setSuggestionsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SUGGESTIONS_ENABLED, enabled).apply()
+        _suggestionsEnabled.value = enabled
+    }
+
+    /**
+     * The one-time WebView → native migration (v1.28.0) has been attempted:
+     * once the hidden WebView has read the old localStorage keys (or found
+     * nothing there), this is set so the migration never runs again. Set
+     * even when there was nothing to migrate.
+     */
+    fun isWebAppMigrationAttempted(): Boolean =
+        prefs.getBoolean(KEY_WEBAPP_MIGRATION_DONE, false)
+
+    fun setWebAppMigrationAttempted() {
+        prefs.edit().putBoolean(KEY_WEBAPP_MIGRATION_DONE, true).apply()
+    }
+
     private val _suggestionWindows = MutableStateFlow(loadSuggestionWindows())
     val suggestionWindows: StateFlow<List<ManualSuggestionWindow>> = _suggestionWindows.asStateFlow()
 
@@ -285,6 +343,63 @@ class LauncherPreferences(context: Context) {
             list
         } catch (_: Exception) {
             emptyList()
+        }
+    }
+
+    // -------------------------------------------------------------
+    // Mobile Recharge Manager + Expense Manager (v1.28.0: native)
+    //
+    // Both were offline HTML apps in a WebView in v1.27.0, storing their
+    // data in WebView localStorage. The native screens keep the exact same
+    // JSON shapes (family_recharge_v2 array / pinkpenny_v3 object) in
+    // SharedPreferences, so an old WebView backup imports unchanged, the
+    // one-time migration is a plain copy of the stored string, and both
+    // ride in the launcher's own backup like every other preference
+    // (exportAllData dumps prefs.all).
+    // -------------------------------------------------------------
+
+    private val _rechargeMembers = MutableStateFlow(loadRechargeMembers())
+    val rechargeMembers: StateFlow<List<RechargeMember>> = _rechargeMembers.asStateFlow()
+
+    fun saveRechargeMembers(members: List<RechargeMember>) {
+        prefs.edit().putString(KEY_RECHARGE_MEMBERS, rechargeMembersToJson(members)).apply()
+        _rechargeMembers.value = members
+    }
+
+    private fun loadRechargeMembers(): List<RechargeMember> =
+        parseRechargeMembers(prefs.getString(KEY_RECHARGE_MEMBERS, null))
+
+    private val _expenseState = MutableStateFlow(loadExpenseState())
+    val expenseState: StateFlow<ExpenseState> = _expenseState.asStateFlow()
+
+    fun saveExpenseState(state: ExpenseState) {
+        prefs.edit().putString(KEY_EXPENSE_STATE, state.toJson().toString()).apply()
+        _expenseState.value = state
+    }
+
+    private fun loadExpenseState(): ExpenseState =
+        parseExpenseState(prefs.getString(KEY_EXPENSE_STATE, null)) ?: ExpenseState()
+
+    /**
+     * The one-time WebView → native migration: [rechargeJson] is the old
+     * `family_recharge_v2` array string (or null when the WebView had
+     * nothing), [expenseJson] the old `pinkpenny_v3` object string. Only
+     * valid, non-empty data replaces what is already stored — a failed
+     * parse never wipes the native data. The attempted flag is set by the
+     * caller either way, so this runs once.
+     */
+    fun migrateWebAppData(rechargeJson: String?, expenseJson: String?) {
+        val members = parseRechargeMembers(rechargeJson)
+        if (members.isNotEmpty() && _rechargeMembers.value.isEmpty()) {
+            saveRechargeMembers(members)
+        }
+        val state = parseExpenseState(expenseJson)
+        val nativeEmpty = _expenseState.value.txs.isEmpty() &&
+            _expenseState.value.gullak.entries.isEmpty()
+        if (state != null && nativeEmpty &&
+            (state.txs.isNotEmpty() || state.gullak.entries.isNotEmpty())
+        ) {
+            saveExpenseState(state)
         }
     }
 
@@ -3306,6 +3421,10 @@ class LauncherPreferences(context: Context) {
         }.getOrDefault(SuggestionMode.AUTO)
         _suggestionWindows.value = loadSuggestionWindows()
         _suggestionLaunches.value = loadSuggestionLaunches()
+        // v1.28.0: suggestion on/off + the native Recharge / Expense data.
+        _suggestionsEnabled.value = prefs.getBoolean(KEY_SUGGESTIONS_ENABLED, true)
+        _rechargeMembers.value = loadRechargeMembers()
+        _expenseState.value = loadExpenseState()
     }
 
     companion object {
@@ -3399,6 +3518,16 @@ class LauncherPreferences(context: Context) {
         private const val KEY_SUGGESTION_MODE = "suggestion_mode_v127"
         private const val KEY_SUGGESTION_WINDOWS = "suggestion_windows_v127"
         private const val KEY_SUGGESTION_LAUNCHES = "suggestion_launches_v127"
+
+        // v1.28.0: Smart Suggestion on/off, the one-time WebView → native
+        // migration flag, the forced-on Date/Time widget defaults, and the
+        // native Recharge / Expense data (same JSON shapes the HTML apps
+        // stored in WebView localStorage).
+        private const val KEY_SUGGESTIONS_ENABLED = "suggestions_enabled_v128"
+        private const val KEY_WEBAPP_MIGRATION_DONE = "webapp_migration_done_v128"
+        private const val KEY_WIDGET_DEFAULTS_V128 = "widget_defaults_applied_v128"
+        private const val KEY_RECHARGE_MEMBERS = "recharge_members_v128"
+        private const val KEY_EXPENSE_STATE = "expense_state_v128"
 
         /** Launch-history cap (v1.27.0): only the busiest hour buckets are kept. */
         private const val MAX_SUGGESTION_LAUNCH_BUCKETS = 300

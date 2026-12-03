@@ -101,7 +101,7 @@ fun TasksScreen(
                     Icon(Icons.Default.ArrowBack, contentDescription = "Back")
                 }
                 Text(
-                    text = "Tasks",
+                    text = "Checklist",
                     style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
                 )
             }
@@ -112,7 +112,7 @@ fun TasksScreen(
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
             )
 
-            // Aaj ka Task (v1.19.4): today's 1-3 picks, managed from this list too.
+            // Aaj ki Checklist (v1.19.4): today's 1-3 picks, managed from this list too.
             TodayHeader(
                 tasks = tasks,
                 todayPicks = todayPicks,
@@ -129,7 +129,7 @@ fun TasksScreen(
                 OutlinedTextField(
                     value = newTaskInput,
                     onValueChange = { newTaskInput = it },
-                    placeholder = { Text("Add task item...") },
+                    placeholder = { Text("Add checklist item...") },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
@@ -150,7 +150,7 @@ fun TasksScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             Text(
-                text = "TASKS (TAP TO EDIT)",
+                text = "CHECKLIST (TAP TO EDIT)",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.sp),
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
             )
@@ -160,7 +160,7 @@ fun TasksScreen(
         if (tasks.isEmpty()) {
             item {
                 Text(
-                    text = "No tasks yet. Add one above to put it on your Home screen.",
+                    text = "No checklist items yet. Add one above to put it on your Home screen.",
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f)
                 )
@@ -272,7 +272,7 @@ private fun TaskEditDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit Task", fontWeight = FontWeight.Bold) },
+        title = { Text("Edit checklist item", fontWeight = FontWeight.Bold) },
         text = {
             Column {
                 OutlinedTextField(

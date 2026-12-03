@@ -41,7 +41,7 @@ fun WhatsNewDialog(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                WHAT_S_NEW_1_27_0.forEach { line ->
+                WHAT_S_NEW_1_28_0.forEach { line -> 
                     Text("- $line", fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -67,6 +67,15 @@ private val WHAT_S_NEW_1_21_0 = listOf(
     "AI setup: chat me hi likho \"ek countdown banao\" ya \"5 flashcards banao\" — app khud bana deta hai: countdown Home par, cards Study Popups me, banner Home par.",
     "Model ka naam preset se chuno ya khud likho (gemini-2.5-flash / gemini-2.5-pro). \"Test connection\" se key turant check ho jaati hai.",
     "Internet sirf AI ke liye hai. Jab tak AI on na karo, app bilkul offline rehta hai — key aur chat sirf is phone me."
+)
+
+private val WHAT_S_NEW_1_28_0 = listOf(
+    "Smart App Suggestion ab asli usage se seekhta hai: Settings > Smart Suggestions me Usage Access dein, to Home ki 3rd row aapke sach me use kiye gaye apps dikhayegi. Toggle se band bhi kar sakte hain — band ho to row bilkul gayab",
+    "Mobile Recharge Manager aur Expense Manager ab native apps hain — HTML hata diya gaya. Purana data pehli baar khulte hi apne aap aa jata hai",
+    "Settings > Widgets hata diya: ab har app ki widget setting usi app ki 3-dot menu me hai — jaise Study Manager > Show Widget / Hide Widget. Sirf jin apps ka widget hai, unhi me dikhta hai",
+    "App ki Settings bhi ab usi app ki 3-dot menu me hai — Ai Chats > Settings. Settings tab me sirf launcher ki apni 10 settings bachi hain",
+    "Tasks aur Checklist ek hi cheez thi — ab sirf ek naam: Checklist. Progress Bars me bhi ek hi Checklist bar hai",
+    "13 apps, 10 settings — kuch hataaya nahi gaya, bas jagah badli hai"
 )
 
 private val WHAT_S_NEW_1_27_0 = listOf(

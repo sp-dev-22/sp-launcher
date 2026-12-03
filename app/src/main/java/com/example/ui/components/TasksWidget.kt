@@ -112,7 +112,7 @@ fun TasksWidget(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
-                        contentDescription = "Add Task",
+                        contentDescription = "Add item",
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(18.dp)
                     )
@@ -128,7 +128,7 @@ fun TasksWidget(
                         OutlinedTextField(
                             value = newTaskText,
                             onValueChange = { newTaskText = it },
-                            placeholder = { Text("New task...", fontSize = 13.sp) },
+                            placeholder = { Text("New item...", fontSize = 13.sp) },
                             singleLine = true,
                             modifier = Modifier
                                 .weight(1f)
@@ -159,7 +159,7 @@ fun TasksWidget(
 
             if (sortedTasks.isEmpty()) {
                 Text(
-                    text = "No pending tasks. Tap + to add one.",
+                    text = "No pending items. Tap + to add one.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f),
                     modifier = Modifier.padding(vertical = 4.dp)

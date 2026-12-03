@@ -53,6 +53,7 @@ import com.example.ui.components.LoadingIndicator
 import com.example.ui.components.ProgressBarsCard
 import com.example.ui.components.RedSuggestionDivider
 import com.example.ui.components.StudyDueWidget
+import com.example.ui.components.SuggestionPermissionCard
 import com.example.ui.components.SuggestionRow
 import com.example.ui.components.TasksWidget
 import com.example.data.model.SuggestionItem
@@ -115,8 +116,13 @@ fun HomeScreen(
     onToggleFavoritesExpanded: () -> Unit = {},
     // v1.27.0: Smart App Suggestion — the 3rd row, 5 slots, below the
     // favorites bar. Rows 1 and 2 never change because of it.
+    // v1.28.0: the row is gated — OFF hides it entirely, and ON without
+    // the Usage Access grant shows the prompt card instead.
     suggestions: List<SuggestionItem> = emptyList(),
+    suggestionsEnabled: Boolean = true,
+    usageAccessGranted: Boolean = false,
     onSuggestionClick: (SuggestionItem) -> Unit = {},
+    onOpenUsageAccessSettings: () -> Unit = {},
     // v1.21.0: the AI banners on Home; v1.22.0: several at once, swiped.
     homeBanners: List<AiBanner> = emptyList(),
     onDismissBanner: (String) -> Unit = {},
@@ -321,12 +327,23 @@ fun HomeScreen(
             // v1.27.0: Smart App Suggestion — the 3rd row, under the
             // favorites bar, marked by a thin red line (like the rainbow
             // line above the bar, but red). It never moves rows 1 and 2.
-            RedSuggestionDivider()
-            SuggestionRow(
-                suggestions = suggestions,
-                isDarkTheme = isDarkTheme,
-                onSuggestionClick = onSuggestionClick
-            )
+            // v1.28.0: OFF hides the row entirely; ON without Usage Access
+            // shows the prompt card instead of wrong suggestions.
+            if (suggestionsEnabled) {
+                RedSuggestionDivider()
+                if (usageAccessGranted) {
+                    SuggestionRow(
+                        suggestions = suggestions,
+                        isDarkTheme = isDarkTheme,
+                        onSuggestionClick = onSuggestionClick
+                    )
+                } else {
+                    SuggestionPermissionCard(
+                        onOpenUsageAccessSettings = onOpenUsageAccessSettings,
+                        isDarkTheme = isDarkTheme
+                    )
+                }
+            }
         }
 
         // Theme animations (v1.14.0): Home screen only, only while their own theme is

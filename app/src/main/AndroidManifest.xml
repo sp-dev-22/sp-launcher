@@ -5,6 +5,12 @@
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesCondition" />
 
+    <!-- Smart App Suggestion (v1.28.0): real usage, not a guess. This is a
+         system-level permission — the user grants it once in the system
+         Usage Access screen, never through a runtime prompt, and the data
+         (which apps were used, and for how long) never leaves the phone. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
+
     <!-- AI chat (v1.21.0): the only network use in the whole app, and it is off
          by default. With AI switched off nothing is ever sent, and even when it
          is on only a chat message goes out, to Google's Gemini API with the
@@ -139,7 +145,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
-            android:label="Tasks — SP Launcher">
+            android:label="Checklist — SP Launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

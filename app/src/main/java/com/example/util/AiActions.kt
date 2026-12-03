@@ -29,7 +29,7 @@ sealed class AiAction {
         val cards: List<AiCard>
     ) : AiAction()
 
-    /** A plain task. [dueMillis]/[reminderMillis] are local-midnight/day times or null. */
+    /** A plain checklist item (v1.28.0: the "task" action is the checklist action under its old name). [dueMillis]/[reminderMillis] are local-midnight/day times or null. */
     data class AddTask(
         val text: String,
         val dueMillis: Long?,
@@ -490,9 +490,13 @@ object AiActions {
                 }
 
                 "checklist" -> {
+                    // v1.28.0: "task" and "checklist" write to the same list,
+                    // so they share the 10-per-reply cap (see MAX_TASKS).
+                    if (tasks >= MAX_TASKS) continue
                     val text = firstNonBlank(entry.optString("text"), entry.optString("title"))?.trim()
                         ?: continue
                     if (text.isBlank()) continue
+                    tasks++
                     actions.add(
                         AiAction.AddChecklist(
                             text = text,
@@ -610,7 +614,6 @@ object AiPrompts {
         builder.appendLine("{\"actions\":[")
         builder.appendLine("  {\"type\":\"countdown\",\"title\":\"RRB NTPC Exam\",\"date\":\"15/03/2027\",\"note\":\"Admit card in February\"},")
         builder.appendLine("  {\"type\":\"banner\",\"title\":\"Aaj 2 ghante Maths\",\"body\":\"Ek chapter, ek mock test\",\"color\":\"blue\"},")
-        builder.appendLine("  {\"type\":\"task\",\"text\":\"Maths ke 20 sawal\",\"due\":\"20/12/2026\",\"priority\":\"high\"},")
         builder.appendLine("  {\"type\":\"alert\",\"title\":\"Fees bharni hai\",\"content\":\"Kal subah 10 baje\",\"reminder\":\"18/12/2026\"},")
         builder.appendLine("  {\"type\":\"study_task\",\"course\":\"RRB NTPC\",\"subject\":\"Maths\",\"topic\":\"Algebra\",\"class\":\"Chapter 3 khatam karo\",\"deadline\":\"22/12/2026\"},")
         builder.appendLine("  {\"type\":\"goal\",\"title\":\"Roz 2 litre paani\",\"target\":2},")
@@ -622,7 +625,7 @@ object AiPrompts {
         builder.appendLine("  {\"type\":\"focus\",\"subject\":\"Maths\",\"topic\":\"Algebra\",\"minutes\":25}")
         builder.appendLine("]}")
         builder.appendLine("```")
-        builder.appendLine("Rules for the block: dates as dd/mm/yyyy; colour one of blue, pink, green, orange, purple, grey; at most 10 countdowns, 5 banners, 10 tasks, 10 alerts, 10 study tasks, 5 goals and 60 cards per reply. Notification kinds: study_reminder, study_deadline, study_popup, alert_reminder, checklist_reminder, task_reminder, ai_created, ai_banner, bhai — \"{title}\" in a notification text is replaced with the item's title. A focus action first creates a Study Manager entry for the subject/topic and starts a focus session on it. Never put JSON in the reply when the user did not ask for a change.")
+        builder.appendLine("Rules for the block: dates as dd/mm/yyyy; colour one of blue, pink, green, orange, purple, grey; at most 10 countdowns, 5 banners, 10 checklist items, 10 alerts, 10 study tasks, 5 goals and 60 cards per reply. Notification kinds: study_reminder, study_deadline, study_popup, alert_reminder, checklist_reminder, task_reminder, ai_created, ai_banner, bhai — \"{title}\" in a notification text is replaced with the item's title. A focus action first creates a Study Manager entry for the subject/topic and starts a focus session on it. Never put JSON in the reply when the user did not ask for a change.")
         builder.appendLine()
         builder.appendLine("When the user asks for notes, a quiz, flashcards or a test, build them as content blocks in the same JSON block, under \"contents\" — they appear as cards in the chat and open on their own screens:")
         builder.appendLine("```json")
@@ -642,7 +645,7 @@ object AiPrompts {
     /** One-line labels for the auto-share toggles, in the order the UI shows them. */
     fun shareLabel(type: String): String = when (type) {
         "countdowns" -> "Countdowns"
-        "tasks" -> "Tasks"
+        "tasks" -> "Checklist"
         "study" -> "Study tasks"
         "alerts" -> "Alerts"
         "banners" -> "Banners"

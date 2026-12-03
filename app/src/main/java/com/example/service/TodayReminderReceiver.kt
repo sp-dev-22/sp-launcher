@@ -36,7 +36,7 @@ class TodayReminderReceiver : BroadcastReceiver() {
                 show(
                     context,
                     notificationId(kind),
-                    "Aaj ka Task",
+                    "Aaj ki Checklist",
                     morningText(picks)
                 )
                 // The receiver re-arms both nudges for their next occurrence.
@@ -47,7 +47,7 @@ class TodayReminderReceiver : BroadcastReceiver() {
                 show(
                     context,
                     notificationId(kind),
-                    "Aaj ka Task",
+                    "Aaj ki Checklist",
                     eveningText(picks)
                 )
                 TodayReminderScheduler.reschedule(context)
@@ -61,9 +61,9 @@ class TodayReminderReceiver : BroadcastReceiver() {
                     notificationId(kind),
                     "Focus pura",
                     if (minutes > 0) {
-                        "$minutes minute ho gaye. Task tick kar do, ya ek break le lo."
+                        "$minutes minute ho gaye. Checklist item tick kar do, ya ek break le lo."
                     } else {
-                        "Focus session khatam. Task tick kar do, ya ek break le lo."
+                        "Focus session khatam. Checklist item tick kar do, ya ek break le lo."
                     }
                 )
             }
@@ -78,11 +78,11 @@ class TodayReminderReceiver : BroadcastReceiver() {
 
     private fun morningText(picks: List<TaskItem>): String {
         if (picks.isEmpty()) {
-            return "Aaj ke 1–3 task chuno — bas do minute lagenge."
+            return "Aaj ke 1–3 checklist items chuno — bas do minute lagenge."
         }
         val done = picks.count { it.isCompleted }
         if (done == picks.size) {
-            return "Sab ${picks.size} task pehle hi pure ho gaye. Aaj ka din tumhara."
+            return "Sab ${picks.size} items pehle hi pure ho gaye. Aaj ka din tumhara."
         }
         val names = picks.filter { !it.isCompleted }.joinToString(", ") { it.text }
         return "Aaj $done/${picks.size} pure. Baaki: $names"
@@ -90,7 +90,7 @@ class TodayReminderReceiver : BroadcastReceiver() {
 
     private fun eveningText(picks: List<TaskItem>): String {
         if (picks.isEmpty()) {
-            return "Aaj koi task chuna nahi. Abhi ek chuno — kal se aadat ban jayegi."
+            return "Aaj koi checklist item chuna nahi. Abhi ek chuno — kal se aadat ban jayegi."
         }
         val remaining = picks.filter { !it.isCompleted }
         if (remaining.isEmpty()) {

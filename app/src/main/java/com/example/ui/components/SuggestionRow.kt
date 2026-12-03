@@ -73,6 +73,10 @@ fun RedSuggestionDivider(modifier: Modifier = Modifier) {
  * is never shown, only "Hidden", with a slightly blurred icon. Tapping a
  * frozen slot asks for the vault PIN (or fingerprint) first; tapping a
  * normal slot launches it straight away.
+ *
+ * v1.28.0: Auto needs the Usage Access grant. Without it the row is
+ * replaced by [SuggestionPermissionCard] — a prompt, never wrong or
+ * empty suggestions.
  */
 @Composable
 fun SuggestionRow(
@@ -121,6 +125,45 @@ fun SuggestionRow(
                 }
             }
         }
+    }
+}
+
+/**
+ * The Usage Access prompt (v1.28.0): shown in place of the suggestion row
+ * while Smart Suggestions is ON but the system Usage Access grant is not.
+ * It never shows wrong or empty suggestions — one tap opens the system
+ * Usage Access screen, and coming back refreshes the grant on resume.
+ */
+@Composable
+fun SuggestionPermissionCard(
+    onOpenUsageAccessSettings: () -> Unit,
+    isDarkTheme: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(if (isDarkTheme) Color(0xFF1B1B1F) else Color(0xFFFFFFFF))
+            .padding(horizontal = 18.dp, vertical = 8.dp)
+            .testTag("suggestion_permission_card")
+    ) {
+        Text(
+            text = "Suggestions ke liye Usage Access chahiye",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f)
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = "Auto suggestion tumhare asli app use se seekhta hai — bina permission ke wo kuch suggest nahi karega.",
+            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        TextButton(
+            onClick = onOpenUsageAccessSettings,
+            modifier = Modifier.testTag("suggestion_permission_open_btn")
+        ) { Text("Usage Access dein") }
     }
 }
 

@@ -65,7 +65,7 @@ import com.example.data.model.LauncherApps
 
 /**
  * Settings, in two tabs (v1.15.0, rule tightened in v1.24.0): "Settings"
- * holds ONLY the launcher's own settings (themes, widgets, backup, ...),
+ * holds ONLY the launcher's own settings (themes, backup, ...),
  * "Apps" holds the launcher's apps. An app must never live in the Settings
  * tab — Auto-Reply Bot did until v1.24.0, and moved to Apps. Hidden Apps
  * and Locked Apps deliberately live nowhere here — they open from the search
@@ -80,6 +80,13 @@ import com.example.data.model.LauncherApps
  * join at the end. Both are offline HTML apps in a WebView, with no Home
  * widget and no drawer entry. Settings tab gains "Smart Suggestions"
  * (v1.27.0) and "What's New" (v1.27.0: reopens the update popup).
+ * v1.28.0: the two HTML apps are native now. Settings > Widgets is gone
+ * — each app's Home widget is toggled from its own ⋮ menu instead — and
+ * the AI Assistant settings left the Settings tab too (they open from
+ * the Ai Chats ⋮ menu). The Settings tab holds exactly ten launcher
+ * settings: Themes, Automatics, Notification badges, Notification Texts,
+ * Smart Suggestions, Favorites, Backup & Restore, Support the developer,
+ * Set Default Launcher, What's New.
  */
 @Composable
 fun SettingsScreen(
@@ -93,7 +100,6 @@ fun SettingsScreen(
     onOpenGoals: () -> Unit,
     // v1.23.2: Progress lives in the Apps tab now, not in the drawer.
     onOpenProgress: () -> Unit = {},
-    onOpenWidgetsManagement: () -> Unit,
     onOpenFavorites: () -> Unit,
     onOpenBackupRestore: () -> Unit,
     onOpenSupport: () -> Unit,
@@ -102,7 +108,6 @@ fun SettingsScreen(
     onOpenCountdowns: () -> Unit = {},
     onOpenBanners: () -> Unit = {},
     onOpenAiChat: () -> Unit = {},
-    onOpenAiSettings: () -> Unit = {},
     // v1.23.0: Auto-Reply Bot
     onOpenAutoReplyBot: () -> Unit = {},
     // v1.25.0: Checklist (the Tasks screen) and Focus, both Apps-tab apps.
@@ -111,7 +116,7 @@ fun SettingsScreen(
     // v1.25.0: Notification Texts — a launcher setting, so it lives here.
     onOpenNotificationTexts: () -> Unit = {},
     // v1.27.0: Smart Suggestions settings, the What's New popup reopen,
-    // and the two new offline HTML apps.
+    // and the two offline apps.
     onOpenSuggestionSettings: () -> Unit = {},
     onOpenWhatsNew: () -> Unit = {},
     onOpenRechargeManager: () -> Unit = {},
@@ -120,6 +125,13 @@ fun SettingsScreen(
     // (to show "already in Favorites") and the add action (false = full).
     favorites: List<String> = emptyList(),
     onAddLauncherAppToFavorites: (String) -> Boolean = { false },
+    // v1.28.0: the Apps-tab ⋮ menu — per-app widget toggle (only for apps
+    // with a Home widget), remove-from-favorites, and the app's own
+    // settings (only Ai Chats has one).
+    isWidgetVisible: (String) -> Boolean = { true },
+    onToggleAppWidget: (String) -> Unit = {},
+    onRemoveLauncherAppFromFavorites: (String) -> Unit = {},
+    onOpenAppSettings: (String) -> Unit = {},
     backupWarning: String? = null,
     badgesEnabled: Boolean = false,
     onOpenBadgeSettings: () -> Unit = {},
@@ -231,26 +243,6 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Widgets (v1.23.1): every Home widget on/off, plus a separate
-                // launcher entry for each feature. The old separate
-                // widgets screen was merged into this sheet.
-                SettingsItemRow(
-                    title = "Widgets",
-                    subtitle = "Har Home widget on/off + alag launcher entry",
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Default.Checklist,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    },
-                    onClick = onOpenWidgetsManagement,
-                    testTag = "settings_widgets"
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
                 // Notification badges (v1.18.0): unread counts on drawer and
                 // favorites icons. Needs Notification access, granted in
                 // system settings — tapping opens that screen.
@@ -331,30 +323,11 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // AI Assistant (v1.21.0): Gemini key, model name, on/off. Off by
-                // default, so an install that never opens this stays offline.
-                SettingsItemRow(
-                    title = "AI Assistant",
-                    subtitle = "Gemini key, model and on/off — off by default",
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    },
-                    onClick = onOpenAiSettings,
-                    testTag = "settings_ai"
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
                 // Backup & Restore (warning replaces the subtitle when auto-backup is
                 // on but its folder is missing or unusable — v1.13 hint)
                 SettingsItemRow(
                     title = "Backup & Restore",
-                    subtitle = backupWarning ?: "Save or restore all settings, alerts, tasks and study data",
+                    subtitle = backupWarning ?: "Save or restore all settings, alerts, checklist and study data",
                     icon = {
                         Icon(
                             imageVector = Icons.Default.Backup,
@@ -581,7 +554,7 @@ fun SettingsScreen(
                 // 8. Progress (v1.23.2): no longer a drawer app — it lives here.
                 SettingsItemRow(
                     title = "Progress",
-                    subtitle = "7 din ki progress — Tasks, Study, Alerts, Checklist, Study Popups, Focus",
+                    subtitle = "7 din ki progress — Checklist, Study Tasks, Alerts, Study Popups, Focus",
                     icon = {
                         Icon(
                             imageVector = Icons.Default.BarChart,
@@ -661,8 +634,8 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // 12. Mobile Recharge Manager (v1.27.0): offline HTML app in
-                // a WebView — family recharges, expiry alerts, localStorage.
+                // 12. Mobile Recharge Manager (v1.27.0, native from v1.28.0):
+                // family recharges, expiry alerts, phone me hi save hota hai.
                 // No Home widget, no drawer entry.
                 SettingsItemRow(
                     title = "Mobile Recharge Manager",
@@ -683,8 +656,8 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // 13. Expense Manager (v1.27.0): offline HTML app in a
-                // WebView — pocket-money expense tracker, localStorage.
+                // 13. Expense Manager (v1.27.0, native from v1.28.0):
+                // pocket-money expense tracker, phone me hi save hota hai.
                 // No Home widget, no drawer entry.
                 SettingsItemRow(
                     title = "Expense Manager",
@@ -713,32 +686,80 @@ fun SettingsScreen(
     // respects the 10-slot bar: when it is full the dialog says so instead
     // of dropping the tap silently. Removing the favorite later (from the
     // Favorites screen) never deletes the app or its data.
+    // v1.28.0: the same dialog now holds every per-app action — Show/Hide
+    // Widget (only for apps with a Home widget), Add/Remove From Favorites
+    // (only for apps that support it), and Settings (only Ai Chats has its
+    // own settings screen). An unsupported app's menu never shows its item.
     launcherActionsKey?.let { key ->
         val entry = LauncherApps.BY_KEY[key]
         val label = entry?.label ?: key
         val alreadyFavorite = LauncherApps.packageFor(key) in favorites
+        val hasWidget = entry?.widgetKey != null
+        val widgetVisible = hasWidget && isWidgetVisible(key)
         AlertDialog(
             onDismissRequest = { launcherActionsKey = null },
             title = { Text(label) },
             text = {
-                Text(
-                    when {
-                        alreadyFavorite -> "Already in Favorites — tap its icon on Home to open $label in one tap."
-                        launcherAddFailed -> "Favorites bar is full (${FavoriteSlots.MAX_SLOTS} slots). Remove one first, then add $label."
-                        else -> "Add $label to the Home favorites bar — one tap on Home opens it."
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (launcherAddFailed) {
+                        Text(
+                            "Favorites bar is full (${FavoriteSlots.MAX_SLOTS} slots). Remove one first, then add $label.",
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
                     }
-                )
-            },
-            confirmButton = {
-                if (alreadyFavorite) {
-                    TextButton(onClick = { launcherActionsKey = null }) { Text("In Favorites") }
-                } else {
-                    TextButton(onClick = {
-                        if (onAddLauncherAppToFavorites(key)) launcherActionsKey = null
-                        else launcherAddFailed = true
-                    }) { Text("Add to Favorites") }
+                    if (hasWidget) {
+                        TextButton(
+                            onClick = {
+                                onToggleAppWidget(key)
+                                launcherActionsKey = null
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = if (widgetVisible) "Hide Widget" else "Show Widget",
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                    if (entry?.supportsFavorite == true) {
+                        TextButton(
+                            onClick = {
+                                if (alreadyFavorite) {
+                                    onRemoveLauncherAppFromFavorites(key)
+                                    launcherActionsKey = null
+                                } else if (onAddLauncherAppToFavorites(key)) {
+                                    launcherActionsKey = null
+                                } else {
+                                    launcherAddFailed = true
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = if (alreadyFavorite) "Remove From Favorites" else "Add to Favorites",
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                    if (entry?.hasSettings == true) {
+                        TextButton(
+                            onClick = {
+                                onOpenAppSettings(key)
+                                launcherActionsKey = null
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Settings",
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
                 }
             },
+            confirmButton = {},
             dismissButton = {
                 TextButton(onClick = { launcherActionsKey = null }) { Text("Cancel") }
             }

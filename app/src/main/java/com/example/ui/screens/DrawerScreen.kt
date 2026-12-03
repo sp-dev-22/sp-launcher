@@ -127,7 +127,7 @@ fun DrawerScreen(
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = "Search apps, tasks, notes…",
+                    text = "Search apps, checklist, notes…",
                     color = placeholderColor,
                     fontSize = 15.sp,
                     modifier = Modifier.weight(1f)

@@ -46,7 +46,7 @@ object AiData {
         }.trimEnd()
 
         "tasks" -> if (bundle.tasks.isEmpty()) null else buildString {
-            appendLine("Tasks:")
+            appendLine("Checklist:")
             bundle.tasks.take(20).forEach {
                 val state = if (it.isCompleted) "done" else "pending"
                 val due = it.dueMillis?.let { d -> " due ${DateText.pretty(d)}" }.orEmpty()
@@ -94,7 +94,7 @@ object AiData {
 
         "today" -> buildString {
             appendLine("Today (${DateText.pretty(bundle.now)}):")
-            if (bundle.todayPicks.isEmpty()) appendLine("- No tasks picked for today.")
+            if (bundle.todayPicks.isEmpty()) appendLine("- No checklist items picked for today.")
             bundle.todayPicks.take(3).forEach {
                 appendLine("- [${if (it.isCompleted) "done" else "pending"}] ${it.text}")
             }

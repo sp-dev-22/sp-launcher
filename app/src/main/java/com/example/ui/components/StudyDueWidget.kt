@@ -120,7 +120,7 @@ fun StudyDueWidget(
             if (progress.total > 0) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "${progress.completed}/${progress.total} tasks ✅  [${progress.percent}%]",
+                    text = "${progress.completed}/${progress.total} classes ✅  [${progress.percent}%]",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onBackground,

@@ -69,12 +69,12 @@ fun TodayPickerSheet(
                 .padding(bottom = 24.dp)
         ) {
             Text(
-                text = "Aaj ke task chuno",
+                text = "Aaj ke checklist items chuno",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "1 se 3 task — jo aaj sach me pure ho sakein. Ek task pure = ek comedy film unlocked.",
+                text = "1 se 3 checklist items — jo aaj sach me pure ho sakein. Ek item pure = ek comedy film unlocked.",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
             )
@@ -82,7 +82,7 @@ fun TodayPickerSheet(
 
             if (tasks.isEmpty()) {
                 Text(
-                    text = "Tasks khaali hain. Pehle Tasks screen me koi task add karo, phir yahan wapas aana.",
+                    text = "Checklist khaali hai. Pehle Checklist screen me koi item add karo, phir yahan wapas aana.",
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )

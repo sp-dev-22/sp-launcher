@@ -17,12 +17,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,11 +46,14 @@ import com.example.data.model.SuggestionMode
 import java.util.UUID
 
 /**
- * Smart App Suggestion settings (v1.27.0).
+ * Smart App Suggestion settings (v1.27.0, Usage Access from v1.28.0).
  *
- * Auto (default, ON): the launcher scores its own offline launch history
- * — same hour of day counts most, neighbouring hours some, total launches
- * a little — and suggests the top 5. Nothing leaves the phone.
+ * Auto (default, ON): the launcher scores real usage — UsageStatsManager
+ * foreground time over the last 7 days — and suggests the top 5. That
+ * needs the Usage Access system permission: the toggle below switches
+ * the whole row on/off, and the button opens the system Usage Access
+ * screen. Without the grant Auto shows a prompt card on Home instead of
+ * wrong suggestions. Nothing leaves the phone.
  *
  * Manual: the user sets time windows with apps (e.g. 7–9 BSTC + Testbook,
  * 2–4 Amazon + Vi + PhonePe). A window covering right now wins over Auto;
@@ -64,6 +69,12 @@ fun SuggestionSettingsScreen(
     onSetMode: (SuggestionMode) -> Unit,
     onAddWindow: (ManualSuggestionWindow) -> Unit,
     onDeleteWindow: (String) -> Unit,
+    // v1.28.0: the on/off toggle and the Usage Access grant. The grant is
+    // re-read every time this screen opens (the ViewModel refreshes it).
+    suggestionsEnabled: Boolean = true,
+    onSetSuggestionsEnabled: (Boolean) -> Unit = {},
+    usageAccessGranted: Boolean = false,
+    onOpenUsageAccessSettings: () -> Unit = {},
     onBack: () -> Unit
 ) {
     var showAddWindow by remember { mutableStateOf(false) }
@@ -92,18 +103,81 @@ fun SuggestionSettingsScreen(
         LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
             item {
                 Text(
-                    text = "The 3rd favorites row, \"SUGGESTED FOR YOU\". Rows 1 and 2 never move — only this row changes. Everything is offline: launch history never leaves this phone.",
+                    text = "The 3rd favorites row, \"SUGGESTED FOR YOU\". Rows 1 and 2 never move — only this row changes. Everything is offline: usage stats never leave this phone.",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f)
                 )
                 Spacer(modifier = Modifier.height(16.dp))
             }
 
+            // v1.28.0: on/off + the Usage Access grant. OFF hides the whole
+            // 3rd row; ON without the grant shows a prompt card on Home.
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Smart Suggestions",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = if (suggestionsEnabled)
+                                "3rd row \"SUGGESTED FOR YOU\" dikhegi"
+                            else
+                                "Band hai — 3rd row bilkul nahi dikhegi",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f)
+                        )
+                    }
+                    Switch(
+                        checked = suggestionsEnabled,
+                        onCheckedChange = onSetSuggestionsEnabled,
+                        modifier = Modifier.testTag("suggestion_enabled_switch")
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+
+            if (suggestionsEnabled) {
+                item {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = if (usageAccessGranted)
+                                "Usage Access: granted ✓ — Auto tumhare asli use se seekhega"
+                            else
+                                "Usage Access: nahi mila — Auto tab tak kaam nahi karega",
+                            fontSize = 13.sp,
+                            color = if (usageAccessGranted)
+                                MaterialTheme.colorScheme.onBackground.copy(alpha = 0.75f)
+                            else
+                                MaterialTheme.colorScheme.error
+                        )
+                        if (!usageAccessGranted) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(
+                                onClick = onOpenUsageAccessSettings,
+                                modifier = Modifier.testTag("suggestion_usage_access_btn")
+                            ) { Text("Usage Access dein") }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "System settings khulegi — wahan SP Launcher ko Usage Access on karo, phir wapas aao.",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(20.dp))
+                }
+            }
+
             item {
                 ModeRow(
                     selected = mode == SuggestionMode.AUTO,
                     title = "Auto (default)",
-                    subtitle = "Time of day + how often you open each app — learned on this phone only",
+                    subtitle = "Pichhle 7 din ka asli use — kitni der kaunsa app khula, aur abhi haal me kya khula",
                     onClick = { onSetMode(SuggestionMode.AUTO) },
                     testTag = "suggestion_mode_auto"
                 )
