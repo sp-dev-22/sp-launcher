@@ -362,6 +362,13 @@ class LauncherPreferences(context: Context) {
     private fun loadExpenseState(): ExpenseState =
         parseExpenseState(prefs.getString(KEY_EXPENSE_STATE, null)) ?: ExpenseState()
 
+    fun isWebAppMigrationAttempted(): Boolean =
+        prefs.getBoolean(KEY_WEBAPP_MIGRATION_DONE, false)
+
+    fun setWebAppMigrationAttempted() {
+        prefs.edit().putBoolean(KEY_WEBAPP_MIGRATION_DONE, true).apply()
+    }
+
     /**
      * The one-time WebView → native migration: [rechargeJson] is the old
      * `family_recharge_v2` array string (or null when the WebView had
