@@ -41,7 +41,7 @@ fun WhatsNewDialog(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                WHAT_S_NEW_1_30_0.forEach { line ->
+                WHAT_S_NEW_1_31_0.forEach { line ->
                     Text("- $line", fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -67,6 +67,14 @@ private val WHAT_S_NEW_1_21_0 = listOf(
     "AI setup: chat me hi likho \"ek countdown banao\" ya \"5 flashcards banao\" — app khud bana deta hai: countdown Home par, cards Study Popups me, banner Home par.",
     "Model ka naam preset se chuno ya khud likho (gemini-2.5-flash / gemini-2.5-pro). \"Test connection\" se key turant check ho jaati hai.",
     "Internet sirf AI ke liye hai. Jab tak AI on na karo, app bilkul offline rehta hai — key aur chat sirf is phone me."
+)
+
+private val WHAT_S_NEW_1_31_0 = listOf(
+    "Auto Reply bot ab har contact ki chat yaad rakhta hai: har message par bot ko system prompt, memory aur us contact ki purani baatein bheji jati hain (10,000 characters tak), to bot pehle ki baat bhoolta nahi",
+    "Auto-save ab trigger phrase ke bina bhi kaam karta hai: \"kal fees jama karni hai\" jaisi baat par bhi memory save hoti hai aur 1 minute baad Alert aata hai — \"yaad rakhna\" bolna zaroori nahi",
+    "Bot ka system prompt ab settings me dikhta hai — badal sakte ho, aur \"Default par wapas\" se wapas la sakte ho. Default prompt me rule hai: pehli baar parichay do, uske baad kabhi nahi",
+    "AI Chats ka system prompt bhi settings me dikhta hai (editable + reset), aur uski memory ab Auto Reply bot ke saath shared hai — ek hi memory, dono jagah",
+    "AI Chats me bhi zaroori baat auto-save hoti hai, aur lambi chat me purane turns 10,000 characters ke andar rakhe jate hain"
 )
 
 private val WHAT_S_NEW_1_30_0 = listOf(

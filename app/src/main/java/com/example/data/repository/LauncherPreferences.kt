@@ -6,7 +6,6 @@ import com.example.data.model.AlertItem
 import com.example.data.model.AiAttachment
 import com.example.data.model.AiChatSession
 import com.example.data.model.AiAutoShare
-import com.example.data.model.AiMemoryItem
 import com.example.data.model.BotChannel
 import com.example.data.model.BotContactState
 import com.example.data.model.BotKeys
@@ -77,12 +76,81 @@ class LauncherPreferences(context: Context) {
         // of losing the widget with no way to bring it back.
         applyWidgetDefaultsV128()
         applyMigrationV129()
+        // v1.31.0: AI memory is the shared bot memory now — one store for
+        // AI Chats and Auto Reply. Any ai_memory rows from an older version
+        // move into the unified bot's global memory once, then the old key
+        // is never read again.
+        migrateAiMemoryToBotMemory()
         // v1.30.0: the Pending approval list is gone (auto-save replaced
         // it) — drop any leftover "bot_pending_v129" rows so they never
         // travel in a backup or reappear. Cheap and idempotent.
         if (prefs.contains(KEY_PENDING_V129)) {
             prefs.edit().remove(KEY_PENDING_V129).apply()
         }
+    }
+
+    /**
+     * v1.31.0 one-time migration: AI memory (the old "ai_memory" rows) is
+     * the shared bot memory now — one store for AI Chats and Auto Reply.
+     * Each old line becomes a global line of the unified bot
+     * (profileId "whatsapp", no contact), written by the user, unless the
+     * same text is already in bot memory. The old key is cleared so it
+     * never travels in a backup again. The guard is set even when there
+     * was nothing to migrate, so a second launch is a no-op. Runs forced
+     * after a backup restore, because a restore re-inserts the old key.
+     *
+     * Works on the raw preference strings only (never the StateFlows):
+     * it runs from init, before the bot-memory flow is initialised.
+     */
+    private fun migrateAiMemoryToBotMemory(force: Boolean = false) {
+        if (!force && prefs.getBoolean(KEY_AI_MEMORY_MIGRATED_V131, false)) return
+        val raw = prefs.getString(KEY_AI_MEMORY, null)
+        if (raw != null) {
+            try {
+                val array = JSONArray(raw)
+                val memRaw = prefs.getString(KEY_BOT_MEMORY, null)
+                val memArray = try {
+                    if (memRaw == null) JSONArray() else JSONArray(memRaw)
+                } catch (_: Exception) {
+                    JSONArray()
+                }
+                val existing = mutableSetOf<String>()
+                for (i in 0 until memArray.length()) {
+                    existing.add(
+                        memArray.optJSONObject(i)?.optString("text", "")?.trim()?.lowercase() ?: ""
+                    )
+                }
+                var changed = false
+                for (i in 0 until array.length()) {
+                    val text = array.getJSONObject(i).optString("text", "").trim()
+                    if (text.isBlank() || text.lowercase() in existing) continue
+                    memArray.put(
+                        JSONObject().apply {
+                            put("id", java.util.UUID.randomUUID().toString())
+                            put("profileId", BotProfile.UNIFIED_ID)
+                            put("phone", "")
+                            put("text", text)
+                            put("addedByUser", true)
+                            put("createdAtMillis", System.currentTimeMillis())
+                        }
+                    )
+                    existing.add(text.lowercase())
+                    changed = true
+                }
+                if (changed) {
+                    // Keep the 200-line cap, like addBotMemory does.
+                    val capped = JSONArray()
+                    val start = maxOf(0, memArray.length() - MAX_BOT_MEMORY)
+                    for (i in start until memArray.length()) capped.put(memArray.getJSONObject(i))
+                    prefs.edit().putString(KEY_BOT_MEMORY, capped.toString()).apply()
+                }
+            } catch (_: Exception) {
+            }
+        }
+        prefs.edit()
+            .remove(KEY_AI_MEMORY)
+            .putBoolean(KEY_AI_MEMORY_MIGRATED_V131, true)
+            .apply()
     }
 
     /**
@@ -473,9 +541,11 @@ class LauncherPreferences(context: Context) {
     )
     val activeAiSessionId: StateFlow<String> = _activeAiSessionId.asStateFlow()
 
-    /** What the AI should remember about the user (v1.22.0), edited in AI Memory. */
-    private val _aiMemory = MutableStateFlow(loadAiMemory())
-    val aiMemory: StateFlow<List<AiMemoryItem>> = _aiMemory.asStateFlow()
+    /** AI memory (v1.22.0) — v1.31.0: the shared bot memory IS the AI
+     * memory now (one store). The old "ai_memory" rows were migrated once
+     * by [migrateAiMemoryToBotMemory]; the flow and its functions are
+     * gone — the ViewModel's aiMemory reads the unified bot's global
+     * lines from [botMemory] instead. */
 
     private val _aiEnabled = MutableStateFlow(prefs.getBoolean(KEY_AI_ENABLED, false))
     val aiEnabled: StateFlow<Boolean> = _aiEnabled.asStateFlow()
@@ -815,7 +885,10 @@ class LauncherPreferences(context: Context) {
             enabled = o.optBoolean("enabled", false),
             apiKey = o.optString("apiKey", ""),
             model = o.optString("model", ""),
-            systemPrompt = o.optString("systemPrompt", ""),
+            // v1.31.0: a stored prompt that is blank or still the old
+            // default gets the new default (with the intro rule); a prompt
+            // the user edited is left exactly as it is.
+            systemPrompt = BotProfile.migrateSystemPrompt(o.optString("systemPrompt", ""), id),
             aboutUser = o.optString("aboutUser", ""),
             trigger = o.optString("trigger", "any").ifBlank { "any" },
             keyword = o.optString("keyword", ""),
@@ -1681,60 +1754,26 @@ class LauncherPreferences(context: Context) {
         }
     }
 
-    // ---- AI memory (v1.22.0) ----
+    // ---- AI memory (v1.22.0) — v1.31.0: REMOVED. The shared bot memory
+    // is the one store now (see migrateAiMemoryToBotMemory); the old
+    // save/add/update/delete/loadAiMemory functions are gone. Callers use
+    // botMemory (ViewModel.aiMemory) and addBotMemory/updateBotMemory/
+    // deleteBotMemory instead.
 
-    fun saveAiMemory(list: List<AiMemoryItem>) {
-        val array = JSONArray()
-        for (item in list) {
-            array.put(
-                JSONObject().apply {
-                    put("id", item.id)
-                    put("text", item.text)
-                    put("createdAtMillis", item.createdAtMillis)
-                }
-            )
-        }
-        prefs.edit().putString(KEY_AI_MEMORY, array.toString()).apply()
-        _aiMemory.value = list
+    /** The AI Chats system-prompt override (v1.31.0, editable in AI
+     * settings): blank means "use the default" ([AiPrompts.defaultBasePrompt]).
+     * Stored as one string; edits take effect from the next reply. */
+    private val _aiSystemPrompt =
+        MutableStateFlow(prefs.getString(KEY_AI_SYSTEM_PROMPT, "") ?: "")
+    val aiSystemPrompt: StateFlow<String> = _aiSystemPrompt.asStateFlow()
+
+    fun setAiSystemPrompt(prompt: String) {
+        prefs.edit().putString(KEY_AI_SYSTEM_PROMPT, prompt).apply()
+        _aiSystemPrompt.value = prompt
     }
 
-    fun addAiMemory(text: String) {
-        val trimmed = text.trim()
-        if (trimmed.isEmpty()) return
-        saveAiMemory(_aiMemory.value + AiMemoryItem(text = trimmed))
-    }
-
-    fun updateAiMemory(item: AiMemoryItem) {
-        if (item.text.isBlank()) return
-        saveAiMemory(_aiMemory.value.map { if (it.id == item.id) item else it })
-    }
-
-    fun deleteAiMemory(id: String) {
-        saveAiMemory(_aiMemory.value.filterNot { it.id == id })
-    }
-
-    private fun loadAiMemory(): List<AiMemoryItem> {
-        val raw = prefs.getString(KEY_AI_MEMORY, null) ?: return emptyList()
-        return try {
-            val array = JSONArray(raw)
-            val list = mutableListOf<AiMemoryItem>()
-            for (i in 0 until array.length()) {
-                val o = array.getJSONObject(i)
-                val text = o.optString("text", "")
-                if (text.isBlank()) continue
-                list.add(
-                    AiMemoryItem(
-                        id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
-                        text = text,
-                        createdAtMillis = o.optLong("createdAtMillis", 0L)
-                    )
-                )
-            }
-            list
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
+    /** Back to the default prompt — clears the override. */
+    fun resetAiSystemPrompt() = setAiSystemPrompt("")
 
     fun setAiEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_AI_ENABLED, enabled).apply()
@@ -3143,6 +3182,9 @@ class LauncherPreferences(context: Context) {
             // suggestion keys verbatim, so the migration runs forced here
             // even if it already ran once on this install.
             applyMigrationV129(force = true)
+            // v1.31.0: a restore can also re-insert old ai_memory rows —
+            // migrate them to bot memory too.
+            migrateAiMemoryToBotMemory(force = true)
             reloadAll()
             true
         } catch (_: Exception) {
@@ -3204,7 +3246,9 @@ class LauncherPreferences(context: Context) {
         _aiMessages.value = loadAiMessages()
         _aiSessions.value = loadAiSessions()
         _activeAiSessionId.value = prefs.getString(KEY_ACTIVE_AI_SESSION, "") ?: ""
-        _aiMemory.value = loadAiMemory()
+        // v1.31.0: the old ai_memory store is gone (migrated to bot memory);
+        // the AI Chats prompt override reloads here instead.
+        _aiSystemPrompt.value = prefs.getString(KEY_AI_SYSTEM_PROMPT, "") ?: ""
         _aiEnabled.value = prefs.getBoolean(KEY_AI_ENABLED, false)
         _aiApiKey.value = prefs.getString(KEY_AI_API_KEY, "") ?: ""
         _aiModel.value = prefs.getString(KEY_AI_MODEL, AiClient.DEFAULT_MODEL)
@@ -3291,6 +3335,13 @@ class LauncherPreferences(context: Context) {
         private const val KEY_AI_SESSIONS = "ai_chat_sessions"
         private const val KEY_ACTIVE_AI_SESSION = "ai_active_session_id"
         private const val KEY_AI_MEMORY = "ai_memory"
+        // v1.31.0: AI memory lives in the bot memory now (one store) — the
+        // ai_memory rows are migrated once (see migrateAiMemoryToBotMemory)
+        // and the key is never written again.
+        /** The AI Chats system-prompt override (v1.31.0): blank = default. */
+        private const val KEY_AI_SYSTEM_PROMPT = "ai_system_prompt_v131"
+        /** Guard for the one-time ai_memory -> bot memory migration. */
+        private const val KEY_AI_MEMORY_MIGRATED_V131 = "ai_memory_migrated_v131"
         private const val KEY_AI_ENABLED = "ai_enabled"
         private const val KEY_AI_API_KEY = "ai_api_key"
         private const val KEY_AI_MODEL = "ai_model"

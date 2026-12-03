@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -46,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.repository.AiClient
 import com.example.ui.LauncherViewModel
+import com.example.util.AiPrompts
 
 /** Model names offered as one-tap presets. Any other name can be typed in by hand. */
 private val MODEL_PRESETS = listOf(
@@ -71,6 +73,14 @@ fun AiSettingsScreen(
     val savedKey by viewModel.aiApiKey.collectAsState()
     val savedModel by viewModel.aiModel.collectAsState()
     val testResult by viewModel.aiTestResult.collectAsState()
+    // v1.31.0: the AI Chats system prompt, editable here. Blank stored
+    // value = default; the field always shows the effective prompt.
+    val savedPrompt by viewModel.aiSystemPrompt.collectAsState()
+    var promptText by remember(savedPrompt) {
+        mutableStateOf(savedPrompt.ifBlank { AiPrompts.defaultBasePrompt() })
+    }
+    // v1.31.0: the shared memory lines, shown inline (view + delete).
+    val memory by viewModel.aiMemory.collectAsState()
 
     var keyText by remember { mutableStateOf(savedKey) }
     var modelText by remember { mutableStateOf(savedModel) }
@@ -233,6 +243,51 @@ fun AiSettingsScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
+            // System prompt (v1.31.0): what the AI is told to be. The user
+            // can see it and change it; "Default par wapas" restores the
+            // built-in prompt. Memory lines and chat data are added to it
+            // automatically, and edits apply from the next message.
+            Text(
+                text = "System prompt",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            OutlinedTextField(
+                value = promptText,
+                onValueChange = {
+                    promptText = it
+                    viewModel.setAiSystemPrompt(it)
+                },
+                minLines = 4,
+                maxLines = 10,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("ai_system_prompt_field")
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Ye AI Chats ko batata hai kaise jawab dena hai. Memory lines aur chat data iske saath automatically judte hain.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                    modifier = Modifier.weight(1f)
+                )
+                if (savedPrompt.isNotBlank()) {
+                    TextButton(
+                        onClick = {
+                            viewModel.resetAiSystemPrompt()
+                            promptText = AiPrompts.defaultBasePrompt()
+                        },
+                        modifier = Modifier.testTag("ai_system_prompt_reset_btn")
+                    ) {
+                        Text("Default par wapas", fontSize = 12.sp)
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
             // AI Memory (v1.22.0): what the AI remembers about the user.
             Card(
                 modifier = Modifier
@@ -259,6 +314,51 @@ fun AiSettingsScreen(
                         )
                     }
                     Text("›", fontSize = 20.sp)
+                }
+            }
+
+            // v1.31.0: the shared memory lines, right here — view + delete.
+            // (Add / edit happens on the AI Memory screen, via the card above.)
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "Memory lines (shared with Auto Reply bot)",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            if (memory.isEmpty()) {
+                Text(
+                    text = "Abhi koi memory nahi hai.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                )
+            } else {
+                memory.forEach { item ->
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 3.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = item.text,
+                                fontSize = 13.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(onClick = { viewModel.deleteAiMemory(item.id) }) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete memory")
+                            }
+                        }
+                    }
                 }
             }
 

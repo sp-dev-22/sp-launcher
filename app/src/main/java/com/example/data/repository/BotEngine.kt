@@ -9,6 +9,7 @@ import com.example.data.model.BotLogEntry
 import com.example.data.model.BotMemoryItem
 import com.example.data.model.BotProfile
 import com.example.service.AlertReminderScheduler
+import com.example.util.ContextWindow
 import com.example.util.DailyFocus
 import com.example.util.PhoneNumbers
 
@@ -29,12 +30,20 @@ import com.example.util.PhoneNumbers
  *
  * Auto-save (v1.30.0, offline — no Gemini): when the bot's
  * [BotProfile.autoSaveImportant] is on and an incoming message says
- * "yaad rakhna / note kar lo" about something dated ("kal / aaj / 10 baje /
- * test / exam / fees / recharge"), the engine saves the cleaned-up line to
- * the bot's memory at once (a bot note, so it counts in the 5 auto-note
- * prompt slots — the user's own 15 lines are never evicted) AND creates
- * an Alert whose reminder fires 1 minute later, so the important thing is
- * never missed. No approval step: the v1.29.0 Pending list is gone.
+ * something important (v1.31.0 detection v2 — see [detectImportant]), the
+ * engine saves the cleaned-up line to the bot's memory at once (a bot
+ * note, so it counts in the 5 auto-note prompt slots — the user's own 15
+ * lines are never evicted) AND creates an Alert whose reminder fires 1
+ * minute later, so the important thing is never missed. No approval step:
+ * the v1.29.0 Pending list is gone.
+ *
+ * Per-contact chat (v1.31.0): every contact is its own conversation. The
+ * per-contact in/out log IS the chat history — [processConversation]
+ * sends it to Gemini with every turn, together with the system prompt and
+ * MEMORY, capped at 10,000 characters total ([ContextWindow]): oldest
+ * turns drop first, memory outranks chat, the current message is never
+ * dropped. So the bot remembers what a contact said earlier, without a
+ * second store.
  *
  * Duplicate guard (the Messages double-reply fix): the SAME incoming SMS
  * reaches the bot twice — once as an SMS broadcast ([SmsBotReceiver]) and
@@ -378,10 +387,11 @@ object BotEngine {
 
     /**
      * One free-text turn (both channels): Gemini answers from the bot's
-     * system prompt, about-user and MEMORY — the user-added lines first,
-     * then the bot's own notes about this contact. No menu is ever written.
-     * The short intro goes out once per WhatsApp conversation ([isFirst]);
-     * SMS answers directly, so no SMS balance is spent on a greeting.
+     * system prompt, about-user, MEMORY and this contact's chat history —
+     * the per-contact log (incoming + bot replies), newest last, capped at
+     * 10,000 characters total with the prompt ([ContextWindow]). The short
+     * intro goes out once per WhatsApp conversation ([isFirst]); SMS
+     * answers directly, so no SMS balance is spent on a greeting.
      */
     private suspend fun processConversation(
         prefs: LauncherPreferences,
@@ -391,12 +401,45 @@ object BotEngine {
         text: String,
         isFirst: Boolean
     ): List<String> {
-        val memory = memorySummary(prefs, profile.id, state.phone)
-        val answer = askGemini(prefs, profile, channel, text, memory)
+        val memoryLines = memoryLines(prefs, profile.id, state.phone)
+        val history = chatHistory(prefs, profile.id, state.phone, text)
+        val answer = askGemini(prefs, profile, channel, memoryLines, history)
         val replies = mutableListOf<String>()
         if (isFirst && channel == BotChannel.WHATSAPP) replies.add(WHATSAPP_INTRO_TEXT)
         replies.add(answer)
         return replies
+    }
+
+    /**
+     * This contact's chat history, from the per-contact in/out log — the
+     * log IS the chat, so no second store exists. Consecutive entries in
+     * the same direction merge into one turn (the bot's chunked replies
+     * were logged piece by piece). The current message was logged just
+     * before this call, so the last turn should already end with it — it
+     * is appended when it does not, so the current message is always the
+     * last turn Gemini sees.
+     */
+    private fun chatHistory(
+        prefs: LauncherPreferences,
+        profileId: String,
+        phone: String,
+        currentText: String
+    ): List<AiMessage> {
+        val turns = mutableListOf<AiMessage>()
+        for (entry in prefs.botLogs.value.filter { it.profileId == profileId && it.phone == phone }) {
+            val fromUser = entry.direction == "in"
+            val last = turns.lastOrNull()
+            if (last != null && last.fromUser == fromUser) {
+                turns[turns.size - 1] = last.copy(text = last.text + "\n" + entry.text)
+            } else {
+                turns.add(AiMessage(fromUser = fromUser, text = entry.text))
+            }
+        }
+        val last = turns.lastOrNull()
+        if (last == null || !last.fromUser || !last.text.endsWith(currentText)) {
+            turns.add(AiMessage(fromUser = true, text = currentText))
+        }
+        return turns
     }
 
     // ------------------------------------------------------------- Gemini
@@ -404,28 +447,37 @@ object BotEngine {
     /**
      * Asks Gemini for one short conversational answer. The profile's own
      * key/model win; when blank, the global AI key/model from Settings is
-     * used. The bot's MEMORY is part of the system prompt, so what the user
-     * added there shapes every answer. Never throws.
+     * used. The bot's MEMORY and this contact's chat history are part of
+     * the request — the whole context is capped at 10,000 characters
+     * ([ContextWindow.fitHistory]): oldest turns drop first, memory is
+     * never cut for chat, and the current message always survives.
+     * The intro rule is enforced here too, not just in the (editable)
+     * system prompt: Gemini never writes an intro into its answer — the
+     * one-time intro goes out separately on the first WhatsApp message —
+     * so the intro can never repeat, whatever the prompt says. Never throws.
      */
     private suspend fun askGemini(
         prefs: LauncherPreferences,
         profile: BotProfile,
         channel: String,
-        userText: String,
-        memorySummary: String
+        memoryLines: List<String>,
+        history: List<AiMessage>
     ): String {
         val apiKey = profile.apiKey.ifBlank { prefs.aiApiKey.value }
         val model = profile.model.ifBlank { prefs.aiModel.value }
         if (apiKey.isBlank()) return NO_KEY_TEXT
         val maxChars = if (channel == BotChannel.WHATSAPP) 1500 else 600
+        val memoryText = ContextWindow.fitMemoryLines(memoryLines).joinToString("; ")
         val systemPrompt = profile.systemPrompt +
             "\nAbout: " + profile.aboutUser +
-            "\nMemory (ye baatein yaad rakho, inhi se jawab banao): " + memorySummary +
+            "\nMemory (ye baatein yaad rakho, inhi se jawab banao): " + memoryText +
             "\nRules: Sawaal jis bhasha me hai (Hindi/Hinglish), jawab usi bhasha me do. " +
             "Chhota, vinamr aur saaf jawab do, $maxChars characters se zyada lamba nahi. " +
+            "Apna parichay is jawab me kabhi mat do — parichay wala message (pehli baar ho to) alag se bheja jata hai; baad ke messages me bhi intro repeat mat karo. " +
             "Kabhi menu, number wali list (1. 2. 3.), ya '0 bhejo' mat likho — seedha jawab do. " +
             "Agar sawaal me quiz, notes ya kahani maangi gayi hai to wahi banao, bina menu ke."
-        return when (val result = AiClient.send(apiKey, model, systemPrompt, listOf(AiMessage(fromUser = true, text = userText)))) {
+        val fittedHistory = ContextWindow.fitHistory(systemPrompt, history)
+        return when (val result = AiClient.send(apiKey, model, systemPrompt, fittedHistory)) {
             is AiClient.AiResult.Ok -> result.text.trim().take(maxChars).ifBlank { GEMINI_FAIL_TEXT }
             is AiClient.AiResult.Error -> GEMINI_FAIL_TEXT
         }
@@ -434,11 +486,11 @@ object BotEngine {
     // ------------------------------------------------------------- memory / logs
 
     /**
-     * The memory that shapes one reply: the bot's user-added lines first
-     * (all of them, newest last, up to 15 — they are the bot's knowledge and
-     * must never be pushed out), then the newest bot notes about this
-     * contact (up to 5). Bot-level lines have a blank phone, so they apply
-     * to every contact of the bot.
+     * The memory lines that shape one reply: the bot's user-added lines
+     * first (all of them, newest last, up to 15 — they are the bot's
+     * knowledge and must never be pushed out), then the newest bot notes
+     * about this contact (up to 5). Bot-level lines have a blank phone, so
+     * they apply to every contact of the bot.
      *
      * v1.25.0 fix: the old code took the last 12 lines of (user lines +
      * auto lines) together, so the user's oldest lines silently fell out of
@@ -448,12 +500,12 @@ object BotEngine {
      * are conversation, not memory: nothing is auto-written any more, and
      * user lines always win their prompt slots.
      */
-    private fun memorySummary(prefs: LauncherPreferences, profileId: String, phone: String): String {
+    private fun memoryLines(prefs: LauncherPreferences, profileId: String, phone: String): List<String> {
         val all = prefs.botMemory.value
             .filter { it.profileId == profileId && (it.phone.isBlank() || it.phone == phone) }
         val userLines = all.filter { it.addedByUser }.takeLast(15)
         val autoLines = all.filter { !it.addedByUser }.takeLast(5)
-        return (userLines + autoLines).joinToString("; ") { it.text }
+        return (userLines + autoLines).map { it.text }
     }
 
     private fun log(prefs: LauncherPreferences, profileId: String, phone: String, direction: String, text: String) {
@@ -464,10 +516,10 @@ object BotEngine {
         }
     }
 
-    // ------------------------------------------------------------- auto-save (v1.30.0, offline)
+    // ------------------------------------------------------------- auto-save (v1.30.0, detection v2 in v1.31.0, offline)
 
     /** One detected important thing: the cleaned-up memory line and its Alert title. */
-    private data class ImportantThing(val text: String, val alertTitle: String)
+    data class ImportantThing(val text: String, val alertTitle: String)
 
     /** Trigger phrases: the sender is telling the bot to remember something. */
     private val SMART_SAVE_TRIGGERS = listOf(
@@ -482,20 +534,96 @@ object BotEngine {
     /** Times like "10 baje" or "10:30" — a date word on their own. */
     private val SMART_SAVE_TIME_REGEX = Regex("\\d{1,2}\\s*baje|\\d{1,2}:\\d{2}")
 
+    /**
+     * v1.31.0 detection v2 (b): a date word without any trigger phrase —
+     * "kal / aaj / parso / narso" or a time — plus an action word.
+     */
+    private val DATED_ACTION_DATE_WORDS = listOf("kal", "aaj", "parso", "narso")
+
+    /** Action words: the thing to do. With a date word, no trigger is needed. */
+    private val DATED_ACTION_WORDS = listOf(
+        "fees", "exam", "test", "recharge", "meeting", "call", "jama", "dena", "aana"
+    )
+
     /** The reminder for an auto-saved Alert fires this long after the message arrived. */
-    private const val AUTO_SAVE_REMINDER_DELAY_MILLIS = 60_000L
+    const val AUTO_SAVE_REMINDER_DELAY_MILLIS = 60_000L
 
     /**
-     * Offline auto-save detection (v1.30.0): a message that BOTH asks to
-     * be remembered ("yaad rakhna / yaad rakh / note kar lo") AND names
-     * something dated ("kal / aaj / 10 baje / test / exam / fees /
-     * recharge") is saved to the bot's memory at once (a bot note, so it
-     * counts in the 5 auto-note prompt slots — the user's 15 lines are
-     * never evicted) and an Alert is created with a reminder 1 minute
-     * later, so the important thing is never missed. Plain chat creates
-     * nothing, and a line already in memory is never saved twice. The
+     * Offline auto-save detection (v1.31.0 detection v2): an important
+     * thing is saved to the bot's memory at once (a bot note, so it counts
+     * in the 5 auto-note prompt slots — the user's 15 lines are never
+     * evicted) and an Alert is created with a reminder 1 minute later, so
+     * the important thing is never missed. Plain chat creates nothing, and
+     * a line already in memory or in recent chat is never saved twice. The
      * v1.29.0 Pending approval flow is gone — nothing waits for a tap.
-     * Never throws.
+     *
+     * Two ways to fire, in order:
+     * (a) an explicit trigger ("yaad rakhna / yaad rakh / note kar lo")
+     *     PLUS something dated ("kal / aaj / 10 baje / test / exam /
+     *     fees / recharge") — as in v1.30.0;
+     * (b) NEW — no trigger phrase at all: a date/time word ("kal / aaj /
+     *     parso / 10 baje / 10:30") PLUS an action word ("fees / exam /
+     *     test / recharge / meeting / call / jama / dena / aana"). This is
+     *     the case v1.30.0 missed — "kal fees jama karni hai" has no
+     *     "yaad rakhna" in it, so it never saved and no Alert was made,
+     *     which is why the user reported the system as not working.
+     * Never throws. Public so AI Chats can use the same detection.
+     */
+    fun detectImportant(text: String): ImportantThing? {
+        val lower = text.lowercase()
+        val trigger = SMART_SAVE_TRIGGERS.firstOrNull { it in lower }
+        val dated = SMART_SAVE_DATE_WORDS.any { it in lower } ||
+            SMART_SAVE_TIME_REGEX.containsMatchIn(lower)
+        if (trigger != null && dated) {
+            val suggested = cleanSuggestedText(text, trigger)
+            if (suggested.isBlank()) return null
+            return ImportantThing(suggested, alertTitleFor(suggested))
+        }
+        val hasDate = DATED_ACTION_DATE_WORDS.any { it in lower } ||
+            SMART_SAVE_TIME_REGEX.containsMatchIn(lower)
+        val hasAction = DATED_ACTION_WORDS.any { it in lower }
+        if (hasDate && hasAction) {
+            val suggested = text.trim().trimEnd(',', ':', ';', '.').trim()
+            if (suggested.isBlank()) return null
+            return ImportantThing(suggested, alertTitleFor(suggested))
+        }
+        return null
+    }
+
+    /**
+     * True when [candidate] is already known — same line in [existingTexts]
+     * (memory or recent chat), ignoring case, punctuation and extra spaces.
+     * A short line only matches on equality; a longer line also matches
+     * when one contains the other, so "Kal 10 baje test hai." does not get
+     * saved again after "kal 10 baje test hai". Public so AI Chats can use
+     * the same guard.
+     */
+    fun isImportantDuplicate(existingTexts: List<String>, candidate: String): Boolean {
+        val normCandidate = normaliseImportant(candidate)
+        if (normCandidate.isEmpty()) return false
+        return existingTexts.any { existing ->
+            val normExisting = normaliseImportant(existing)
+            normExisting.isNotEmpty() &&
+                (normExisting == normCandidate ||
+                    (minOf(normExisting.length, normCandidate.length) >= 15 &&
+                        (normExisting.contains(normCandidate) || normCandidate.contains(normExisting))))
+        }
+    }
+
+    /** Lowercases, strips punctuation and collapses spaces, for duplicate checks. */
+    private fun normaliseImportant(text: String): String =
+        text.lowercase()
+            .replace(Regex("[^a-z0-9\\u0900-\\u097f ]"), " ")
+            .split(" ")
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+
+    /**
+     * Saves one detected important thing to memory and creates its
+     * 1-minute Alert. Skips when the line is already in memory OR already
+     * in this contact's recent chat — the current message itself is in the
+     * log (it was logged just before this call), so its own entry is
+     * excluded from the chat check. Never throws.
      */
     private fun maybeAutoSave(
         prefs: LauncherPreferences,
@@ -507,11 +635,15 @@ object BotEngine {
         try {
             if (!profile.autoSaveImportant) return
             val important = detectImportant(text) ?: return
-            val alreadyKnown = prefs.botMemory.value.any {
-                it.profileId == profile.id &&
-                    it.text.trim().equals(important.text, ignoreCase = true)
-            }
-            if (alreadyKnown) return
+            val existingMemory = prefs.botMemory.value
+                .filter { it.profileId == profile.id }
+                .map { it.text }
+            if (isImportantDuplicate(existingMemory, important.text)) return
+            val recentChat = prefs.botLogs.value
+                .filter { it.profileId == profile.id && it.phone == sender && it.text != text }
+                .takeLast(10)
+                .map { it.text }
+            if (isImportantDuplicate(recentChat, important.text)) return
             val now = System.currentTimeMillis()
             prefs.addBotMemory(
                 BotMemoryItem(
@@ -534,20 +666,6 @@ object BotEngine {
         }
     }
 
-    private fun detectImportant(text: String): ImportantThing? {
-        val lower = text.lowercase()
-        val trigger = SMART_SAVE_TRIGGERS.firstOrNull { it in lower } ?: return null
-        val dated = SMART_SAVE_DATE_WORDS.any { it in lower } ||
-            SMART_SAVE_TIME_REGEX.containsMatchIn(lower)
-        if (!dated) return null
-        val suggested = cleanSuggestedText(text, trigger)
-        if (suggested.isBlank()) return null
-        return ImportantThing(
-            text = suggested,
-            alertTitle = alertTitleFor(suggested)
-        )
-    }
-
     /** Strips the "yaad rakhna" trigger words out of the memory line. */
     private fun cleanSuggestedText(text: String, trigger: String): String {
         val idx = text.lowercase().indexOf(trigger)
@@ -564,6 +682,8 @@ object BotEngine {
             "test" in lower -> "Test"
             "fees" in lower -> "Fees"
             "recharge" in lower -> "Recharge"
+            "meeting" in lower -> "Meeting"
+            "call" in lower -> "Call"
             else -> suggestedText.take(40)
         }
     }

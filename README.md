@@ -197,6 +197,31 @@ Each file is JSON — either a plain list, or an object with a `cards` list:
 `front` is required. Give `back` for the answer, or `options` + `correct` (1-based) for an
 MCQ and the back is filled in as `Answer: 1) Jupiter`. `q`/`a` are accepted as aliases.
 
+## What's new in 1.31.0
+
+- **Auto Reply bot redesign — per-contact chat**: every contact is its own
+  conversation now. On each incoming message the bot gets its system prompt,
+  its MEMORY lines and that contact's recent chat history (from the existing
+  per-contact log), capped at 10,000 characters total — oldest turns drop
+  first, memory outranks chat, the current message is never dropped. A line
+  already in memory or recent chat is never saved twice.
+- **Auto-save detection v2**: the v1.30.0 bug is fixed — detection no longer
+  needs the trigger phrase. "kal fees jama karni hai" (no "yaad rakhna")
+  now saves to memory and creates an Alert with a 1-minute reminder, just
+  like the explicit trigger does. Plain chat ("kya haal hai", "ok") still
+  saves nothing. Toggle: "Important cheez auto-save karo" (default ON).
+- **System prompt visible in settings**: the Auto Reply bot's full system
+  prompt is shown in its editor (editable, with a "Default par wapas"
+  reset), and AI Chats has the same in AI settings. The default prompt
+  carries the rule: introduce yourself only the very first time you talk
+  to a contact, never again. The engine also never writes an intro into
+  its own answer, so the intro goes out exactly once, in the first message.
+- **AI Chats memory, unified**: AI memory and bot memory are one store now
+  (old ai_memory rows migrate once into the unified bot's global memory).
+  AI Chats sends per-chat history + global memory in context under the
+  same 10K cap, memory lines are shown in AI settings (view + delete), and
+  important things typed in AI Chat auto-save with the same detection v2.
+
 ## What's new in 1.30.0
 
 - **Bot auto-save**: the Pending approval list is gone. When the bot spots

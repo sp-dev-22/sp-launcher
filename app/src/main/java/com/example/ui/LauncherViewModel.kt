@@ -21,7 +21,6 @@ import com.example.data.model.AlertItem
 import com.example.data.model.AiAttachment
 import com.example.data.model.AiChatSession
 import com.example.data.model.AiContentBlock
-import com.example.data.model.AiMemoryItem
 import com.example.data.model.AiMessage
 import com.example.data.model.ActiveFocusSession
 import com.example.data.model.FocusPreset
@@ -53,6 +52,7 @@ import com.example.data.model.allClassRefs
 import com.example.data.repository.AppRepository
 import com.example.data.repository.AiClient
 import com.example.data.repository.AssistantRepository
+import com.example.data.repository.BotEngine
 import com.example.data.repository.LauncherPreferences
 import com.example.data.model.SubjectPlanSettings
 import com.example.data.model.TimeTableSettings
@@ -72,6 +72,7 @@ import com.example.util.AiAction
 import com.example.util.AiActions
 import com.example.util.AiData
 import com.example.util.AiPrompts
+import com.example.util.ContextWindow
 import com.example.util.ProgressCalc
 import com.example.util.AutoBackup
 import com.example.util.BackupSupport
@@ -1805,7 +1806,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     val aiSessions: StateFlow<List<AiChatSession>> = preferences.aiSessions
     val activeAiSessionId: StateFlow<String> = preferences.activeAiSessionId
-    val aiMemory: StateFlow<List<AiMemoryItem>> = preferences.aiMemory
+    // ---- AI memory (v1.22.0) — v1.31.0: ONE store. AI memory IS the
+    // shared bot memory: the unified bot's global lines (no contact), so
+    // what AI Chats remembers, the Auto Reply bot remembers too, and
+    // vice versa. The old separate ai_memory store is gone (migrated once
+    // in LauncherPreferences).
+    val aiMemory: StateFlow<List<BotMemoryItem>> =
+        preferences.botMemory.map { list ->
+            list.filter { it.profileId == BotProfile.UNIFIED_ID && it.phone.isBlank() }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** The AI Chats system-prompt override (v1.31.0): blank = default. */
+    val aiSystemPrompt: StateFlow<String> = preferences.aiSystemPrompt
+
+    fun setAiSystemPrompt(prompt: String) = preferences.setAiSystemPrompt(prompt)
+
+    fun resetAiSystemPrompt() = preferences.resetAiSystemPrompt()
 
     /**
      * The session in use. On an old install there are no sessions yet: the one
@@ -1891,11 +1907,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _showAiMemory.value = show
     }
 
-    fun addAiMemory(text: String) = preferences.addAiMemory(text)
+    fun addAiMemory(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        preferences.addBotMemory(
+            BotMemoryItem(
+                profileId = BotProfile.UNIFIED_ID,
+                phone = "",
+                text = trimmed,
+                addedByUser = true
+            )
+        )
+    }
 
-    fun updateAiMemory(item: AiMemoryItem) = preferences.updateAiMemory(item)
+    fun updateAiMemory(item: BotMemoryItem) = preferences.updateBotMemory(item)
 
-    fun deleteAiMemory(id: String) = preferences.deleteAiMemory(id)
+    fun deleteAiMemory(id: String) = preferences.deleteBotMemory(id)
 
     /** One request to Gemini with a throwaway conversation, so a key can be checked. */
     fun testAiConnection() {
@@ -1949,16 +1976,28 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         preferences.addAiMessage(
             AiMessage(fromUser = true, text = displayText, sessionId = sessionId, attachments = attachments)
         )
+        // v1.31.0: an important thing typed here is auto-saved to the
+        // shared bot memory + a 1-minute Alert — same detection v2 as the
+        // Auto Reply bot (see maybeAutoSaveFromAiChat).
+        maybeAutoSaveFromAiChat(text)
         _aiSending.value = true
         _aiError.value = null
 
         viewModelScope.launch {
             val bundle = dataBundle()
+            // v1.31.0: memory is the shared bot memory (global lines of the
+            // unified bot), and the whole context — system prompt + memory
+            // + chat history — is capped at 10,000 characters: oldest turns
+            // drop first, the current message never drops.
+            val memoryLines = preferences.botMemory.value
+                .filter { it.profileId == BotProfile.UNIFIED_ID && it.phone.isBlank() }
+                .map { it.text }
             val systemPrompt = AiPrompts.system(
-                memory = preferences.aiMemory.value,
-                sharedData = AiData.autoSharedSummary(session.autoShare, bundle)
+                memory = memoryLines,
+                sharedData = AiData.autoSharedSummary(session.autoShare, bundle),
+                customBase = preferences.aiSystemPrompt.value
             )
-            val history = sessionHistory(sessionId)
+            val history = ContextWindow.fitHistory(systemPrompt, sessionHistory(sessionId))
             val first = AiClient.send(
                 apiKey = preferences.aiApiKey.value,
                 model = model,
@@ -1974,10 +2013,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                             parsed.dataRequests.map { it.type },
                             bundle
                         )
-                        val followUp = history + AiMessage(
-                            fromUser = true,
-                            text = "Here is the data you asked for:\n$dataText\nNow answer the user's message using it.",
-                            sessionId = sessionId
+                        val followUp = ContextWindow.fitHistory(
+                            systemPrompt,
+                            history + AiMessage(
+                                fromUser = true,
+                                text = "Here is the data you asked for:\n$dataText\nNow answer the user's message using it.",
+                                sessionId = sessionId
+                            )
                         )
                         when (val second = AiClient.send(
                             apiKey = preferences.aiApiKey.value,
@@ -1995,6 +2037,46 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 is AiClient.AiResult.Error -> _aiError.value = first.message
             }
             _aiSending.value = false
+        }
+    }
+
+    /**
+     * v1.31.0: an important thing the user types in AI Chat is auto-saved
+     * to the shared bot memory (a global line — no contact in AI Chats)
+     * and gets an Alert whose reminder fires 1 minute later. Same
+     * detection v2 ([BotEngine.detectImportant]) and same toggle
+     * ("Important cheez auto-save karo") as the Auto Reply bot, same
+     * duplicate guard — so a thing said in AI Chat is remembered by the
+     * bot too, and never saved twice. Never throws.
+     */
+    private fun maybeAutoSaveFromAiChat(text: String) {
+        try {
+            val trimmed = text.trim()
+            if (trimmed.isEmpty()) return
+            if (!preferences.botProfile(BotProfile.UNIFIED_ID).autoSaveImportant) return
+            val important = BotEngine.detectImportant(trimmed) ?: return
+            val known = preferences.botMemory.value
+                .filter { it.profileId == BotProfile.UNIFIED_ID }
+                .map { it.text }
+            if (BotEngine.isImportantDuplicate(known, important.text)) return
+            preferences.addBotMemory(
+                BotMemoryItem(
+                    profileId = BotProfile.UNIFIED_ID,
+                    phone = "",
+                    text = important.text,
+                    addedByUser = false
+                )
+            )
+            preferences.addAlert(
+                AlertItem(
+                    title = important.alertTitle,
+                    content = important.text,
+                    reminderMillis = System.currentTimeMillis() + BotEngine.AUTO_SAVE_REMINDER_DELAY_MILLIS
+                )
+            )
+            AlertReminderScheduler.rescheduleAll(getApplication(), preferences.alerts.value)
+        } catch (_: Exception) {
+            // Auto-save must never break a chat.
         }
     }
 
@@ -2155,7 +2237,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 }
 
                 is AiAction.AddAiMemory -> {
-                    preferences.addAiMemory(action.text)
+                    // v1.31.0: one store — an AI-made memory is a global
+                    // line of the unified bot, so the Auto Reply bot knows
+                    // it too.
+                    preferences.addBotMemory(
+                        BotMemoryItem(
+                            profileId = BotProfile.UNIFIED_ID,
+                            phone = "",
+                            text = action.text,
+                            addedByUser = true
+                        )
+                    )
                     memories++
                 }
 

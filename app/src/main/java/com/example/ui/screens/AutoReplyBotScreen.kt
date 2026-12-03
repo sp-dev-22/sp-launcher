@@ -382,7 +382,7 @@ private fun BotProfileEditor(
         SettingRow(
             title = "Important cheez auto-save karo",
             subtitle = if (profile.autoSaveImportant) {
-                "Chat me \"yaad rakhna, kal 10 baje test hai\" jaisi baat dikhe to " +
+                "Chat me \"kal fees jama karni hai\" jaisi zaroori baat dikhe to " +
                     "bot use turant memory me save karega aur 1 minute baad Alert se yaad dilayega"
             } else {
                 "Band — bot kuch auto-save nahi karega, sirf jawab dega"
@@ -456,7 +456,10 @@ private fun BotProfileEditor(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // System prompt
+        // System prompt — v1.31.0: the full prompt is shown here, editable,
+        // with a reset. The default prompt carries the intro rule: the bot
+        // introduces itself only the very first time it talks to a contact,
+        // never again. Edits take effect from the next reply.
         SectionTitle("System prompt")
         OutlinedTextField(
             value = profile.systemPrompt,
@@ -468,6 +471,27 @@ private fun BotProfileEditor(
                 .fillMaxWidth()
                 .testTag("bot_prompt_field")
         )
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "Default prompt me ye rule hai: pehli baar parichay do, uske baad kabhi nahi.",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                modifier = Modifier.weight(1f)
+            )
+            if (profile.systemPrompt != BotProfile.defaultSystemPromptFor(profile.id)) {
+                TextButton(
+                    onClick = {
+                        viewModel.saveBotProfile(
+                            profile.copy(systemPrompt = BotProfile.defaultSystemPromptFor(profile.id))
+                        )
+                    },
+                    modifier = Modifier.testTag("bot_prompt_reset_btn")
+                ) {
+                    Text("Default par wapas", fontSize = 12.sp)
+                }
+            }
+        }
 
         Spacer(modifier = Modifier.height(14.dp))
 

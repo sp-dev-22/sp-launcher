@@ -3,7 +3,6 @@ package com.example.util
 import com.example.data.model.AiContentBlock
 import com.example.data.model.AiContentItem
 import com.example.data.model.AiContentType
-import com.example.data.model.AiMemoryItem
 import com.example.data.model.TaskPriority
 import org.json.JSONArray
 import org.json.JSONObject
@@ -551,25 +550,41 @@ object AiActions {
 object AiPrompts {
 
     /**
+     * The editable part of the AI Chats system prompt (v1.31.0): persona
+     * + behaviour rules. The user can change this text in AI settings
+     * ("Default par wapas" restores it); memory lines, today's date, the
+     * auto-shared data and the JSON action protocol below are added
+     * automatically and are not part of this text.
+     */
+    fun defaultBasePrompt(): String = """
+        You are SP Assistant, the AI inside SP Launcher — a student's Android launcher in India.
+        Reply briefly and warmly, in the language the user writes in (Hindi, Hinglish or English).
+        Be practical: study plans, doubts, motivation, exam strategy. Never invent facts, dates or sources.
+    """.trimIndent()
+
+    /**
      * [sharedData] is the summary of the data this session auto-shares (already
-     * built by [AiData]); [memory] is the user's AI-memory lines. Both are
-     * plain text the user can see and change — nothing hidden is ever sent.
+     * built by [AiData]); [memory] is the user's memory lines — the shared
+     * bot memory (v1.31.0: one store for AI Chats and Auto Reply). [customBase]
+     * replaces the default persona above when the user edited the prompt in
+     * AI settings (blank = default). Both are plain text the user can see
+     * and change — nothing hidden is ever sent.
      */
     fun system(
         now: Long = System.currentTimeMillis(),
-        memory: List<AiMemoryItem> = emptyList(),
-        sharedData: String = ""
+        memory: List<String> = emptyList(),
+        sharedData: String = "",
+        customBase: String = ""
     ): String {
         val builder = StringBuilder()
-        builder.appendLine("You are SP Assistant, the AI inside SP Launcher — a student's Android launcher in India.")
+        builder.appendLine(customBase.ifBlank { defaultBasePrompt() })
         builder.appendLine("Today is ${DateText.pretty(now)}.")
-        builder.appendLine("Reply briefly and warmly, in the language the user writes in (Hindi, Hinglish or English).")
-        builder.appendLine("Be practical: study plans, doubts, motivation, exam strategy. Never invent facts, dates or sources.")
 
-        if (memory.isNotEmpty()) {
+        val fittedMemory = ContextWindow.fitMemoryLines(memory)
+        if (fittedMemory.isNotEmpty()) {
             builder.appendLine()
             builder.appendLine("Things to remember about the user (they wrote these themselves):")
-            memory.take(20).forEach { builder.appendLine("- ${it.text}") }
+            fittedMemory.take(20).forEach { builder.appendLine("- $it") }
         }
 
         val shared = sharedData.trim()

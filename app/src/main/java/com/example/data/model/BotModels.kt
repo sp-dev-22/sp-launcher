@@ -74,6 +74,43 @@ data class BotProfile(
         const val UNIFIED_ID = "whatsapp"
 
         /**
+         * v1.31.0: the default system prompt. It carries the intro rule the
+         * user asked for — introduce yourself only the very first time you
+         * talk to a contact, never repeat the intro in later messages. The
+         * engine also never writes an intro into its own answer (see
+         * BotEngine), so the intro goes out exactly once, in the first
+         * message, and never again.
+         */
+        const val DEFAULT_SYSTEM_PROMPT =
+            "Tum Somdatt ka personal auto-reply bot ho. Vinamr, chhota aur saaf jawab do, Hindi ya Hinglish me, jaise Somdatt bolta hai. Lamba jawab kabhi mat do. Pehli baar kisi contact se baat karte waqt apna parichay do; uske baad kabhi dobara apna parichay mat do — har message me intro repeat mat karo."
+
+        /** The default prompt for a blank new bot — same intro rule. */
+        const val NEW_BOT_SYSTEM_PROMPT =
+            "Tum ek dostana, chhota aur saaf jawab dene wala bot ho. Hindi ya Hinglish me jawab do. Pehli baar kisi contact se baat karte waqt apna parichay do; uske baad kabhi dobara apna parichay mat do."
+
+        /** Pre-v1.31.0 defaults, kept only so a stored prompt can be recognised and upgraded. */
+        private const val OLD_DEFAULT_SYSTEM_PROMPT =
+            "Tum Somdatt ka personal auto-reply bot ho. Vinamr, chhota aur saaf jawab do, Hindi ya Hinglish me, jaise Somdatt bolta hai. Lamba jawab kabhi mat do."
+        private const val OLD_NEW_BOT_SYSTEM_PROMPT =
+            "Tum ek dostana, chhota aur saaf jawab dene wala bot ho. Hindi ya Hinglish me jawab do."
+
+        /** The prompt a bot of [id] gets when it has no prompt of its own. */
+        fun defaultSystemPromptFor(id: String): String =
+            if (id == UNIFIED_ID) DEFAULT_SYSTEM_PROMPT else NEW_BOT_SYSTEM_PROMPT
+
+        /**
+         * v1.31.0: a stored prompt that is blank or still the old default
+         * gets the new default (with the intro rule); a prompt the user
+         * edited is left exactly as it is.
+         */
+        fun migrateSystemPrompt(stored: String, id: String): String = when (stored.trim()) {
+            "" -> defaultSystemPromptFor(id)
+            OLD_DEFAULT_SYSTEM_PROMPT -> DEFAULT_SYSTEM_PROMPT
+            OLD_NEW_BOT_SYSTEM_PROMPT -> NEW_BOT_SYSTEM_PROMPT
+            else -> stored
+        }
+
+        /**
          * The single unified bot (v1.29.0): one bot for BOTH WhatsApp and
          * Messages. Answers every whitelisted contact's message ("any"
          * trigger — the old WhatsApp-only "BOT" keyword gate is gone, so
@@ -83,7 +120,7 @@ data class BotProfile(
             id = UNIFIED_ID,
             title = "Auto Reply",
             channels = setOf(BotChannel.SMS, BotChannel.WHATSAPP),
-            systemPrompt = "Tum Somdatt ka personal auto-reply bot ho. Vinamr, chhota aur saaf jawab do, Hindi ya Hinglish me, jaise Somdatt bolta hai. Lamba jawab kabhi mat do.",
+            systemPrompt = DEFAULT_SYSTEM_PROMPT,
             aboutUser = "Naam: Somdatt Prajapat. Ye mera personal auto-reply bot hai.",
             trigger = "any"
         )
@@ -93,7 +130,7 @@ data class BotProfile(
             id = java.util.UUID.randomUUID().toString(),
             title = "Naya Bot",
             channels = channels,
-            systemPrompt = "Tum ek dostana, chhota aur saaf jawab dene wala bot ho. Hindi ya Hinglish me jawab do.",
+            systemPrompt = NEW_BOT_SYSTEM_PROMPT,
             aboutUser = "",
             trigger = "any",
             createdAtMillis = System.currentTimeMillis()

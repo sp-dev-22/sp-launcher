@@ -37,7 +37,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.model.AiMemoryItem
+import com.example.data.model.BotMemoryItem
 import com.example.ui.LauncherViewModel
 
 /**
@@ -45,6 +45,11 @@ import com.example.ui.LauncherViewModel
  * goes into the system prompt of every chat, so the AI knows it without being
  * told twice — and the user can see, edit or delete any of it, any time.
  * Nothing is written here by the AI itself; only the user writes memory.
+ *
+ * v1.31.0: ONE store — this screen shows the shared bot memory (the
+ * unified bot's global lines), so what AI Chats remembers, the Auto Reply
+ * bot remembers too, and vice versa. The old separate ai_memory store is
+ * gone (migrated once in LauncherPreferences).
  */
 @Composable
 fun AiMemoryScreen(
@@ -53,7 +58,7 @@ fun AiMemoryScreen(
 ) {
     val memory by viewModel.aiMemory.collectAsState()
     var adding by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<AiMemoryItem?>(null) }
+    var editing by remember { mutableStateOf<BotMemoryItem?>(null) }
 
     Column(
         modifier = Modifier

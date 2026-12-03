@@ -133,14 +133,6 @@ object AiContentType {
     }
 }
 
-/**
- * One fact the AI should remember about the user (v1.22.0). The user writes,
- * edits and deletes these from the AI Memory screen; they are pasted into the
- * system prompt of every chat, so the AI knows them without being told twice.
- * Example: "RRB NTPC ki taiyari kar raha hoon, Maths weak hai."
- */
-data class AiMemoryItem(
-    val id: String = java.util.UUID.randomUUID().toString(),
-    val text: String,
-    val createdAtMillis: Long = System.currentTimeMillis()
-)
+// v1.31.0: AiMemoryItem is gone — AI memory IS the shared bot memory now
+// (BotMemoryItem, one store for AI Chats and Auto Reply). The old
+// ai_memory rows were migrated once in LauncherPreferences.
