@@ -17,8 +17,8 @@ android {
     applicationId = "com.SomdattPrajapat.SpLauncher"
     minSdk = 24
     targetSdk = 37
-    versionCode = 50
-    versionName = "1.33.0"
+    versionCode = 51
+    versionName = "1.34.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -91,6 +91,9 @@ dependencies {
   implementation(libs.play.services.code.scanner)
   // v1.30.0: Recharge validity notifications — daily WorkManager check.
   implementation(libs.androidx.work.runtime.ktx)
+  // v1.34.0: image wallpapers — Coil loads bundled drawables + gallery
+  // photos (downsampled), no new permission.
+  implementation(libs.io.coil.kt.coil.compose)
 
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
