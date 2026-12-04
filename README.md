@@ -188,7 +188,7 @@ MCQ and the back is filled in as `Answer: 1) Jupiter`. `q`/`a` are accepted as a
   CSS copy karke kisi AI ko do, naya CSS banao, yahan paste karo. Tooti CSS error
   dikhakar save hone se mana kar deti hai. Wallpaper sirf dark mode me dikhta hai.
 - **Latest versions + Android 12 Go se 17 tak**: AGP 9.5.3, Kotlin 2.5.0, Compose BOM
-  2026.11.01, compileSdk/targetSdk 37; minSdk 24 hi hai, to Infinix Smart 7 HD
+  2026.11.01, compileSdk 37.2 / targetSdk 37; minSdk 24 hi hai, to Infinix Smart 7 HD
   (Android 12 Go) par waise hi chalega.
 
 ## What's new in 1.32.0
