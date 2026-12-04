@@ -1,11 +1,11 @@
 package com.example.data.model
 
 /**
- * The 12 Launcher apps (v1.29.0): the apps listed in Settings > Apps, in
+ * The 10 Launcher apps (v1.33.0): the apps listed in Settings > Apps, in
  * that order — Study Manager, Study Popups, Goals, Alerts, Checklist,
- * Progress, Ai Auto Reply, Ai Chats, Focus, Mobile Recharge Manager,
- * Expense Manager, QR Scanner. Countdowns merged into Alerts and Banners
- * was removed in v1.29.0; QR Scanner joined last. Mobile Recharge
+ * Progress, Focus, Mobile Recharge Manager, Expense Manager, QR Scanner.
+ * Ai Auto Reply and Ai Chats left in v1.33.0; Countdowns merged into
+ * Alerts and Banners was removed in v1.29.0; QR Scanner joined last. Mobile Recharge
  * Manager and Expense Manager were offline HTML apps in a WebView in
  * v1.27.0 and became native Kotlin/Compose screens in v1.28.0; they have
  * no Home widget and never appear in the app drawer.
@@ -29,15 +29,16 @@ package com.example.data.model
  * "alerts" the Alerts card, "checklist" the Home Checklist cards (plus
  * its row inside the Progress Bars card), "progress" the Progress Bars card.
  * Date/Time are launcher chrome, not apps, so they have no menu and are
- * always shown. [hasSettings] marks the one app with its own settings
- * screen (Ai Chats → AI Assistant); its ⋮ menu gains a "Settings" item.
+ * always shown. (v1.33.0: no app has its own settings screen any more —
+ * Ai Chats, the only one that did, is gone — so the ⋮ menu has no
+ * "Settings" item.)
  */
 object LauncherApps {
     /** Prefix for a Launcher app's synthetic favorites / AppInfo identity. */
     const val PREFIX = "sp-launcher:"
 
     data class Entry(
-        /** Short key, e.g. "ai_chat". */
+        /** Short key, e.g. "focus". */
         val key: String,
         /** Label shown in the Apps tab, the drawer-free favorites bar and groups. */
         val label: String,
@@ -49,12 +50,10 @@ object LauncherApps {
          */
         val widgetKey: String? = null,
         /** False only for an app that must never be a favorite (none today). */
-        val supportsFavorite: Boolean = true,
-        /** True when the app has its own settings screen (Ai Chats only). */
-        val hasSettings: Boolean = false
+        val supportsFavorite: Boolean = true
     )
 
-    /** The 12 apps, in Apps-tab order. */
+    /** The 10 apps, in Apps-tab order. */
     val ALL: List<Entry> = listOf(
         Entry("study", "Study Manager", "study", widgetKey = "study"),
         Entry("popups", "Study Popups", "popups"),
@@ -62,8 +61,6 @@ object LauncherApps {
         Entry("alerts", "Alerts", "alerts", widgetKey = "alerts"),
         Entry("checklist", "Checklist", "tasks", widgetKey = "checklist"),
         Entry("progress", "Progress", "progress", widgetKey = "progress"),
-        Entry("auto_reply", "Ai Auto Reply", "auto_reply_bot"),
-        Entry("ai_chat", "Ai Chats", "ai_chat", hasSettings = true),
         Entry("focus", "Focus", "focus"),
         Entry("recharge", "Mobile Recharge Manager", "recharge"),
         Entry("expense", "Expense Manager", "expense"),
@@ -72,7 +69,7 @@ object LauncherApps {
 
     val BY_KEY: Map<String, Entry> = ALL.associateBy { it.key }
 
-    /** Synthetic identity for [key], e.g. "sp-launcher:ai_chat". */
+    /** Synthetic identity for [key], e.g. "sp-launcher:focus". */
     fun packageFor(key: String): String = PREFIX + key
 
     /** True when [packageName] is a Launcher app's synthetic identity. */
@@ -85,7 +82,7 @@ object LauncherApps {
     fun entryFor(packageName: String): Entry? = keyFor(packageName)?.let { BY_KEY[it] }
 
     /**
-     * The 12 apps as [AppInfo]s, for the favorites bar, its group sheet and
+     * The 10 apps as [AppInfo]s, for the favorites bar, its group sheet and
      * the Favorites picker. Their activity is MainActivity: tapping one
      * opens its screen inside the launcher, it never launches an activity.
      */
