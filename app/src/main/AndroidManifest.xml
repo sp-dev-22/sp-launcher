@@ -56,13 +56,6 @@
          the fingerprint option, and the PIN always stays available. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
-    <!-- Auto-Reply Bot (v1.23.0): the SMS Study Bot reads incoming SMS and
-         replies from the phone's own SMS balance. Asked lazily, only when the
-         SMS bot is switched on — never up front, and the bot stays off without
-         them. -->
-    <uses-permission android:name="android.permission.RECEIVE_SMS" />
-    <uses-permission android:name="android.permission.SEND_SMS" />
-
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -216,18 +209,6 @@
         <receiver
             android:name=".service.StudyPopupReceiver"
             android:exported="false" />
-
-        <!-- Auto-Reply Bot (v1.23.0): reads incoming SMS for the Study Bot.
-             Exported because the broadcast comes from the system, and guarded
-             by BROADCAST_SMS so only the system can send it. -->
-        <receiver
-            android:name=".service.SmsBotReceiver"
-            android:exported="true"
-            android:permission="android.permission.BROADCAST_SMS">
-            <intent-filter>
-                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
-            </intent-filter>
-        </receiver>
 
         <!-- Hands content:// uris for files found by the v1.13 storage walk to the
              app the user opens them with (a raw file:// uri would be blocked). -->
