@@ -2656,6 +2656,7 @@ class LauncherPreferences private constructor(context: Context) {
         // other preference; a gallery URI may not survive a restore if
         // the photo or its permission is gone — then no image shows
         // (never a broken picture).
+        private const val KEY_IMAGE_WALLPAPER_SELECTION = "image_wallpaper_selection_v134"
 
         /** Keys of features removed in v1.29.0–v1.33.0: never restored from a
          * backup, purged by applyMigrationV133 on upgrade. Live-feature keys
