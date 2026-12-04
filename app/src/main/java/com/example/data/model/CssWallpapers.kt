@@ -450,10 +450,10 @@ html, body {
      */
     fun parseShades(css: String): List<Color> {
         val header = Regex(
-            "Dark:\s*(#[0-9a-fA-F]{6})\s*\|\s*Lite:\s*(#[0-9a-fA-F]{6})\s*\|\s*Lighter:\s*(#[0-9a-fA-F]{6})"
+            """Dark:\s*(#[0-9a-fA-F]{6})\s*\|\s*Lite:\s*(#[0-9a-fA-F]{6})\s*\|\s*Lighter:\s*(#[0-9a-fA-F]{6})"""
         ).find(css)
         if (header != null) {
-            return header.groupValues.drop(1).map { hex -> parseHex(it) }
+            return header.groupValues.drop(1).map { hex -> parseHex(hex) }
         }
         val hexes = Regex("#[0-9a-fA-F]{6}").findAll(css).map { parseHex(it.value) }.toList()
         if (hexes.size >= 3) return hexes.take(3)
