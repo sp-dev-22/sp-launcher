@@ -380,6 +380,13 @@ class LauncherPreferences private constructor(context: Context) {
         MutableStateFlow(prefs.getString(KEY_CSS_WALLPAPER_SELECTION, "") ?: "")
     val cssWallpaperSelection: StateFlow<String> = _cssWallpaperSelection.asStateFlow()
 
+    // ---- Image wallpapers (v1.34.0): the selection — "" = no image,
+    // "preset:<id>" = a bundled pre-set, "gallery:<uri>" = a gallery
+    // picture. See ImageWallpapers.kt.
+    private val _imageWallpaperSelection =
+        MutableStateFlow(prefs.getString(KEY_IMAGE_WALLPAPER_SELECTION, "") ?: "")
+    val imageWallpaperSelection: StateFlow<String> = _imageWallpaperSelection.asStateFlow()
+
     // v1.33.0 cleanup note (see applyMigrationV133): what the upgrade
     // removed, shown once in the What's New popup.
     private val _cleanupNote = MutableStateFlow(prefs.getString(KEY_CLEANUP_NOTE, "") ?: "")
@@ -1027,6 +1034,13 @@ class LauncherPreferences private constructor(context: Context) {
     fun setCssWallpaperSelection(selection: String) {
         prefs.edit().putString(KEY_CSS_WALLPAPER_SELECTION, selection).apply()
         _cssWallpaperSelection.value = selection
+    }
+
+    // ---- Image wallpapers (v1.34.0) ----
+
+    fun setImageWallpaperSelection(selection: String) {
+        prefs.edit().putString(KEY_IMAGE_WALLPAPER_SELECTION, selection).apply()
+        _imageWallpaperSelection.value = selection
     }
 
     fun addCssWallpaper(wallpaper: CssWallpaper) {
@@ -2517,6 +2531,9 @@ class LauncherPreferences private constructor(context: Context) {
         _cssWallpapers.value = loadCssWallpapers()
         _cssWallpaperSelection.value =
             prefs.getString(KEY_CSS_WALLPAPER_SELECTION, "") ?: ""
+        // v1.34.0: the image wallpaper selection travels in a backup too.
+        _imageWallpaperSelection.value =
+            prefs.getString(KEY_IMAGE_WALLPAPER_SELECTION, "") ?: ""
         _studyCourses.value = loadStudyCourses()
         _timeTable.value = loadTimeTable()
         _flashcardBank.value = loadFlashcardBank()
@@ -2633,6 +2650,12 @@ class LauncherPreferences private constructor(context: Context) {
         private const val KEY_CLEANUP_NOTE = "cleanup_note_v133"
         private const val KEY_CSS_WALLPAPERS = "css_wallpapers_v133"
         private const val KEY_CSS_WALLPAPER_SELECTION = "css_wallpaper_selection_v133"
+        // v1.34.0: the image wallpaper selection — "" = none,
+        // "preset:<id>" = a bundled pre-set, "gallery:<uri>" = a gallery
+        // picture (see ImageWallpapers.kt). Rides in a backup like every
+        // other preference; a gallery URI may not survive a restore if
+        // the photo or its permission is gone — then no image shows
+        // (never a broken picture).
 
         /** Keys of features removed in v1.29.0–v1.33.0: never restored from a
          * backup, purged by applyMigrationV133 on upgrade. Live-feature keys
