@@ -6,8 +6,8 @@ import com.example.R
 /**
  * One bundled image wallpaper (v1.34.0, §17): an AI-generated minimal
  * 9:16 picture shipped in res/drawable-nodpi, shown behind the Home
- * screen in BOTH light and dark mode (unlike CSS wallpapers, which are
- * dark-only). No internet, no permission — the pictures are in the APK.
+ * screen in BOTH light and dark mode. No internet, no permission — the
+ * pictures are in the APK.
  */
 data class ImageWallpaper(
     val id: String,
@@ -17,13 +17,11 @@ data class ImageWallpaper(
 
 /**
  * What image wallpaper (if any) is behind the Home screen.
- * Only one wallpaper source is active at a time: choosing an image
- * clears the CSS wallpaper, and choosing a CSS wallpaper clears the
- * image (see LauncherViewModel.setImageWallpaperSelection /
- * setCssWallpaperSelection).
+ * (v1.34.1: image wallpapers are the only wallpaper system —
+ * CSS wallpapers are gone.)
  */
 sealed class ImageWallpaperSource {
-    /** No image wallpaper — the CSS wallpaper (or plain background) shows. */
+    /** No image wallpaper — the plain background shows. */
     object None : ImageWallpaperSource()
 
     /** One of the 16 bundled pre-sets. */
@@ -31,6 +29,13 @@ sealed class ImageWallpaperSource {
 
     /** A picture the user picked from the gallery (content:// URI string). */
     data class Gallery(val uri: String) : ImageWallpaperSource()
+
+    /**
+     * A website wallpaper downloaded into the launcher (v1.34.1): the
+     * file name under filesDir/wallpapers/ (e.g. "img_01_bubbles_blue.jpg").
+     * The file itself is loaded by [com.example.ui.components.ImageWallpaperBackground].
+     */
+    data class Downloaded(val filename: String) : ImageWallpaperSource()
 }
 
 object ImageWallpapers {
@@ -42,6 +47,9 @@ object ImageWallpapers {
 
     /** Stored selections for gallery pictures look like "gallery:<uri>". */
     const val GALLERY_PREFIX = "gallery:"
+
+    /** Stored selections for downloaded website wallpapers look like "downloaded:<filename>". */
+    const val DOWNLOADED_PREFIX = "downloaded:"
 
     /** The 16 bundled pre-set wallpapers (v1.34.0). */
     val PRESET_WALLPAPERS: List<ImageWallpaper> = listOf(
@@ -69,16 +77,40 @@ object ImageWallpapers {
     /** The selection string to store for a gallery picture. */
     fun gallerySelection(uri: String): String = GALLERY_PREFIX + uri
 
+    /** The selection string to store for a downloaded website wallpaper. */
+    fun downloadedSelection(filename: String): String = DOWNLOADED_PREFIX + filename
+
+    /**
+     * The auto-wallpaper rotation pool (v1.34.1, FINAL pool decision
+     * 2026-12-04 15:55 IST): the 16 bundled pre-sets, in order, then the
+     * website wallpapers downloaded into the launcher, in download order.
+     * Phone gallery picks are NEVER in the pool — the gallery is the
+     * user's manual work. This is the one place the pool lives, so it
+     * can be changed here later without touching the rotation itself.
+     *
+     * [downloadedFilenames] are the file names recorded in
+     * LauncherPreferences (e.g. "img_01_bubbles_blue.jpg"). Returns the
+     * selection strings, ready to store.
+     */
+    fun autoRotationPool(downloadedFilenames: List<String>): List<String> =
+        PRESET_WALLPAPERS.map { presetSelection(it.id) } +
+            downloadedFilenames.map { downloadedSelection(it) }
+
     fun byId(id: String): ImageWallpaper? =
         PRESET_WALLPAPERS.firstOrNull { it.id == id }
 
     /**
      * Resolves a stored selection to what to show. "" (or an unknown /
      * broken value) means no image wallpaper — it never shows a broken
-     * picture, it falls back to the CSS wallpaper / plain background.
+     * picture, it falls back to the plain background.
      */
     fun resolve(selection: String): ImageWallpaperSource {
         if (selection.isBlank()) return ImageWallpaperSource.None
+        if (selection.startsWith(DOWNLOADED_PREFIX)) {
+            val filename = selection.removePrefix(DOWNLOADED_PREFIX)
+            return if (filename.isBlank()) ImageWallpaperSource.None
+            else ImageWallpaperSource.Downloaded(filename)
+        }
         if (selection.startsWith(GALLERY_PREFIX)) {
             val uri = selection.removePrefix(GALLERY_PREFIX)
             return if (uri.isBlank()) ImageWallpaperSource.None
