@@ -6,6 +6,12 @@ plugins {
 android {
   namespace = "com.example"
   compileSdk = 37
+  // Compose 1.13.0 (BOM 2026.11.01) needs compile SDK 37.1+ (run #196 failed at
+  // :app:checkDebugAarMetadata against android-37.0). AGP's compileSdk is Int,
+  // so the minor version goes in compileSdkMinor (added in AGP 8.10.1; this
+  // project uses AGP 9.5.3). Together this compiles against android-37.2,
+  // which the ubuntu-latest runner image preinstalls.
+  compileSdkMinor = 2
 
   defaultConfig {
     applicationId = "com.SomdattPrajapat.SpLauncher"
