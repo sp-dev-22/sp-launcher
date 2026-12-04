@@ -5,14 +5,14 @@ plugins {
 
 android {
   namespace = "com.example"
-  compileSdk { version = release(36) { minorApiLevel = 1 } }
+  compileSdk = 37
 
   defaultConfig {
     applicationId = "com.SomdattPrajapat.SpLauncher"
     minSdk = 24
-    targetSdk = 36
-    versionCode = 49
-    versionName = "1.32.0"
+    targetSdk = 37
+    versionCode = 50
+    versionName = "1.33.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
