@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,12 +19,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Message
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
@@ -34,7 +32,6 @@ import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -83,7 +80,7 @@ import com.example.data.model.LauncherApps
  * — each app's Home widget is toggled from its own ⋮ menu instead — and
  * the AI Assistant settings left the Settings tab too (they open from
  * the Ai Chats ⋮ menu). The Settings tab holds exactly nine launcher
- * settings: Themes, Automatics, Notification badges, Notification Texts,
+ * settings: Themes, Wallpapers, Automatics, Notification badges,
  * Favorites, Backup & Restore, Support the developer, Set Default
  * Launcher, What's New.
  * v1.29.0: Banners removed (migrated to Alerts) and Countdowns merged
@@ -94,6 +91,8 @@ import com.example.data.model.LauncherApps
 fun SettingsScreen(
     isDarkTheme: Boolean,
     onOpenThemes: () -> Unit,
+    // v1.33.0: CSS wallpapers (Settings > Wallpapers).
+    onOpenWallpapers: () -> Unit = {},
     onOpenAutoAnimations: () -> Unit,
     onOpenStudyManager: () -> Unit,
     onOpenAlerts: () -> Unit,
@@ -106,14 +105,9 @@ fun SettingsScreen(
     onOpenBackupRestore: () -> Unit,
     onOpenSupport: () -> Unit,
     onSetDefaultLauncher: () -> Unit,
-    onOpenAiChat: () -> Unit = {},
-    // v1.23.0: Auto-Reply Bot
-    onOpenAutoReplyBot: () -> Unit = {},
     // v1.25.0: Checklist (the Tasks screen) and Focus, both Apps-tab apps.
     onOpenChecklist: () -> Unit = {},
     onOpenFocus: () -> Unit = {},
-    // v1.25.0: Notification Texts — a launcher setting, so it lives here.
-    onOpenNotificationTexts: () -> Unit = {},
     // v1.27.0: the What's New popup reopen and the two offline apps.
     onOpenWhatsNew: () -> Unit = {},
     onOpenRechargeManager: () -> Unit = {},
@@ -125,12 +119,11 @@ fun SettingsScreen(
     favorites: List<String> = emptyList(),
     onAddLauncherAppToFavorites: (String) -> Boolean = { false },
     // v1.28.0: the Apps-tab ⋮ menu — per-app widget toggle (only for apps
-    // with a Home widget), remove-from-favorites, and the app's own
-    // settings (only Ai Chats has one).
+    // with a Home widget) and remove-from-favorites.
+    // (v1.33.0: the app's own settings item is gone — no app has one now.)
     isWidgetVisible: (String) -> Boolean = { true },
     onToggleAppWidget: (String) -> Unit = {},
     onRemoveLauncherAppFromFavorites: (String) -> Unit = {},
-    onOpenAppSettings: (String) -> Unit = {},
     backupWarning: String? = null,
     badgesEnabled: Boolean = false,
     onOpenBadgeSettings: () -> Unit = {},
@@ -224,6 +217,25 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
+                // Wallpapers (v1.33.0): CSS wallpapers — kisi bhi theme ke
+                // saath koi bhi wallpaper, ya apna CSS add karein.
+                SettingsItemRow(
+                    title = "Wallpapers",
+                    subtitle = "CSS wallpaper — theme se alag, apna bhi add karein",
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.Image,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    },
+                    onClick = onOpenWallpapers,
+                    testTag = "settings_wallpapers"
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
                 // Automatics: the schedules (moved off the Themes sheet)
                 SettingsItemRow(
                     title = "Automatics",
@@ -262,27 +274,6 @@ fun SettingsScreen(
                     onClick = onOpenBadgeSettings,
                     testTag = "settings_notification_badges"
                 )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Notification Texts (v1.25.0): one default text + alternates
-                // per notification kind, so the same notification arrives
-                // with different text at different times.
-                SettingsItemRow(
-                    title = "Notification Texts",
-                    subtitle = "Har notification ka text badlo — subah, dopahar, shaam alag-alag",
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Default.TextFields,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    },
-                    onClick = onOpenNotificationTexts,
-                    testTag = "settings_notification_texts"
-                )
-
 
                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -496,7 +487,7 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // 7. Progress (v1.23.2): no longer a drawer app — it lives here.
+                // 6. Progress (v1.23.2): no longer a drawer app — it lives here.
                 SettingsItemRow(
                     title = "Progress",
                     subtitle = "7 din ki progress — Checklist, Study Tasks, Alerts, Study Popups, Focus",
@@ -516,50 +507,8 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // 8. Ai Auto Reply (v1.23.0, moved to Apps in v1.24.0 — it is
-                // an app, not a setting): one app, many bots — Messages par
-                // Study Bot, WhatsApp par Auto Reply, har bot ki apni memory.
-                SettingsItemRow(
-                    title = "Ai Auto Reply",
-                    subtitle = "Har app ke alag bots — Messages Study Bot, WhatsApp Auto Reply",
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Default.Message,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    },
-                    onClick = onOpenAutoReplyBot,
-                    onLongClick = { openLauncherActions("auto_reply") },
-                    onMoreClick = { openLauncherActions("auto_reply") },
-                    testTag = "settings_auto_reply_bot"
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // 9. Ai Chats (v1.21.0)
-                SettingsItemRow(
-                    title = "Ai Chats",
-                    subtitle = "Gemini se padhai, plan aur alerts — jab chaho",
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Default.Chat,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    },
-                    onClick = onOpenAiChat,
-                    onLongClick = { openLauncherActions("ai_chat") },
-                    onMoreClick = { openLauncherActions("ai_chat") },
-                    testTag = "settings_ai_chat"
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // 10. Focus (v1.25.0): timed study sessions from presets, a new
-                // study task, any Study Manager task, or the AI chat.
+                // 7. Focus (v1.25.0): timed study sessions from presets, a new
+                // study task, or any Study Manager task.
                 SettingsItemRow(
                     title = "Focus",
                     subtitle = "Preset ya study task par timed focus session — minutes Progress me dikhte hain",
@@ -579,7 +528,7 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // 11. Mobile Recharge Manager (v1.27.0, native from v1.28.0):
+                // 8. Mobile Recharge Manager (v1.27.0, native from v1.28.0):
                 // family recharges, expiry alerts, phone me hi save hota hai.
                 // No Home widget, no drawer entry.
                 SettingsItemRow(
@@ -601,7 +550,7 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // 12. Expense Manager (v1.27.0, native from v1.28.0):
+                // 9. Expense Manager (v1.27.0, native from v1.28.0):
                 // pocket-money expense tracker, phone me hi save hota hai.
                 // No Home widget, no drawer entry.
                 SettingsItemRow(
@@ -623,7 +572,7 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // 13. QR Scanner (v1.29.0): scan a QR code — text ya link
+                // 10. QR Scanner (v1.29.0): scan a QR code — text ya link
                 // copy, open ya share karo. No Home widget, no drawer entry.
                 SettingsItemRow(
                     title = "QR Scanner",
@@ -653,9 +602,9 @@ fun SettingsScreen(
     // of dropping the tap silently. Removing the favorite later (from the
     // Favorites screen) never deletes the app or its data.
     // v1.28.0: the same dialog now holds every per-app action — Show/Hide
-    // Widget (only for apps with a Home widget), Add/Remove From Favorites
-    // (only for apps that support it), and Settings (only Ai Chats has its
-    // own settings screen). An unsupported app's menu never shows its item.
+    // Widget (only for apps with a Home widget) and Add/Remove From Favorites
+    // (only for apps that support it). An unsupported app's menu never shows
+    // its item. (v1.33.0: the Settings item is gone — no app has one now.)
     launcherActionsKey?.let { key ->
         val entry = LauncherApps.BY_KEY[key]
         val label = entry?.label ?: key
@@ -705,20 +654,6 @@ fun SettingsScreen(
                         ) {
                             Text(
                                 text = if (alreadyFavorite) "Remove From Favorites" else "Add to Favorites",
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                    if (entry?.hasSettings == true) {
-                        TextButton(
-                            onClick = {
-                                onOpenAppSettings(key)
-                                launcherActionsKey = null
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "Settings",
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
