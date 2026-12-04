@@ -42,7 +42,7 @@ fun WhatsNewDialog(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                WHAT_S_NEW_1_34_0.forEach { line ->
+                WHAT_S_NEW_1_34_2.forEach { line ->
                     Text("- $line", fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -77,6 +77,12 @@ private val WHAT_S_NEW_1_21_0 = listOf(
     "AI setup: chat me hi likho \"ek countdown banao\" ya \"5 flashcards banao\" — app khud bana deta hai: countdown Home par, cards Study Popups me, banner Home par.",
     "Model ka naam preset se chuno ya khud likho (gemini-2.5-flash / gemini-2.5-pro). \"Test connection\" se key turant check ho jaati hai.",
     "Internet sirf AI ke liye hai. Jab tak AI on na karo, app bilkul offline rehta hai — key aur chat sirf is phone me."
+)
+
+private val WHAT_S_NEW_1_34_2 = listOf(
+    "Bundled wallpapers hat gaye (Settings > Wallpapers): wahi 16 wallpapers ab sirf website par hain — sp-dev-22.github.io/wallpapers se download karke launcher me save karo, Downloaded list se lagao. App halka ho gaya",
+    "Downloaded wallpapers hi ab wallpaper ka ekmatra source hain, aur Auto Change Wallpaper bhi sirf unhi me ghumta hai. Gallery se apni photo lagana waise hi chalta hai",
+    "Agar pehle koi bundled wallpaper laga tha, to update par plain background ho jayega — Downloaded se dobara chun lo"
 )
 
 private val WHAT_S_NEW_1_34_0 = listOf(

@@ -17,10 +17,12 @@ import com.example.data.model.ImageWallpaperSource
 import java.io.File
 
 /**
- * The image wallpaper behind the Home screen (v1.34.0, §17): a bundled
- * pre-set picture or a gallery picture, full-screen (cropped), in BOTH
- * light and dark mode (unlike CSS wallpapers, which are dark-only).
- * Coil loads the picture (a drawable id or a content:// gallery URI)
+ * The image wallpaper behind the Home screen (v1.34.0, §17): a
+ * downloaded website wallpaper or a gallery picture, full-screen
+ * (cropped), in BOTH light and dark mode (unlike CSS wallpapers, which
+ * are dark-only). v1.34.2: bundled pre-sets are gone — there is no
+ * drawable-backed wallpaper any more.
+ * Coil loads the picture (a file or a content:// gallery URI)
  * downsampled to the screen, so a big gallery photo never eats RAM.
  *
  * A subtle scrim keeps icons and text readable — dark in dark mode,
@@ -42,7 +44,6 @@ fun ImageWallpaperBackground(
     var loadFailed by remember(source) { mutableStateOf(false) }
     if (source is ImageWallpaperSource.None || loadFailed) return
     val model: Any = when (source) {
-        is ImageWallpaperSource.Preset -> source.wallpaper.resId
         is ImageWallpaperSource.Gallery -> source.uri
         is ImageWallpaperSource.Downloaded -> {
             val dir = downloadedDir ?: return
