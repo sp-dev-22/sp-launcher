@@ -29,6 +29,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import com.example.BuildConfig
 import com.example.data.model.CssWallpapers
+import com.example.data.model.ImageWallpaperSource
+import com.example.data.model.ImageWallpapers
 import com.example.data.model.LauncherApps
 import com.example.service.openBadgeListenerSettings
 import com.example.ui.anim.RainbowBackground
@@ -39,6 +41,7 @@ import com.example.ui.components.ThemesSheet
 import com.example.ui.components.UndoBar
 import com.example.ui.components.WebAppDataMigration
 import com.example.ui.components.CssWallpaperBackground
+import com.example.ui.components.ImageWallpaperBackground
 import com.example.ui.components.WhatsNewDialog
 import com.example.ui.screens.AlertsScreen
 import com.example.ui.screens.AppLockScreen
@@ -161,6 +164,8 @@ fun MainScreen(
     val showWallpapers by viewModel.showWallpapers.collectAsState()
     val cssWallpapers by viewModel.cssWallpapers.collectAsState()
     val cssWallpaperSelection by viewModel.cssWallpaperSelection.collectAsState()
+    // v1.34.0: image wallpapers — show in BOTH light and dark mode.
+    val imageWallpaperSelection by viewModel.imageWallpaperSelection.collectAsState()
     val cleanupNote by viewModel.cleanupNote.collectAsState()
     // v1.23.0: the Progress screen, plus which Home widgets are switched on.
     // (v1.33.0: the Auto-Reply Bot flag is gone with the bot.)
@@ -239,6 +244,12 @@ fun MainScreen(
         null
     }
 
+    // v1.34.0: the image wallpaper — light AND dark mode both (Android
+    // jaisa: photo wallpaper hamesha dikhta hai). It wins over the CSS
+    // wallpaper (only one source is active at a time — see
+    // LauncherViewModel), so it is checked first in the Box below.
+    val imageWallpaper = ImageWallpapers.resolve(imageWallpaperSelection)
+
     // An animation shows only on the Home page, only with its own theme active, only
     // when its toggle is on, and never while Battery Saver is on.
     val onHomePage = pagerState.currentPage == 1
@@ -293,10 +304,14 @@ fun MainScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // v1.33.0: the CSS wallpaper sits behind everything (it wins
-            // over the rainbow wash when one is active). Rainbow theme: a
-            // soft rainbow wash behind everything.
-            if (wallpaper != null) {
+            // v1.34.0: the image wallpaper sits behind everything — it wins
+            // over the CSS wallpaper and the rainbow wash, and shows in
+            // light mode too. v1.33.0: the CSS wallpaper (dark mode only)
+            // wins over the rainbow wash when one is active. Rainbow theme:
+            // a soft rainbow wash behind everything.
+            if (imageWallpaper !is ImageWallpaperSource.None) {
+                ImageWallpaperBackground(source = imageWallpaper, isDarkTheme = isDarkTheme)
+            } else if (wallpaper != null) {
                 CssWallpaperBackground(css = wallpaper.css)
             } else if (rainbow) {
                 RainbowBackground(dark = isDarkTheme)

@@ -39,6 +39,7 @@ import com.example.data.model.TaskItem
 import com.example.data.model.GoalItem
 import com.example.data.model.ComedyMovie
 import com.example.data.model.CssWallpaper
+import com.example.data.model.CssWallpapers
 import com.example.data.model.ComedyMovies
 import com.example.data.model.allClassRefs
 import com.example.data.repository.AppRepository
@@ -287,8 +288,33 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val cssWallpaperSelection = preferences.cssWallpaperSelection
     val cleanupNote = preferences.cleanupNote
 
-    fun setCssWallpaperSelection(selection: String) =
+    // v1.34.0: image wallpapers (Settings > Wallpapers) — one wallpaper
+    // source at a time (see the setters below).
+    val imageWallpaperSelection = preferences.imageWallpaperSelection
+
+    /**
+     * Picks a CSS wallpaper. Any CSS choice — a wallpaper, follow-theme
+     * (""), or "none" — means the CSS side decides, so the image
+     * wallpaper goes off. Only one wallpaper source is active at a time.
+     */
+    fun setCssWallpaperSelection(selection: String) {
         preferences.setCssWallpaperSelection(selection)
+        preferences.setImageWallpaperSelection("")
+    }
+
+    /**
+     * Picks an image wallpaper ("" = none, "preset:<id>" or
+     * "gallery:<uri>"). Any image choice clears the CSS wallpaper
+     * (sets it to "none") — only one wallpaper source is active at a time.
+     * Clearing the image ("") leaves the CSS choice alone (it is already
+     * "none" from when the image was picked), so the background goes plain.
+     */
+    fun setImageWallpaperSelection(selection: String) {
+        preferences.setImageWallpaperSelection(selection)
+        if (selection.isNotBlank()) {
+            preferences.setCssWallpaperSelection(CssWallpapers.SELECTION_NONE)
+        }
+    }
 
     fun addCssWallpaper(wallpaper: CssWallpaper) = preferences.addCssWallpaper(wallpaper)
 
