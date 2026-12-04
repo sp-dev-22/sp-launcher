@@ -5,7 +5,7 @@ import android.content.Context
 import android.content.Intent
 import com.example.data.repository.LauncherPreferences
 
-/** Re-arms Study Manager, Alert, Task and Aaj ka Task reminders after a reboot or app update. */
+/** Re-arms Study Manager, Alert and Task reminders after a reboot or app update. */
 class BootReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -20,8 +20,8 @@ class BootReceiver : BroadcastReceiver() {
                 // v1.30.0: the daily Recharge validity check (KEEP — already
                 // enqueued work is left alone).
                 RechargeValidityWorker.enqueue(context)
-                // Aaj ka Task (v1.19.4): the daily nudges and any running focus timer.
-                TodayReminderScheduler.reschedule(context)
+                // v1.34.1: the "Aaj ka Task" morning/evening nudges are gone,
+                // so there is nothing to re-arm here — only a running focus timer.
                 val focusEnd = prefs.focusEndsAtMillis.value
                 if (prefs.focusTaskId.value != null && focusEnd > System.currentTimeMillis()) {
                     TodayReminderScheduler.scheduleFocusEnd(context, focusEnd)
