@@ -4,13 +4,12 @@ A lightweight, student-focused Android launcher built with Kotlin and Jetpack Co
 
 SP Launcher replaces your home screen with a simple three-page layout — Settings on the
 left, Home in the center, App Drawer on the right — and keeps study close at hand: a study
-planner, goals tracker, flashcard reminders, exam countdowns and an optional AI
-assistant, all designed to stay smooth on low-RAM phones.
+planner, goals tracker, flashcard reminders and exam countdowns, all designed to stay
+smooth on low-RAM phones.
 
-**Private by design.** SP Launcher has no analytics, no ads and no account. It has exactly
-one door to the internet — the optional **AI chat**, which uses your own Gemini API key and
-stays off until you switch it on. With AI off, the app makes no network request at all:
-nothing ever leaves your phone.
+**Private by design.** SP Launcher has no analytics, no ads and no account — and no
+internet at all (v1.33.0: the AI chat that used your own Gemini key is gone, so the app
+makes no network request ever): nothing ever leaves your phone.
 
 ## Screenshots
 
@@ -34,51 +33,16 @@ nothing ever leaves your phone.
   local list — never the same film twice in a week. The streak grows when a whole
   day is done and keeps its best record when one is missed. Two gentle reminders
   (morning and evening) keep it on track. Fully offline, no new permissions.
-- **Countdowns** — an exam, a result, an interview: give it a name and a date and Home
-  shows "12 din baaki" beside it. Any number of countdowns, one per swipeable page on
-  the Home card, finished ones kept at the bottom of the list, greyed out. Dates are typed as
-  dd/mm/yyyy (or dd-mm-yyyy, or yyyy-mm-dd) with four quick chips for the usual gaps.
-- **AI Chat (optional, off by default)** — a Gemini chat inside the launcher for study
-  plans, doubts and motivation. You bring your own API key (Settings > AI Assistant), pick
-  a model from the presets or type any model name, and test the connection in one tap.
-  (v1.28.0: the AI settings moved from the Settings tab into the Ai Chats app's
-  ⋮ menu > Settings.)
-  Ask it in Hindi, Hinglish or English. Many chats, each with its own name, model and
-  history; attach text files to a turn; keep an editable AI Memory. The conversation is
-  stored on the phone.
-- **AI setup for the app** — the same chat can *build* things: say "RRB exam ka countdown
-  banao", "GK ke 5 flashcards banao", "kal Maths ka task
-  banao" ya "ek alert banao" and the launcher creates the countdown,
-  the cards in a new Study Popups deck, the task, the alert,
-  the study task or the goal. Nothing is applied without asking, and every value is
-  validated before it is stored. Each chat chooses which data Gemini gets automatically;
-  data the AI was not sent, it can ask for by name and the app sends it in the next turn.
+- **Alerts with target dates** — an exam, a result, an interview: give an alert a target
+  date and it shows "12 din baaki" beside it, with a reminder on the day. (v1.29.0: the
+  standalone Countdowns feature merged into Alerts.)
 - **Progress Bars** — Home shows 7 days of progress (today, the 3 days before and the
   3 after) for Checklist, Study Tasks, Alerts, Study Popups and Focus, each as done/total.
   Swipe to change the day; tap a row to open its screen.
 - **Focus** — timed study sessions from a preset (15 / 25 / 45 / 60 min, plus your own),
-  from a new study task (created inline in Study Manager), from any Study Manager task,
-  or from the AI chat (which first creates a Study Manager entry and links the session to
-  it). Live timer with pause / resume / stop; finished minutes land on the linked study
+  from a new study task (created inline in Study Manager), or from any Study Manager task.
+  Live timer with pause / resume / stop; finished minutes land on the linked study
   entry subject/topic-wise and show in Progress per day and per subject.
-- **AI Chat: notes, quiz, flashcards, test** — the AI now builds these as content blocks
-  that appear as widget cards inside the chat (title, item count, Open button) and run on
-  their own full screens: notes to read, a quiz one question at a time with a score, flip
-  flashcards, and a timed, scored test with a result. Saved on the phone, so they survive
-  a restart.
-- **AI saves into more of the app** — Study Popups, Checklist, AI Memory, notification
-  texts and Focus sessions, on top of the countdowns, tasks, alerts, study tasks
-  and goals it already made. No new permission — it reuses the storage that is already there.
-- **Notification Texts** — every notification kind (Study Manager reminders and deadlines,
-  Study Popups, Alerts, Checklist, Tasks, AI-made content, Bhai se baat) gets
-  an editable default text plus alternate texts. The same notification arrives with
-  different text at different times of day. "{title}" is replaced with the item's title.
-  Nothing set means the old text, unchanged.
-- **Auto-Reply Bot memory fix** — every question is no longer auto-logged into memory
-  (it used to flood the 200-line cap and push the user's own lines out), the user's lines
-  always keep their place in the prompt, old memory without a bot id migrates to the SMS
-  bot instead of vanishing, and each memory line can now be edited in place from the bot
-  screen.
 - **Home** — a clock with date, the Alerts widget (custom tags + optional reminders), a
   tasks checklist, a Goals widget you can tick from the home screen, a Study Manager status
   card (progress + what is due in the next 7 days), an optional **search bar** above the
@@ -148,9 +112,18 @@ nothing ever leaves your phone.
   app; tapping the Date opens the in-app Calendar — or the system Calendar app, if
   that is what "Date opens" is set to in the Widgets sheet. Each feature can also get
   its own launcher entry from the same sheet.
-- **Apps tab** — Settings > Apps holds exactly twelve apps, in this order: Study Manager,
-  Study Popups, Goals, Alerts, Checklist, Progress, Ai Auto Reply, Ai Chats, Focus,
+- **Apps tab** — Settings > Apps holds exactly ten apps, in this order: Study Manager,
+  Study Popups, Goals, Alerts, Checklist, Progress, Focus,
   Mobile Recharge Manager, Expense Manager, QR Scanner.
+  (v1.33.0: Ai Auto Reply and Ai Chats are gone.)
+- **Themes** — eight themes, each a full colour system: Dark, Lite and Lighter shades,
+  deeper than before, with a matching wallpaper and text colour that change with the
+  theme, across the whole launcher.
+- **CSS Wallpapers** — Settings > Wallpapers: 8 pre-set wallpapers (one per theme), any
+  wallpaper with any theme, and add your own — copy the demo CSS, give it to an AI
+  outside the launcher, paste the new CSS back. Pure CSS only, no image, no internet,
+  no new permission; broken CSS shows an error instead of saving. Wallpapers show in
+  dark mode.
 - **Backup & Restore** — export and import everything as a single JSON file, plus an
   optional daily automatic backup into a folder you pick. If auto-backup is on but its
   folder is missing or no longer accessible, Settings and the Backup screen say so
@@ -168,7 +141,7 @@ Download the latest APK from the
 [Releases page](https://github.com/sp-dev-22/sp-launcher/releases) and install it — every
 version is published as its own release, so older builds stay available too.
 
-- Android 7.0 and above (`minSdk` 24), `targetSdk` 36
+- Android 7.0 and above (`minSdk` 24), `targetSdk` 37
 - Small and light: built to run smoothly on low-RAM phones, including Android Go devices
 
 ## Building
@@ -196,6 +169,27 @@ Each file is JSON — either a plain list, or an object with a `cards` list:
 
 `front` is required. Give `back` for the answer, or `options` + `correct` (1-based) for an
 MCQ and the back is filled in as `Answer: 1) Jupiter`. `q`/`a` are accepted as aliases.
+
+## What's new in 1.33.0
+
+- **Auto Reply + AI Chats hat gaye**: dono apps, bot engine, bot data (profiles, memory,
+  logs, AI key/model/prompt, chat history) aur AI-made content poori tarah hataye gaye.
+  Update par pehli baar khulte hi purana bot/AI data delete ho jata hai; purane backup ko
+  restore karne par bhi wapas nahi aata. Notification badges waise hi kaam karte hain.
+- **Notification Texts hat gaya**: har notification ab apna seedha message dikhata hai —
+  notifications waise hi aati hain. Update/restore par auto-cleanup purani features ki
+  keys (Banners, Countdowns, Smart Suggestion, Notification Texts, bot/AI data) hata
+  deta hai; live data (Study, Goals, Alerts, Checklist, Progress, Focus, Recharge,
+  Expense, QR history, Favorites, Themes) kabhi nahi chhoota.
+- **Themes ab poori colour systems hain**: har theme ke 3 shades — Dark, Lite, Lighter —
+  pehle se gehre, aur theme badalte hi wallpaper aur text colour bhi badalte hain.
+- **CSS Wallpapers (Settings > Wallpapers)**: 8 pre-set wallpapers (har theme ke liye
+  ek), kisi bhi theme ke saath koi bhi wallpaper; apna CSS bhi add kar sakte ho — demo
+  CSS copy karke kisi AI ko do, naya CSS banao, yahan paste karo. Tooti CSS error
+  dikhakar save hone se mana kar deti hai. Wallpaper sirf dark mode me dikhta hai.
+- **Latest versions + Android 12 Go se 17 tak**: AGP 9.5.3, Kotlin 2.5.0, Compose BOM
+  2026.11.01, compileSdk/targetSdk 37; minSdk 24 hi hai, to Infinix Smart 7 HD
+  (Android 12 Go) par waise hi chalega.
 
 ## What's new in 1.32.0
 
