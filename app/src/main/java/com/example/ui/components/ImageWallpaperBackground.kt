@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
 import com.example.data.model.ImageWallpaperSource
+import java.io.File
 
 /**
  * The image wallpaper behind the Home screen (v1.34.0, §17): a bundled
@@ -34,13 +35,19 @@ import com.example.data.model.ImageWallpaperSource
 fun ImageWallpaperBackground(
     source: ImageWallpaperSource,
     isDarkTheme: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** filesDir/wallpapers/ — where downloaded website wallpapers live (v1.34.1). */
+    downloadedDir: File? = null
 ) {
     var loadFailed by remember(source) { mutableStateOf(false) }
     if (source is ImageWallpaperSource.None || loadFailed) return
     val model: Any = when (source) {
         is ImageWallpaperSource.Preset -> source.wallpaper.resId
         is ImageWallpaperSource.Gallery -> source.uri
+        is ImageWallpaperSource.Downloaded -> {
+            val dir = downloadedDir ?: return
+            File(dir, source.filename)
+        }
         is ImageWallpaperSource.None -> return
     }
     Box(modifier = modifier.fillMaxSize()) {
