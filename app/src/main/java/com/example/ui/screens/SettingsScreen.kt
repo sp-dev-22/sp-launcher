@@ -217,11 +217,11 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Wallpapers (v1.33.0): CSS wallpapers — kisi bhi theme ke
-                // saath koi bhi wallpaper, ya apna CSS add karein.
+                // Wallpapers (v1.33.0 CSS, v1.34.0 images): image ya CSS
+                // wallpaper — kisi bhi theme ke saath, gallery se bhi chuno.
                 SettingsItemRow(
                     title = "Wallpapers",
-                    subtitle = "CSS wallpaper — theme se alag, apna bhi add karein",
+                    subtitle = "Image + CSS wallpaper — theme se alag, gallery se bhi chuno",
                     icon = {
                         Icon(
                             imageVector = Icons.Default.Image,
