@@ -12,9 +12,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
-import com.example.data.model.NotificationTextKind
 import com.example.data.repository.LauncherPreferences
-import com.example.data.repository.NotificationTextHelper
 
 /**
  * Receives the alarms scheduled by [StudyReminderScheduler] and shows the notification.
@@ -38,15 +36,9 @@ class StudyReminderReceiver : BroadcastReceiver() {
 
         StudyReminderScheduler.ensureChannel(context)
 
-        // v1.25.0: the message text rotates through the stored variants for
-        // this kind (reminder vs deadline), falling back to the scheduled
-        // text when nothing is set — so nothing changes unless the user (or
-        // the AI) set a variant.
-        val kind = if (type == StudyReminderScheduler.TYPE_DEADLINE)
-            NotificationTextKind.STUDY_DEADLINE else NotificationTextKind.STUDY_REMINDER
-        val resolvedMessage = NotificationTextHelper.resolve(
-            LauncherPreferences.getInstance(context), kind, message, title = title
-        )
+        // v1.33.0: Notification Texts are gone — the scheduled message
+        // is used as-is (the notification itself stays).
+        val resolvedMessage = message
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=

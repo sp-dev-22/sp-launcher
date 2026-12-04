@@ -15,9 +15,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.data.model.FlashcardItem
-import com.example.data.model.NotificationTextKind
 import com.example.data.repository.LauncherPreferences
-import com.example.data.repository.NotificationTextHelper
 import com.example.util.SpacedRepetition
 
 /**
@@ -69,13 +67,10 @@ class StudyPopupReceiver : BroadcastReceiver() {
 
     private fun showFront(context: Context, card: FlashcardItem) {
         val showPi = actionPi(context, ACTION_SHOW, card.id, 1)
-        // v1.25.0: the notification title rotates through the stored
-        // "study_popup" variants (the card's question stays the body, so the
-        // popup never hides what it is asking).
+        // v1.33.0: Notification Texts are gone — the deck name is the
+        // title as-is (the card's question stays the body).
         val deckTitle = if (card.deck.isBlank()) "Card" else card.deck
-        val title = NotificationTextHelper.resolve(
-            LauncherPreferences.getInstance(context), NotificationTextKind.STUDY_POPUP, deckTitle, title = deckTitle
-        )
+        val title = deckTitle
         val notif = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_focus)
             .setContentTitle(title)

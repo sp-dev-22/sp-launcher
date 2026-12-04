@@ -12,9 +12,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
-import com.example.data.model.NotificationTextKind
 import com.example.data.repository.LauncherPreferences
-import com.example.data.repository.NotificationTextHelper
 import com.example.util.RepeatSchedule
 
 /**
@@ -42,11 +40,9 @@ class AlertReminderReceiver : BroadcastReceiver() {
         val title = intent.getStringExtra(AlertReminderScheduler.EXTRA_TITLE) ?: "Alert"
         val message = intent.getStringExtra(AlertReminderScheduler.EXTRA_MESSAGE).orEmpty()
 
-        // v1.25.0: the message rotates through the stored "alert_reminder"
-        // variants, falling back to the scheduled text when nothing is set.
-        val resolvedMessage = NotificationTextHelper.resolve(
-            LauncherPreferences.getInstance(context), NotificationTextKind.ALERT_REMINDER, message, title = title
-        )
+        // v1.33.0: Notification Texts are gone — the scheduled message
+        // is used as-is (the notification itself stays).
+        val resolvedMessage = message
 
         AlertReminderScheduler.ensureChannel(context)
 
