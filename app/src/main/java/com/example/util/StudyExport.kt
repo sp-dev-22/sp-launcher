@@ -5,7 +5,6 @@ import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
 import com.example.data.model.StudyCourse
 import com.example.data.model.StudyStatus
-import com.example.data.model.allClassRefs
 import com.example.data.model.status
 import org.json.JSONArray
 import org.json.JSONObject
