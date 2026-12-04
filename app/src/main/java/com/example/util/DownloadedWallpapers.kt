@@ -11,7 +11,8 @@ import java.net.URL
 /**
  * Website wallpapers (v1.34.1, §6): the launcher's own GitHub Pages gallery
  * at https://sp-dev-22.github.io/wallpapers/ — the same 16 pictures that
- * ship as pre-sets, plus whatever is added to the site later.
+ * used to ship as bundled pre-sets (v1.34.2: bundled pre-sets are gone,
+ * website-only now), plus whatever is added to the site later.
  *
  * A downloaded wallpaper is a plain JPG under filesDir/wallpapers/, recorded
  * in LauncherPreferences (key "downloaded_wallpapers_v1341") and applied
@@ -30,8 +31,11 @@ object DownloadedWallpapers {
     /** The wallpaper gallery page (opens in the browser). */
     const val WEBSITE_URL = "https://sp-dev-22.github.io/wallpapers/"
 
-    /** Full-quality JPGs live under this URL, one per pre-set id. */
+    /** Full-quality JPGs live under this URL, one per wallpaper id. */
     const val WEBSITE_IMAGES_URL = WEBSITE_URL + "images/"
+
+    /** Small thumbnails live under this URL, one per wallpaper id (v1.34.2). */
+    const val WEBSITE_THUMBS_URL = WEBSITE_URL + "thumbs/"
 
     /** Folder inside the app's internal storage (filesDir) holding downloads. */
     const val DIR_NAME = "wallpapers"
@@ -39,8 +43,11 @@ object DownloadedWallpapers {
     /** A wallpaper JPG is ~100–300 KB; anything over 10 MB is not a wallpaper. */
     const val MAX_BYTES = 10L * 1024 * 1024
 
-    /** Full download URL for a pre-set id, e.g. ".../images/img_01_bubbles_blue.jpg". */
+    /** Full download URL for a wallpaper id, e.g. ".../images/img_01_bubbles_blue.jpg". */
     fun imageUrl(wallpaperId: String): String = WEBSITE_IMAGES_URL + wallpaperId + ".jpg"
+
+    /** Thumbnail URL for a wallpaper id, e.g. ".../thumbs/img_01_bubbles_blue.jpg" (v1.34.2). */
+    fun thumbUrl(wallpaperId: String): String = WEBSITE_THUMBS_URL + wallpaperId + ".jpg"
 
     /** The file name a download is saved under (same name as on the website). */
     fun filename(wallpaperId: String): String = "$wallpaperId.jpg"
