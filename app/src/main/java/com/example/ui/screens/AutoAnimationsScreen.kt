@@ -130,14 +130,16 @@ fun AutoAnimationsScreen(
 
             // ---- Auto wallpaper change (v1.34.1) ----
             // Same Off / hour / day choice as the theme, but on its own clock
-            // (user chose "Alag se"). Steps through the 16 pre-sets + website
-            // downloads saved in the launcher, in order — gallery picks never
-            // rotate (FINAL pool decision, 2026-12-04 15:55 IST).
+            // (user chose "Alag se"). Steps through the website downloads
+            // saved in the launcher, in order — gallery picks never rotate
+            // (FINAL pool decision, 2026-12-04 15:55 IST). v1.34.2: the
+            // bundled pre-sets are gone, so they are out of the pool too;
+            // with nothing downloaded yet the rotation does nothing.
             SectionTitle("AUTO CHANGE WALLPAPER")
 
             Text(
-                text = "Steps through the 16 pre-sets and the website wallpapers you " +
-                    "downloaded, one at a time. Gallery picks are never in the rotation.",
+                text = "Steps through the website wallpapers you downloaded, one at a " +
+                    "time. Gallery picks are never in the rotation.",
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
             )

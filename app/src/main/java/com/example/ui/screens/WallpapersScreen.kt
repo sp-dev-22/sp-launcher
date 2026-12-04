@@ -57,7 +57,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.example.data.model.ImageWallpaper
 import com.example.data.model.ImageWallpaperSource
 import com.example.data.model.ImageWallpapers
 import com.example.ui.LauncherViewModel
@@ -65,10 +64,12 @@ import com.example.util.DownloadedWallpapers
 import java.io.File
 
 /**
- * Settings > Wallpapers: image wallpapers (v1.34.0, §17) — 16 bundled
- * AI pictures, or any photo from the gallery — shown in BOTH light and
+ * Settings > Wallpapers: image wallpapers (v1.34.0, §17) — a website
+ * download or any photo from the gallery — shown in BOTH light and
  * dark mode, Android jaisa. (v1.34.1: CSS wallpapers are gone — image
- * wallpapers are the only wallpaper system now.)
+ * wallpapers are the only wallpaper system now. v1.34.2: the bundled
+ * pre-sets are gone too — the Downloaded list is the sole wallpaper
+ * source in the app; the same pictures live on the website.)
  *
  * v1.34.0 fix: this screen's root Column now paints the theme
  * background — before, the page was transparent and the Settings
@@ -82,8 +83,9 @@ fun WallpapersScreen(
     val context = LocalContext.current
     val scrollState = rememberScrollState()
 
-    // v1.34.0: image wallpaper selection ("" = none, "preset:<id>" or
-    // "gallery:<uri>").
+    // v1.34.0: image wallpaper selection ("" = none, "downloaded:<file>"
+    // or "gallery:<uri>"). v1.34.2: "preset:<id>" selections are gone —
+    // resolve() treats them as None and applyMigrationV1342 clears them.
     val imageSelection by viewModel.imageWallpaperSelection.collectAsState()
     val imageSource = ImageWallpapers.resolve(imageSelection)
 
@@ -222,17 +224,18 @@ fun WallpapersScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // ---- Image wallpapers (v1.34.0) ----
+        // ---- Wallpaper (v1.34.2) ----
+        // No bundled pre-sets any more — just the gallery picker (manual,
+        // the user picks his own photos) and "Koi nahi". Website
+        // wallpapers live in the Downloaded section below.
         Text(
-            text = "Image wallpapers (${ImageWallpapers.PRESET_WALLPAPERS.size})",
+            text = "Wallpaper",
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold
         )
         Spacer(modifier = Modifier.height(8.dp))
-        // 4 tiles per row: the 16 pre-sets, then Gallery, then None.
-        val imageTiles: List<ImageTile> =
-            ImageWallpapers.PRESET_WALLPAPERS.map { ImageTile.Preset(it) } +
-                listOf(ImageTile.Gallery, ImageTile.None)
+        // 4 tiles per row: Gallery, then None (spacers fill the rest).
+        val imageTiles: List<ImageTile> = listOf(ImageTile.Gallery, ImageTile.None)
         imageTiles.chunked(4).forEach { row ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -240,18 +243,6 @@ fun WallpapersScreen(
             ) {
                 row.forEach { tile ->
                     when (tile) {
-                        is ImageTile.Preset -> ImagePresetTile(
-                            model = tile.wallpaper.resId,
-                            name = tile.wallpaper.name,
-                            selected = imageSource is ImageWallpaperSource.Preset &&
-                                imageSource.wallpaper.id == tile.wallpaper.id,
-                            onClick = {
-                                viewModel.setImageWallpaperSelection(
-                                    ImageWallpapers.presetSelection(tile.wallpaper.id)
-                                )
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
                         ImageTile.Gallery -> ImageActionTile(
                             label = "Gallery se chuno",
                             imageModel = (imageSource as? ImageWallpaperSource.Gallery)?.uri,
@@ -270,8 +261,8 @@ fun WallpapersScreen(
                         )
                     }
                 }
-                // The last row holds only Gallery + None — fill the rest
-                // so the tiles keep their width.
+                // The row holds only Gallery + None — fill the rest so the
+                // tiles keep their width.
                 repeat(4 - row.size) {
                     Spacer(modifier = Modifier.weight(1f))
                 }
@@ -281,8 +272,8 @@ fun WallpapersScreen(
 
         // ---- Downloaded wallpapers (v1.34.1) ----
         // Website se download karke launcher me save kiye hue — tap karke
-        // lagayein, bilkul pre-sets ki tarah. Yehi auto wallpaper change
-        // ki pool me bhi aate hain (pre-sets ke saath).
+        // lagayein. v1.34.2: yehi wallpaper ka ekmatra source hai (bundled
+        // pre-sets hat gaye), aur yehi auto wallpaper change ki pool hai.
         if (downloadedFiles.isNotEmpty()) {
             Spacer(modifier = Modifier.height(8.dp))
             Text(
@@ -299,7 +290,7 @@ fun WallpapersScreen(
                     row.forEach { filename ->
                         val displayName =
                             ImageWallpapers.byId(filename.removeSuffix(".jpg"))?.name ?: filename
-                        ImagePresetTile(
+                        DownloadedWallpaperTile(
                             model = File(downloadedDir, filename),
                             name = displayName,
                             selected = imageSource is ImageWallpaperSource.Downloaded &&
@@ -322,9 +313,9 @@ fun WallpapersScreen(
 
         // ---- Website se download karein (v1.34.1) ----
         // Neeche wali list se koi bhi wallpaper download karke launcher me
-        // save karein. Download tabhi chalega jab website live ho — abhi
-        // GitHub Pages par deploy nahi hui hai, to fail hone par error
-        // toast dikhega, crash nahi hoga.
+        // save karein. Website live hai — https://sp-dev-22.github.io/wallpapers/
+        // (16:20 IST, 2026-12-04 se). Fail hone par error toast dikhega,
+        // crash nahi hoga.
         Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = "Website se download karein",
@@ -338,7 +329,7 @@ fun WallpapersScreen(
             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
         )
         Spacer(modifier = Modifier.height(8.dp))
-        ImageWallpapers.PRESET_WALLPAPERS.forEach { wallpaper ->
+        ImageWallpapers.WEBSITE_WALLPAPERS.forEach { wallpaper ->
             val filename = DownloadedWallpapers.filename(wallpaper.id)
             val isDownloaded = downloadedFiles.contains(filename)
             val isDownloading = downloadingId == wallpaper.id
@@ -354,6 +345,32 @@ fun WallpapersScreen(
                     },
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // v1.34.2: thumbnail — the local saved JPG when downloaded
+                // (offline, no internet needed), else the website thumb
+                // (Coil caches it on disk after the first load, so it shows
+                // offline afterwards). A muted box sits behind the image,
+                // so a missing thumb never leaves a broken row.
+                val thumbModel: Any = if (isDownloaded) {
+                    DownloadedWallpapers.file(context, filename)
+                } else {
+                    DownloadedWallpapers.thumbUrl(wallpaper.id)
+                }
+                Box(
+                    modifier = Modifier
+                        .size(width = 36.dp, height = 64.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                        )
+                ) {
+                    AsyncImage(
+                        model = thumbModel,
+                        contentDescription = wallpaper.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Spacer(modifier = Modifier.size(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = wallpaper.name,
@@ -412,18 +429,18 @@ fun WallpapersScreen(
 }
 
 /**
- * One tile in the image-wallpaper grid (v1.34.0): a bundled pre-set, the
- * gallery picker, or "none".
+ * One tile in the image-wallpaper grid (v1.34.0): the gallery picker
+ * or "none". (v1.34.2: the bundled pre-set tile is gone with the
+ * pre-sets.)
  */
 private sealed interface ImageTile {
-    data class Preset(val wallpaper: ImageWallpaper) : ImageTile
     object Gallery : ImageTile
     object None : ImageTile
 }
 
 @Composable
-private fun ImagePresetTile(
-    /** A drawable id (bundled pre-set) or a File (downloaded wallpaper). */
+private fun DownloadedWallpaperTile(
+    /** A File (downloaded wallpaper) shown as a tile. */
     model: Any,
     name: String,
     selected: Boolean,
