@@ -42,7 +42,7 @@ fun WhatsNewDialog(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                WHAT_S_NEW_1_33_0.forEach { line ->
+                WHAT_S_NEW_1_34_0.forEach { line ->
                     Text("- $line", fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -77,6 +77,13 @@ private val WHAT_S_NEW_1_21_0 = listOf(
     "AI setup: chat me hi likho \"ek countdown banao\" ya \"5 flashcards banao\" — app khud bana deta hai: countdown Home par, cards Study Popups me, banner Home par.",
     "Model ka naam preset se chuno ya khud likho (gemini-2.5-flash / gemini-2.5-pro). \"Test connection\" se key turant check ho jaati hai.",
     "Internet sirf AI ke liye hai. Jab tak AI on na karo, app bilkul offline rehta hai — key aur chat sirf is phone me."
+)
+
+private val WHAT_S_NEW_1_34_0 = listOf(
+    "Image Wallpapers aa gaye (Settings > Wallpapers): 16 AI minimal wallpapers — bubbles, shapes, mandala, rangoli, pahad, aurora aur bhi — light aur dark mode dono me dikhte hain",
+    "Gallery se apni photo bhi wallpaper bana sakte ho — system photo picker, koi nayi permission nahi. Ek waqt par ek hi wallpaper lagta hai: image chunoge to CSS hat jayega",
+    "CSS Wallpapers waise hi hain — sirf dark mode me. Wallpapers wala page ab transparent nahi hai: peeche Settings ka text dikhna band",
+    "Image wallpaper par halki scrim rehti hai taaki ghadi aur favorites saaf dikhein"
 )
 
 private val WHAT_S_NEW_1_33_0 = listOf(
