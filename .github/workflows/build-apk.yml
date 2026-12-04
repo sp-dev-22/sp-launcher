@@ -24,11 +24,11 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Install Gradle 9.3.1
+      - name: Install Gradle 9.6.0
         run: |
-          curl -sSL https://services.gradle.org/distributions/gradle-9.3.1-bin.zip -o /tmp/gradle.zip
+          curl -sSL https://services.gradle.org/distributions/gradle-9.6.0-bin.zip -o /tmp/gradle.zip
           unzip -q /tmp/gradle.zip -d /opt
-          echo "/opt/gradle-9.3.1/bin" >> "$GITHUB_PATH"
+          echo "/opt/gradle-9.6.0/bin" >> "$GITHUB_PATH"
 
       # A stable signing key means every APK installs as an *update* over the last
       # one instead of failing with "package conflicts with an existing package".
