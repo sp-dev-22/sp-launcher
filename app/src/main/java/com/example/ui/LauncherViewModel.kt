@@ -18,21 +18,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import com.example.data.model.AlertItem
-import com.example.data.model.AiAttachment
-import com.example.data.model.AiChatSession
-import com.example.data.model.AiContentBlock
-import com.example.data.model.AiMessage
 import com.example.data.model.ActiveFocusSession
 import com.example.data.model.FocusPreset
 import com.example.data.model.FocusSession
 import com.example.data.model.StudyClassRef
-import com.example.data.model.BotLogEntry
-import com.example.data.model.BotMemoryItem
-import com.example.data.model.BotProfile
 import com.example.data.model.ExpenseState
-import com.example.data.model.RechargeHistoryEntry
 import com.example.data.model.RechargeMember
-import com.example.data.model.todayIso
 import com.example.data.model.AppGroup
 import com.example.data.model.AppInfo
 import com.example.data.model.ContactEntry
@@ -47,19 +38,16 @@ import com.example.data.model.StudyDueItem
 import com.example.data.model.TaskItem
 import com.example.data.model.GoalItem
 import com.example.data.model.ComedyMovie
+import com.example.data.model.CssWallpaper
 import com.example.data.model.ComedyMovies
 import com.example.data.model.allClassRefs
 import com.example.data.repository.AppRepository
-import com.example.data.repository.AiClient
 import com.example.data.repository.AssistantRepository
-import com.example.data.repository.BotEngine
 import com.example.data.repository.LauncherPreferences
 import com.example.data.model.SubjectPlanSettings
-import com.example.data.model.TimeTableSettings
 import com.example.data.model.StudyPopupSettings
 import com.example.service.AlertReminderScheduler
 import com.example.service.AutoBackupScheduler
-import com.example.service.AiContentNotifier
 import com.example.service.BadgeListenerService
 import com.example.service.RechargeValidityWorker
 import com.example.service.TaskReminderScheduler
@@ -68,11 +56,6 @@ import com.example.service.isBadgeListenerEnabled
 import com.example.service.StudyPopupScheduler
 import com.example.service.StudyReminderScheduler
 import com.example.util.AppLock
-import com.example.util.AiAction
-import com.example.util.AiActions
-import com.example.util.AiData
-import com.example.util.AiPrompts
-import com.example.util.ContextWindow
 import com.example.util.ProgressCalc
 import com.example.util.AutoBackup
 import com.example.util.BackupSupport
@@ -297,6 +280,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val showTasks = preferences.showTasks
     val showStudyDue = preferences.showStudyDue
     val themeKey = preferences.themeKey
+
+    // v1.33.0: CSS wallpapers (Settings > Wallpapers) + the v1.33.0 cleanup
+    // note (what the upgrade removed — shown in the What's New popup).
+    val cssWallpapers = preferences.cssWallpapers
+    val cssWallpaperSelection = preferences.cssWallpaperSelection
+    val cleanupNote = preferences.cleanupNote
+
+    fun setCssWallpaperSelection(selection: String) =
+        preferences.setCssWallpaperSelection(selection)
+
+    fun addCssWallpaper(wallpaper: CssWallpaper) = preferences.addCssWallpaper(wallpaper)
+
+    fun deleteCssWallpaper(id: String) = preferences.deleteCssWallpaper(id)
     val alerts = preferences.alerts
     val tasks = preferences.tasks
 
@@ -1708,16 +1704,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _undoMessage.value = null
     }
 
-    // ---------------------------------------------------------------------
-    // v1.21.0: the AI chat (v1.29.0: countdowns and banners are gone —
-    // their data lives in Alerts now).
-    // ---------------------------------------------------------------------
-
-    val aiMessages: StateFlow<List<AiMessage>> = preferences.aiMessages
-    val aiEnabled: StateFlow<Boolean> = preferences.aiEnabled
-    val aiApiKey: StateFlow<String> = preferences.aiApiKey
-    val aiModel: StateFlow<String> = preferences.aiModel
-
     /**
      * The 7-day progress week (v1.22.0): today, the three days before and the
      * three after, for tasks, study tasks, alerts, checklist, study popups
@@ -1749,590 +1735,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _showQrScanner.value = show
     }
 
-    private val _showAiChat = MutableStateFlow(false)
-    val showAiChat: StateFlow<Boolean> = _showAiChat.asStateFlow()
+    // v1.33.0: Settings > Wallpapers (CSS wallpapers).
+    private val _showWallpapers = MutableStateFlow(false)
+    val showWallpapers: StateFlow<Boolean> = _showWallpapers.asStateFlow()
 
-    fun setShowAiChat(show: Boolean) {
-        _showAiChat.value = show
-    }
-
-    private val _showAiSettings = MutableStateFlow(false)
-    val showAiSettings: StateFlow<Boolean> = _showAiSettings.asStateFlow()
-
-    fun setShowAiSettings(show: Boolean) {
-        _showAiSettings.value = show
-    }
-
-    // ---- AI settings ----
-
-    fun setAiEnabled(enabled: Boolean) = preferences.setAiEnabled(enabled)
-
-    fun setAiApiKey(key: String) = preferences.setAiApiKey(key)
-
-    fun setAiModel(model: String) = preferences.setAiModel(model)
-
-    // ---- The chat itself ----
-
-    private val _aiSending = MutableStateFlow(false)
-    val aiSending: StateFlow<Boolean> = _aiSending.asStateFlow()
-
-    private val _aiError = MutableStateFlow<String?>(null)
-    val aiError: StateFlow<String?> = _aiError.asStateFlow()
-
-    fun clearAiError() {
-        _aiError.value = null
-    }
-
-    private val _aiTestResult = MutableStateFlow<String?>(null)
-    val aiTestResult: StateFlow<String?> = _aiTestResult.asStateFlow()
-
-    fun clearAiTestResult() {
-        _aiTestResult.value = null
-    }
-
-    fun clearAiChat() {
-        activeSession()?.let { preferences.clearAiSessionMessages(it.id) }
-            ?: preferences.clearAiMessages()
-        _aiError.value = null
-    }
-
-    /** Clears every session's history. */
-    fun clearAllAiChats() {
-        preferences.clearAiMessages()
-        _aiError.value = null
-    }
-
-    // ---- AI sessions (v1.22.0) ----
-
-    val aiSessions: StateFlow<List<AiChatSession>> = preferences.aiSessions
-    val activeAiSessionId: StateFlow<String> = preferences.activeAiSessionId
-    // ---- AI memory (v1.22.0) — v1.31.0: ONE store. AI memory IS the
-    // shared bot memory: the unified bot's global lines (no contact), so
-    // what AI Chats remembers, the Auto Reply bot remembers too, and
-    // vice versa. The old separate ai_memory store is gone (migrated once
-    // in LauncherPreferences).
-    val aiMemory: StateFlow<List<BotMemoryItem>> =
-        preferences.botMemory.map { list ->
-            list.filter { it.profileId == BotProfile.UNIFIED_ID && it.phone.isBlank() }
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    /** The AI Chats system-prompt override (v1.31.0): blank = default. */
-    val aiSystemPrompt: StateFlow<String> = preferences.aiSystemPrompt
-
-    fun setAiSystemPrompt(prompt: String) = preferences.setAiSystemPrompt(prompt)
-
-    fun resetAiSystemPrompt() = preferences.resetAiSystemPrompt()
-
-    /**
-     * The session in use. On an old install there are no sessions yet: the one
-     * old conversation becomes the first session, keeping its model and history.
-     */
-    fun activeSession(): AiChatSession? {
-        val sessions = preferences.aiSessions.value
-        if (sessions.isEmpty()) return null
-        val id = preferences.activeAiSessionId.value
-        return sessions.firstOrNull { it.id == id } ?: sessions.firstOrNull()
-    }
-
-    /** The turns of the active session (or, before any session exists, the old chat). */
-    val activeAiMessages: StateFlow<List<AiMessage>> =
-        combine(preferences.aiMessages, preferences.aiSessions, preferences.activeAiSessionId) { messages, sessions, activeId ->
-            if (sessions.isEmpty()) {
-                messages
-            } else {
-                val id = activeId.ifBlank { sessions.first().id }
-                messages.filter { it.sessionId.isBlank() || it.sessionId == id }
-                    .map { if (it.sessionId.isBlank()) it.copy(sessionId = id) else it }
-            }
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    /** Creates a session — the user picks its title and its model here. */
-    fun createAiSession(title: String, model: String): AiChatSession {
-        val session = AiChatSession(
-            title = title.trim().ifBlank { "New chat" },
-            model = AiClient.normaliseModel(model.ifBlank { preferences.aiModel.value })
-        )
-        preferences.addAiSession(session)
-        return session
-    }
-
-    fun renameAiSession(id: String, title: String) {
-        val session = preferences.aiSessions.value.firstOrNull { it.id == id } ?: return
-        if (title.isBlank()) return
-        preferences.updateAiSession(session.copy(title = title.trim()))
-    }
-
-    fun setAiSessionModel(id: String, model: String) {
-        val session = preferences.aiSessions.value.firstOrNull { it.id == id } ?: return
-        preferences.updateAiSession(session.copy(model = AiClient.normaliseModel(model)))
-    }
-
-    fun setActiveAiSession(id: String) = preferences.setActiveAiSession(id)
-
-    fun deleteAiSession(id: String) = preferences.deleteAiSession(id)
-
-    /** Which data this session sends to Gemini without being asked. */
-    fun setAiSessionShare(id: String, type: String, on: Boolean) {
-        val session = preferences.aiSessions.value.firstOrNull { it.id == id } ?: return
-        preferences.updateAiSession(session.copy(autoShare = session.autoShare.with(type, on)))
-    }
-
-    /**
-     * Makes sure the old single conversation is not orphaned: when the user
-     * first opens AI chat on v1.22.0, it becomes a session called "Pehli chat"
-     * with the global model, and its turns get that session's id.
-     */
-    fun ensureAiSession() {
-        if (preferences.aiSessions.value.isNotEmpty()) return
-        val session = AiChatSession(
-            title = "Pehli chat",
-            model = preferences.aiModel.value
-        )
-        preferences.saveAiSessions(listOf(session))
-        preferences.setActiveAiSession(session.id)
-        val old = preferences.aiMessages.value
-        if (old.any { it.sessionId.isBlank() }) {
-            // Re-save the old turns under the new session (same text, same order).
-            preferences.clearAiMessages()
-            old.forEach { preferences.addAiMessage(it.copy(sessionId = session.id)) }
-        }
-    }
-
-    // ---- AI memory (v1.22.0) ----
-
-    private val _showAiMemory = MutableStateFlow(false)
-    val showAiMemory: StateFlow<Boolean> = _showAiMemory.asStateFlow()
-
-    fun setShowAiMemory(show: Boolean) {
-        _showAiMemory.value = show
-    }
-
-    fun addAiMemory(text: String) {
-        val trimmed = text.trim()
-        if (trimmed.isEmpty()) return
-        preferences.addBotMemory(
-            BotMemoryItem(
-                profileId = BotProfile.UNIFIED_ID,
-                phone = "",
-                text = trimmed,
-                addedByUser = true
-            )
-        )
-    }
-
-    fun updateAiMemory(item: BotMemoryItem) = preferences.updateBotMemory(item)
-
-    fun deleteAiMemory(id: String) = preferences.deleteBotMemory(id)
-
-    /** One request to Gemini with a throwaway conversation, so a key can be checked. */
-    fun testAiConnection() {
-        val key = preferences.aiApiKey.value
-        if (key.isBlank()) {
-            _aiTestResult.value = "Add a key first."
-            return
-        }
-        _aiTestResult.value = "Testing…"
-        viewModelScope.launch {
-            val result = AiClient.send(
-                apiKey = key,
-                model = preferences.aiModel.value,
-                systemPrompt = "Reply with the single word OK.",
-                history = listOf(AiMessage(fromUser = true, text = "Say OK"))
-            )
-            _aiTestResult.value = when (result) {
-                is AiClient.AiResult.Ok -> "Connected. Gemini said: ${result.text.take(80)}"
-                is AiClient.AiResult.Error -> result.message
-            }
-        }
-    }
-
-    /**
-     * Sends one chat turn in the active session: the user's message goes in,
-     * Gemini answers, and any actions in the reply (alerts, cards,
-     * tasks, alerts, study tasks, goals) are applied here — never by the UI —
-     * so the chat, Home and the other screens can never disagree.
-     *
-     * If the reply only asks for data ([AiActions.AiDataRequest]), the data is
-     * fetched from the phone and sent back in a second, invisible request, and
-     * the model's next reply is the one the user sees. At most one such round.
-     */
-    fun sendAiMessage(raw: String, attachments: List<AiAttachment> = emptyList()) {
-        val text = raw.trim()
-        if ((text.isEmpty() && attachments.isEmpty()) || _aiSending.value) return
-        if (!preferences.aiEnabled.value) {
-            _aiError.value = "AI is off. Turn it on in Settings > AI Assistant."
-            return
-        }
-        if (preferences.aiApiKey.value.isBlank()) {
-            _aiError.value = "Add your Gemini API key in Settings > AI Assistant."
-            return
-        }
-        ensureAiSession()
-        val session = activeSession() ?: return
-        val sessionId = session.id
-        val model = session.model.ifBlank { preferences.aiModel.value }
-
-        val displayText = text.ifBlank { attachments.joinToString(", ") { "📎 ${it.name}" } }
-        preferences.addAiMessage(
-            AiMessage(fromUser = true, text = displayText, sessionId = sessionId, attachments = attachments)
-        )
-        // v1.31.0: an important thing typed here is auto-saved to the
-        // shared bot memory + a 1-minute Alert — same detection v2 as the
-        // Auto Reply bot (see maybeAutoSaveFromAiChat).
-        maybeAutoSaveFromAiChat(text)
-        _aiSending.value = true
-        _aiError.value = null
-
-        viewModelScope.launch {
-            val bundle = dataBundle()
-            // v1.31.0: memory is the shared bot memory (global lines of the
-            // unified bot), and the whole context — system prompt + memory
-            // + chat history — is capped at 10,000 characters: oldest turns
-            // drop first, the current message never drops.
-            val memoryLines = preferences.botMemory.value
-                .filter { it.profileId == BotProfile.UNIFIED_ID && it.phone.isBlank() }
-                .map { it.text }
-            val systemPrompt = AiPrompts.system(
-                memory = memoryLines,
-                sharedData = AiData.autoSharedSummary(session.autoShare, bundle),
-                customBase = preferences.aiSystemPrompt.value
-            )
-            val history = ContextWindow.fitHistory(systemPrompt, sessionHistory(sessionId))
-            val first = AiClient.send(
-                apiKey = preferences.aiApiKey.value,
-                model = model,
-                systemPrompt = systemPrompt,
-                history = history
-            )
-            when (first) {
-                is AiClient.AiResult.Ok -> {
-                    val parsed = AiActions.parse(first.text)
-                    if (parsed.actions.isEmpty() && parsed.dataRequests.isNotEmpty()) {
-                        // The AI needs data before it can answer: fetch it and ask again.
-                        val dataText = AiData.requestedSummary(
-                            parsed.dataRequests.map { it.type },
-                            bundle
-                        )
-                        val followUp = ContextWindow.fitHistory(
-                            systemPrompt,
-                            history + AiMessage(
-                                fromUser = true,
-                                text = "Here is the data you asked for:\n$dataText\nNow answer the user's message using it.",
-                                sessionId = sessionId
-                            )
-                        )
-                        when (val second = AiClient.send(
-                            apiKey = preferences.aiApiKey.value,
-                            model = model,
-                            systemPrompt = systemPrompt,
-                            history = followUp
-                        )) {
-                            is AiClient.AiResult.Ok -> storeAiReply(second.text, sessionId)
-                            is AiClient.AiResult.Error -> _aiError.value = second.message
-                        }
-                    } else {
-                        storeAiReply(first.text, sessionId)
-                    }
-                }
-                is AiClient.AiResult.Error -> _aiError.value = first.message
-            }
-            _aiSending.value = false
-        }
-    }
-
-    /**
-     * v1.31.0: an important thing the user types in AI Chat is auto-saved
-     * to the shared bot memory (a global line — no contact in AI Chats)
-     * and gets an Alert whose reminder fires 1 minute later. Same
-     * detection v2 ([BotEngine.detectImportant]) and same toggle
-     * ("Important cheez auto-save karo") as the Auto Reply bot, same
-     * duplicate guard — so a thing said in AI Chat is remembered by the
-     * bot too, and never saved twice. Never throws.
-     */
-    private fun maybeAutoSaveFromAiChat(text: String) {
-        try {
-            val trimmed = text.trim()
-            if (trimmed.isEmpty()) return
-            if (!preferences.botProfile(BotProfile.UNIFIED_ID).autoSaveImportant) return
-            val important = BotEngine.detectImportant(trimmed) ?: return
-            val known = preferences.botMemory.value
-                .filter { it.profileId == BotProfile.UNIFIED_ID }
-                .map { it.text }
-            if (BotEngine.isImportantDuplicate(known, important.text)) return
-            preferences.addBotMemory(
-                BotMemoryItem(
-                    profileId = BotProfile.UNIFIED_ID,
-                    phone = "",
-                    text = important.text,
-                    addedByUser = false
-                )
-            )
-            preferences.addAlert(
-                AlertItem(
-                    title = important.alertTitle,
-                    content = important.text,
-                    reminderMillis = System.currentTimeMillis() + BotEngine.AUTO_SAVE_REMINDER_DELAY_MILLIS
-                )
-            )
-            AlertReminderScheduler.rescheduleAll(getApplication(), preferences.alerts.value)
-        } catch (_: Exception) {
-            // Auto-save must never break a chat.
-        }
-    }
-
-    /** Stores one model reply, applying its actions first. */
-    private fun storeAiReply(reply: String, sessionId: String) {
-        val parsed = AiActions.parse(reply)
-        val note = applyAiActions(parsed.actions)
-        // v1.25.0: notes / quiz / flashcards / test the AI made are stored
-        // and pinned to this turn, so the chat can render them as cards.
-        val contentIds = parsed.contents.map { it.id }
-        if (parsed.contents.isNotEmpty()) {
-            val blocks = parsed.contents.map { it.copy(sessionId = sessionId) }
-            preferences.addAiContents(blocks)
-            blocks.forEach { block ->
-                AiContentNotifier.show(getApplication(), block.title, block.type)
-            }
-        }
-        preferences.addAiMessage(
-            AiMessage(
-                fromUser = false,
-                text = parsed.text.ifBlank { "Done." },
-                actionsNote = note,
-                sessionId = sessionId,
-                contentIds = contentIds
-            )
-        )
-    }
-
-    /** The session's turns, with attached files folded into the user's text. */
-    private fun sessionHistory(sessionId: String): List<AiMessage> {
-        val turns = preferences.aiMessages.value
-            .filter { it.sessionId.isBlank() || it.sessionId == sessionId }
-        return turns.map { message ->
-            if (!message.fromUser || message.attachments.isEmpty()) {
-                message
-            } else {
-                val files = message.attachments.joinToString("\n\n") { attachment ->
-                    "Attached file \"${attachment.name}\":\n${attachment.text}"
-                }
-                message.copy(text = "${message.text}\n\n$files")
-            }
-        }
-    }
-
-    /** Everything a data summary can be built from, right now. */
-    private fun dataBundle(): AiData.Bundle = AiData.Bundle(
-        tasks = preferences.tasks.value,
-        alerts = preferences.alerts.value,
-        studyClasses = preferences.studyCourses.value.flatMap { it.allClassRefs() },
-        goals = preferences.goals.value,
-        cards = preferences.flashcardBank.value,
-        todayPicks = todayPickTasks.value,
-        now = System.currentTimeMillis()
-    )
-
-    /**
-     * Applies the actions a reply asked for. Returns a one-line summary for the
-     * chat bubble, or null when the reply changed nothing.
-     */
-    private fun applyAiActions(actions: List<AiAction>): String? {
-        if (actions.isEmpty()) return null
-        val parts = mutableListOf<String>()
-        var cards = 0
-        var tasks = 0
-        var alerts = 0
-        var studyTasks = 0
-        var goals = 0
-        var popups = 0
-        var checklist = 0
-        var memories = 0
-        var notificationTexts = 0
-        var focusSessions = 0
-
-        for (action in actions) {
-            when (action) {
-                is AiAction.AddCards -> {
-                    val fresh = action.cards.map {
-                        FlashcardItem(front = it.front, back = it.back, deck = action.deck)
-                    }
-                    if (fresh.isNotEmpty()) {
-                        preferences.saveFlashcardBank(preferences.flashcardBank.value + fresh)
-                        cards += fresh.size
-                    }
-                }
-
-                is AiAction.AddTask -> {
-                    preferences.addTaskItem(
-                        TaskItem(
-                            text = action.text,
-                            dueMillis = action.dueMillis,
-                            reminderMillis = action.reminderMillis,
-                            priority = action.priority
-                        )
-                    )
-                    tasks++
-                    if (action.reminderMillis != null) rescheduleTaskReminders()
-                }
-
-                is AiAction.AddAlert -> {
-                    preferences.addAlert(
-                        AlertItem(
-                            title = action.title,
-                            content = action.content,
-                            category = action.category,
-                            reminderMillis = action.reminderMillis,
-                            targetDateMillis = action.targetDateMillis
-                        )
-                    )
-                    alerts++
-                    if (action.reminderMillis != null) rescheduleAlertReminders()
-                }
-
-                is AiAction.AddStudyTask -> {
-                    preferences.addStudyClassByName(
-                        courseName = action.course,
-                        subjectName = action.subject,
-                        topicName = action.topic,
-                        className = action.className,
-                        deadlineMillis = action.deadlineMillis
-                    )
-                    studyTasks++
-                    if (action.deadlineMillis != null) rescheduleStudyReminders()
-                }
-
-                is AiAction.AddGoal -> {
-                    preferences.addGoal(
-                        GoalItem(
-                            title = action.title,
-                            targetValue = action.targetValue,
-                            stepValue = 1.0
-                        )
-                    )
-                    goals++
-                }
-
-                // v1.25.0: the AI can save into the rest of the app too.
-                is AiAction.AddStudyPopup -> {
-                    preferences.saveFlashcardBank(
-                        preferences.flashcardBank.value + FlashcardItem(
-                            front = action.front,
-                            back = action.back,
-                            deck = action.deck
-                        )
-                    )
-                    popups++
-                }
-
-                is AiAction.AddChecklist -> {
-                    preferences.addTaskItem(
-                        TaskItem(
-                            text = action.text,
-                            dueMillis = action.dueMillis,
-                            reminderMillis = action.reminderMillis
-                        )
-                    )
-                    checklist++
-                    if (action.reminderMillis != null) rescheduleTaskReminders()
-                }
-
-                is AiAction.AddAiMemory -> {
-                    // v1.31.0: one store — an AI-made memory is a global
-                    // line of the unified bot, so the Auto Reply bot knows
-                    // it too.
-                    preferences.addBotMemory(
-                        BotMemoryItem(
-                            profileId = BotProfile.UNIFIED_ID,
-                            phone = "",
-                            text = action.text,
-                            addedByUser = true
-                        )
-                    )
-                    memories++
-                }
-
-                is AiAction.SetNotificationText -> {
-                    preferences.setNotificationText(
-                        action.kind,
-                        action.defaultText,
-                        action.variants
-                    )
-                    notificationTexts++
-                }
-
-                is AiAction.AddFocusSession -> {
-                    // The dummy Study Manager entry first (course "AI Focus"),
-                    // then the session linked to it — the minutes land on that
-                    // entry subject/topic-wise. Counts only when a session
-                    // actually starts (one may already be running).
-                    val studyTaskId = preferences.createFocusStudyEntry(
-                        courseName = "AI Focus",
-                        subject = action.subject,
-                        topic = action.topic
-                    )
-                    if (startFocusSession(
-                            subject = action.subject,
-                            topic = action.topic,
-                            minutes = action.durationMinutes,
-                            studyTaskId = studyTaskId.ifBlank { null }
-                        )
-                    ) {
-                        focusSessions++
-                    }
-                }
-            }
-        }
-
-        if (cards > 0) parts.add("$cards card${if (cards == 1) "" else "s"}")
-        // v1.28.0: the "task" and "checklist" AI actions both add to the same
-        // list, so the summary names them once, as checklist items.
-        val checklistItems = tasks + checklist
-        if (checklistItems > 0) parts.add("$checklistItems checklist item${if (checklistItems == 1) "" else "s"}")
-        if (alerts > 0) parts.add("$alerts alert${if (alerts == 1) "" else "s"}")
-        if (studyTasks > 0) {
-            parts.add("$studyTasks study task${if (studyTasks == 1) "" else "s"}")
-        }
-        if (goals > 0) parts.add("$goals goal${if (goals == 1) "" else "s"}")
-        if (popups > 0) parts.add("$popups study popup${if (popups == 1) "" else "s"}")
-
-        if (memories > 0) parts.add("$memories memor${if (memories == 1) "y" else "ies"}")
-        if (notificationTexts > 0) parts.add("$notificationTexts notification text${if (notificationTexts == 1) "" else "s"}")
-        if (focusSessions > 0) {
-            parts.add("$focusSessions focus session${if (focusSessions == 1) "" else "s"} started")
-        }
-        if (parts.isEmpty()) return null
-        return "Added " + parts.joinToString(", ")
+    fun setShowWallpapers(show: Boolean) {
+        _showWallpapers.value = show
     }
 
     // ---------------------------------------------------------------------
-    // v1.23.0: Auto-Reply Bot + widget visibility + launcher entries
+    // v1.23.0: widget visibility + launcher entries
+    // (v1.33.0: the Auto-Reply Bot is gone — only widget visibility stays.)
     // ---------------------------------------------------------------------
 
-    val botProfiles = preferences.botProfiles
-    val botMemory = preferences.botMemory
-    val botLogs = preferences.botLogs
     val widgetVisibility = preferences.widgetVisibility
-
-    fun saveBotProfile(p: BotProfile) = preferences.saveBotProfile(p)
-
-    fun deleteBotProfile(id: String) = preferences.deleteBotProfile(id)
-
-    fun addBotMemory(item: BotMemoryItem) = preferences.addBotMemory(item)
-
-    fun updateBotMemory(item: BotMemoryItem) = preferences.updateBotMemory(item)
-
-    fun setBotPaused(profileId: String, phone: String, paused: Boolean) =
-        preferences.setBotPaused(profileId, phone, paused)
-
-    fun resumeBotContact(profileId: String, phone: String) =
-        preferences.setBotPaused(profileId, phone, false)
-
-    fun clearBotMemory(profileId: String, phone: String) =
-        preferences.clearBotMemory(profileId, phone)
-
-    fun deleteBotMemory(id: String) = preferences.deleteBotMemory(id)
-
-    fun clearBotLogs(profileId: String) = preferences.clearBotLogs(profileId)
 
     fun setWidgetVisible(key: String, visible: Boolean) =
         preferences.setWidgetVisible(key, visible)
@@ -2387,18 +1803,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
-     * Opens [appKey]'s own settings screen. Only Ai Chats has one (AI
-     * Assistant — Gemini key, model, on/off); it used to live in the
-     * Settings tab and now opens from the Ai Chats ⋮ menu (and still from
-     * the chat screen's own gear).
-     */
-    fun openAppSettings(appKey: String) {
-        when (appKey) {
-            "ai_chat" -> setShowAiSettings(true)
-        }
-    }
-
-    /**
      * v1.26.0: the "Drawer Apps Entries" options are gone from Settings >
      * Widgets, so the alias toggle (setLauncherAliasEnabled) is gone too.
      * What remains is the clean-up: every alias component is switched off
@@ -2426,14 +1830,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    // Screen flags (v1.23.0): the Auto-Reply Bot and Progress screens.
-    private val _showAutoReplyBot = MutableStateFlow(false)
-    val showAutoReplyBot: StateFlow<Boolean> = _showAutoReplyBot.asStateFlow()
-
-    fun setShowAutoReplyBot(show: Boolean) {
-        _showAutoReplyBot.value = show
-    }
-
+    // Screen flags (v1.23.0): the Progress screen.
+    // (v1.33.0: the Auto-Reply Bot flag is gone with the bot.)
     private val _showProgress = MutableStateFlow(false)
     val showProgress: StateFlow<Boolean> = _showProgress.asStateFlow()
 
@@ -2447,14 +1845,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun setShowFocus(show: Boolean) {
         _showFocus.value = show
-    }
-
-    // v1.25.0: Notification Texts settings.
-    private val _showNotificationTexts = MutableStateFlow(false)
-    val showNotificationTexts: StateFlow<Boolean> = _showNotificationTexts.asStateFlow()
-
-    fun setShowNotificationTexts(show: Boolean) {
-        _showNotificationTexts.value = show
     }
 
     // v1.27.0: the two offline Launcher apps — Mobile Recharge Manager
@@ -2630,36 +2020,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         active.studyTaskId?.let { preferences.addFocusMinutesToStudyClass(it, minutes) }
     }
 
-    // ---------------------------------------------------------------------
-    // v1.25.0: AI-made content + notification texts
-    // ---------------------------------------------------------------------
-
-    val aiContents = preferences.aiContents
-    val notificationTexts = preferences.notificationTexts
-
-    fun deleteAiContent(id: String) = preferences.deleteAiContent(id)
-
-    fun setNotificationText(kind: String, defaultText: String, variants: List<String>) =
-        preferences.setNotificationText(kind, defaultText, variants)
-
-    fun deleteNotificationText(kind: String) = preferences.deleteNotificationText(kind)
-
-    /** The AI content block currently open on its own screen, if any. */
-    private val _openAiContent = MutableStateFlow<AiContentBlock?>(null)
-    val openAiContent: StateFlow<AiContentBlock?> = _openAiContent.asStateFlow()
-
-    fun setOpenAiContent(block: AiContentBlock?) {
-        _openAiContent.value = block
-    }
-
-    /**
-     * Opens one AI-made block on its own screen, by the id a chat card holds.
-     * Unknown ids are ignored — a deleted block never opens a blank screen.
-     */
-    fun openAiContent(id: String) {
-        _openAiContent.value = preferences.aiContent(id)
-    }
-
     /**
      * Opens one screen straight from a launcher entry (v1.23.0): the alias
      * activities are MainActivity subclasses, and MainActivity maps the entry
@@ -2675,8 +2035,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             "alerts" -> setShowAlertsScreen(true)
             "popups" -> setShowStudyPopups(true)
             "goals" -> setShowGoals(true)
-            "auto_reply_bot" -> setShowAutoReplyBot(true)
-            "ai_chat" -> setShowAiChat(true)
             "focus" -> setShowFocus(true)
             "recharge" -> setShowRechargeManager(true)
             "expense" -> setShowExpenseManager(true)
@@ -2706,7 +2064,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         /**
          * The launcher-entry aliases (v1.23.0), by widget key. v1.26.0: the
          * "Drawer Apps Entries" options are gone, so these are only ever
-         * switched OFF now (see [disableLauncherAliasEntries]) — the 12
+         * switched OFF now (see [disableLauncherAliasEntries]) — the 10
          * Launcher apps must not be shown in the app drawer. Checklist has
          * no entry, and Progress has none either.
          */

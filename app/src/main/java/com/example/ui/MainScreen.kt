@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import com.example.BuildConfig
+import com.example.data.model.CssWallpapers
 import com.example.data.model.LauncherApps
 import com.example.service.openBadgeListenerSettings
 import com.example.ui.anim.RainbowBackground
@@ -37,26 +38,22 @@ import com.example.ui.components.FavoritesScreen
 import com.example.ui.components.ThemesSheet
 import com.example.ui.components.UndoBar
 import com.example.ui.components.WebAppDataMigration
+import com.example.ui.components.CssWallpaperBackground
 import com.example.ui.components.WhatsNewDialog
 import com.example.ui.screens.AlertsScreen
 import com.example.ui.screens.AppLockScreen
 import com.example.ui.screens.AutoAnimationsScreen
-import com.example.ui.screens.AutoReplyBotScreen
-import com.example.ui.screens.AiChatScreen
-import com.example.ui.screens.AiContentScreen
-import com.example.ui.screens.AiMemoryScreen
-import com.example.ui.screens.AiSettingsScreen
 import com.example.ui.screens.BackupRestoreScreen
 import com.example.ui.screens.CalendarScreen
 import com.example.ui.screens.CardsScreen
 import com.example.ui.screens.QrScannerScreen
+import com.example.ui.screens.WallpapersScreen
 import com.example.ui.screens.DrawerScreen
 import com.example.ui.screens.ExpenseScreen
 import com.example.ui.screens.FocusScreen
 import com.example.ui.screens.GoalsScreen
 import com.example.ui.screens.HiddenAppsScreen
 import com.example.ui.screens.HomeScreen
-import com.example.ui.screens.NotificationTextsScreen
 import com.example.ui.screens.PracticeScreen
 import com.example.ui.screens.ProgressScreen
 import com.example.ui.screens.RechargeScreen
@@ -160,18 +157,17 @@ fun MainScreen(
     val weekProgress by viewModel.weekProgress.collectAsState()
     // v1.29.0: QR Scanner.
     val showQrScanner by viewModel.showQrScanner.collectAsState()
-    val showAiChat by viewModel.showAiChat.collectAsState()
-    val showAiSettings by viewModel.showAiSettings.collectAsState()
-    val showAiMemory by viewModel.showAiMemory.collectAsState()
-    // v1.23.0: Auto-Reply Bot and the Progress screen, plus which Home
-    // widgets are switched on.
-    val showAutoReplyBot by viewModel.showAutoReplyBot.collectAsState()
+    // v1.33.0: CSS wallpapers + the v1.33.0 cleanup note.
+    val showWallpapers by viewModel.showWallpapers.collectAsState()
+    val cssWallpapers by viewModel.cssWallpapers.collectAsState()
+    val cssWallpaperSelection by viewModel.cssWallpaperSelection.collectAsState()
+    val cleanupNote by viewModel.cleanupNote.collectAsState()
+    // v1.23.0: the Progress screen, plus which Home widgets are switched on.
+    // (v1.33.0: the Auto-Reply Bot flag is gone with the bot.)
     val showProgress by viewModel.showProgress.collectAsState()
     val widgetVisibility by viewModel.widgetVisibility.collectAsState()
-    // v1.25.0: Focus, Notification Texts, and the AI content viewer.
+    // v1.25.0: Focus.
     val showFocus by viewModel.showFocus.collectAsState()
-    val showNotificationTexts by viewModel.showNotificationTexts.collectAsState()
-    val openAiContent by viewModel.openAiContent.collectAsState()
     // v1.27.0: the two offline apps (native from v1.28.0). Hidden apps
     // are needed here so the Favorites pickers never list them.
     // (v1.29.0: Smart App Suggestion row + settings removed.)
@@ -226,14 +222,22 @@ fun MainScreen(
         showTimeTable || showStudyPopups || showCards || showCalendar || showGoals ||
         showAlertsScreen || showTasksScreen || showSupport || showSearch ||
         showHiddenApps || showPractice || showAppLock || showAutoAnimations ||
-        showQrScanner || showAiChat || showAiSettings || showAiMemory ||
-        showAutoReplyBot || showProgress || showFocus || showNotificationTexts ||
+        showQrScanner || showProgress || showFocus || showWallpapers ||
         showRechargeManager || showExpenseManager ||
-        openAiContent != null ||
         unlockedReward != null
 
     val currentTheme = LauncherTheme.fromKey(themeKey)
     val rainbow = isRainbowTheme(currentTheme)
+
+    // v1.33.0: the CSS wallpaper — only in dark mode (the wallpapers are
+    // dark by design; in light mode the plain background stays). The theme
+    // and the wallpaper are independent: the theme never forces a wallpaper
+    // change, and a fixed wallpaper never forces a theme change.
+    val wallpaper = if (isDarkTheme) {
+        CssWallpapers.resolve(cssWallpaperSelection, currentTheme.wallpaperId, cssWallpapers)
+    } else {
+        null
+    }
 
     // An animation shows only on the Home page, only with its own theme active, only
     // when its toggle is on, and never while Battery Saver is on.
@@ -246,23 +250,16 @@ fun MainScreen(
             showBackupRestore || showTimeTable || showStudyPopups || showCards || showCalendar ||
             showGoals || showAlertsScreen || showTasksScreen || showSupport || showSearch ||
             showHiddenApps || showPractice || showAutoAnimations || showAppLock ||
-            showQrScanner || showAiChat || showAiSettings || showAiMemory ||
-            showAutoReplyBot || showProgress || showFocus || showNotificationTexts ||
+            showQrScanner || showProgress || showFocus || showWallpapers ||
             showRechargeManager || showExpenseManager ||
-            openAiContent != null ||
             unlockedReward != null
     ) {
         when {
             unlockedReward != null -> viewModel.dismissReward()
-            openAiContent != null -> viewModel.setOpenAiContent(null)
             showExpenseManager -> viewModel.setShowExpenseManager(false)
             showRechargeManager -> viewModel.setShowRechargeManager(false)
-            showNotificationTexts -> viewModel.setShowNotificationTexts(false)
+            showWallpapers -> viewModel.setShowWallpapers(false)
             showFocus -> viewModel.setShowFocus(false)
-            showAiMemory -> viewModel.setShowAiMemory(false)
-            showAiSettings -> viewModel.setShowAiSettings(false)
-            showAiChat -> viewModel.setShowAiChat(false)
-            showAutoReplyBot -> viewModel.setShowAutoReplyBot(false)
             showProgress -> viewModel.setShowProgress(false)
             showQrScanner -> viewModel.setShowQrScanner(false)
             showAutoAnimations -> viewModel.setShowAutoAnimations(false)
@@ -296,8 +293,12 @@ fun MainScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Rainbow theme: a soft rainbow wash behind everything.
-            if (rainbow) {
+            // v1.33.0: the CSS wallpaper sits behind everything (it wins
+            // over the rainbow wash when one is active). Rainbow theme: a
+            // soft rainbow wash behind everything.
+            if (wallpaper != null) {
+                CssWallpaperBackground(css = wallpaper.css)
+            } else if (rainbow) {
                 RainbowBackground(dark = isDarkTheme)
             }
 
@@ -311,6 +312,7 @@ fun MainScreen(
                         SettingsScreen(
                             isDarkTheme = isDarkTheme,
                             onOpenThemes = { viewModel.setShowThemesSheet(true) },
+                            onOpenWallpapers = { viewModel.setShowWallpapers(true) },
                             onOpenAutoAnimations = { viewModel.setShowAutoAnimations(true) },
                             onOpenStudyManager = { viewModel.setShowStudyManager(true) },
                             onOpenAlerts = { viewModel.setShowAlertsScreen(true) },
@@ -322,11 +324,8 @@ fun MainScreen(
                             onOpenBackupRestore = { viewModel.setShowBackupRestore(true) },
                             onOpenSupport = { viewModel.setShowSupport(true) },
                             onOpenQrScanner = { viewModel.setShowQrScanner(true) },
-                            onOpenAiChat = { viewModel.setShowAiChat(true) },
-                            onOpenAutoReplyBot = { viewModel.setShowAutoReplyBot(true) },
                             onOpenChecklist = { viewModel.setShowTasksScreen(true) },
                             onOpenFocus = { viewModel.setShowFocus(true) },
-                            onOpenNotificationTexts = { viewModel.setShowNotificationTexts(true) },
                             // v1.27.0: What's New reopen and the two offline apps.
                             onOpenWhatsNew = { viewModel.showWhatsNewAgain() },
                             onOpenRechargeManager = { viewModel.setShowRechargeManager(true) },
@@ -346,7 +345,6 @@ fun MainScreen(
                             onRemoveLauncherAppFromFavorites = { key ->
                                 viewModel.removeLauncherAppFromFavorites(key)
                             },
-                            onOpenAppSettings = { key -> viewModel.openAppSettings(key) },
                             onSetDefaultLauncher = onSetDefaultLauncher,
                             backupWarning = backupWarning,
                             badgesEnabled = badgeListenerEnabled,
@@ -618,45 +616,21 @@ fun MainScreen(
             }
 
             // v1.29.0: QR Scanner (Launcher app — no activity, alias or widget).
-            // The AI chat and its setup follow; Settings is drawn above the
-            // chat, because it opens from the chat's gear.
             if (showQrScanner) {
                 QrScannerScreen(
                     onBack = { viewModel.setShowQrScanner(false) }
                 )
             }
 
-            if (showAiChat) {
-                AiChatScreen(
+            // v1.33.0: CSS wallpapers (Settings > Wallpapers).
+            if (showWallpapers) {
+                WallpapersScreen(
                     viewModel = viewModel,
-                    onBack = { viewModel.setShowAiChat(false) },
-                    onOpenSettings = { viewModel.setShowAiSettings(true) }
+                    onBack = { viewModel.setShowWallpapers(false) }
                 )
             }
 
-            if (showAiSettings) {
-                AiSettingsScreen(
-                    viewModel = viewModel,
-                    onBack = { viewModel.setShowAiSettings(false) },
-                    onOpenMemory = { viewModel.setShowAiMemory(true) }
-                )
-            }
-
-            if (showAiMemory) {
-                AiMemoryScreen(
-                    viewModel = viewModel,
-                    onBack = { viewModel.setShowAiMemory(false) }
-                )
-            }
-
-            // v1.23.0: Auto-Reply Bot and the 7-day Progress screen.
-            if (showAutoReplyBot) {
-                AutoReplyBotScreen(
-                    viewModel = viewModel,
-                    onBack = { viewModel.setShowAutoReplyBot(false) }
-                )
-            }
-
+            // v1.23.0: the 7-day Progress screen.
             if (showProgress) {
                 ProgressScreen(
                     viewModel = viewModel,
@@ -669,7 +643,7 @@ fun MainScreen(
                 )
             }
 
-            // v1.25.0: Focus, Notification Texts, and the AI content viewer.
+            // v1.25.0: Focus.
             if (showFocus) {
                 FocusScreen(
                     viewModel = viewModel,
@@ -678,13 +652,6 @@ fun MainScreen(
                         viewModel.setShowFocus(false)
                         viewModel.setShowProgress(true)
                     }
-                )
-            }
-
-            if (showNotificationTexts) {
-                NotificationTextsScreen(
-                    viewModel = viewModel,
-                    onBack = { viewModel.setShowNotificationTexts(false) }
                 )
             }
 
@@ -714,14 +681,6 @@ fun MainScreen(
                     viewModel.migrateWebAppData(rechargeJson, expenseJson)
                     webAppMigrationDone = true
                 }
-            }
-
-            openAiContent?.let { block ->
-                AiContentScreen(
-                    block = block,
-                    viewModel = viewModel,
-                    onBack = { viewModel.setOpenAiContent(null) }
-                )
             }
 
             // Aaj ka Task (v1.19.4): the reward screen a pure task opens. It sits
@@ -821,6 +780,7 @@ fun MainScreen(
     if (showWhatsNew) {
         WhatsNewDialog(
             versionName = BuildConfig.VERSION_NAME,
+            cleanupNote = cleanupNote.ifBlank { null },
             onDismiss = { viewModel.dismissWhatsNew() }
         )
     }
