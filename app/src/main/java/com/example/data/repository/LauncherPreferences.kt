@@ -60,6 +60,7 @@ class LauncherPreferences private constructor(context: Context) {
         applyMigrationV129()
         applyMigrationV133()
         applyMigrationV134()
+        applyMigrationV1342()
     }
 
     /**
@@ -251,6 +252,36 @@ class LauncherPreferences private constructor(context: Context) {
         editor.putBoolean(KEY_MIGRATION_V134, true).apply()
     }
 
+    /**
+     * v1.34.2 one-time migration: the bundled pre-set wallpapers are
+     * gone. A stored selection of "preset:<id>" points at a picture
+     * that no longer ships, so it is cleared to "" (None) — the Home
+     * screen goes back to the plain background instead of keeping a
+     * dead selection. "downloaded:<file>" and "gallery:<uri>" selections
+     * are untouched: downloads still resolve from filesDir/wallpapers/
+     * and gallery picks still resolve from the stored URI. Runs in
+     * [init] (before any StateFlow reads prefs, so the cleared value is
+     * what the UI sees) and again (forced) after a backup restore,
+     * because a restore re-inserts the old selection verbatim — same
+     * pattern as V129/V133/V134. The guard is set even when there was
+     * nothing to clear, so a second launch is a no-op.
+     *
+     * Belt and braces: even without this migration nothing crashes —
+     * ImageWallpapers.resolve() already treats any "preset:..." value
+     * as None, and the auto rotation pool no longer contains pre-sets.
+     * This just stops the dead value lingering in prefs (and travelling
+     * in backups) for ever.
+     */
+    private fun applyMigrationV1342(force: Boolean = false) {
+        if (!force && prefs.getBoolean(KEY_MIGRATION_V1342, false)) return
+        val selection = prefs.getString(KEY_IMAGE_WALLPAPER_SELECTION, "") ?: ""
+        val editor = prefs.edit()
+        if (selection.startsWith("preset:")) {
+            editor.putString(KEY_IMAGE_WALLPAPER_SELECTION, "")
+        }
+        editor.putBoolean(KEY_MIGRATION_V1342, true).apply()
+    }
+
     /** Drops every stored "sms" bot row (profiles, states, claims) and
      * re-keys its memory rows to the unified bot. v1.33.0: the bot keys are
      * gone (see REMOVED_FEATURE_KEYS), so this uses the raw key strings —
@@ -392,8 +423,10 @@ class LauncherPreferences private constructor(context: Context) {
     val themeKey: StateFlow<String> = _themeKey.asStateFlow()
 
     // ---- Image wallpapers (v1.34.0): the selection — "" = no image,
-    // "preset:<id>" = a bundled pre-set, "gallery:<uri>" = a gallery
-    // picture. See ImageWallpapers.kt.
+    // "downloaded:<filename>" = a website wallpaper saved in the
+    // launcher, "gallery:<uri>" = a gallery picture. (v1.34.2: bundled
+    // pre-sets are gone — a stored "preset:<id>" is cleared to "" by
+    // applyMigrationV1342.) See ImageWallpapers.kt.
     private val _imageWallpaperSelection =
         MutableStateFlow(prefs.getString(KEY_IMAGE_WALLPAPER_SELECTION, "") ?: "")
     val imageWallpaperSelection: StateFlow<String> = _imageWallpaperSelection.asStateFlow()
@@ -2480,6 +2513,9 @@ class LauncherPreferences private constructor(context: Context) {
             // v1.34.1: a restore re-inserts the deleted CSS wallpaper keys
             // too — purge them as well.
             applyMigrationV134(force = true)
+            // v1.34.2: a restore re-inserts a "preset:<id>" wallpaper
+            // selection too — clear it to None (the pre-sets are gone).
+            applyMigrationV1342(force = true)
             reloadAll()
             true
         } catch (_: Exception) {
@@ -2667,9 +2703,14 @@ class LauncherPreferences private constructor(context: Context) {
         // The CSS keys themselves are gone — they live only in
         // REMOVED_FEATURE_KEYS below, as raw strings.
         private const val KEY_MIGRATION_V134 = "migration_applied_v134"
+        // v1.34.2: bundled pre-set wallpapers removal guard (see
+        // applyMigrationV1342) — a stored "preset:<id>" selection is
+        // cleared to None on upgrade.
+        private const val KEY_MIGRATION_V1342 = "migration_applied_v1342"
         // v1.34.0: the image wallpaper selection — "" = none,
-        // "preset:<id>" = a bundled pre-set, "gallery:<uri>" = a gallery
-        // picture (see ImageWallpapers.kt). Rides in a backup like every
+        // "downloaded:<filename>" = a website wallpaper saved in the
+        // launcher, "gallery:<uri>" = a gallery picture (see
+        // ImageWallpapers.kt). Rides in a backup like every
         // other preference; a gallery URI may not survive a restore if
         // the photo or its permission is gone — then no image shows
         // (never a broken picture).
