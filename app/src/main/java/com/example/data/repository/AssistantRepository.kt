@@ -11,7 +11,6 @@ import androidx.core.content.FileProvider
 import com.example.data.model.ContactEntry
 import com.example.data.model.DeviceFile
 import com.example.util.PhoneNumbers
-import java.io.File
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 

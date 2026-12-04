@@ -3,28 +3,11 @@ package com.example.data.repository
 import android.content.Context
 import android.content.SharedPreferences
 import com.example.data.model.AlertItem
-import com.example.data.model.AiAttachment
-import com.example.data.model.AiChatSession
-import com.example.data.model.AiAutoShare
-import com.example.data.model.BotChannel
-import com.example.data.model.BotContactState
-import com.example.data.model.BotKeys
-import com.example.data.model.BotLogEntry
-import com.example.data.model.BotMemoryItem
-import com.example.data.model.BotProfile
-import com.example.data.model.AiContentBlock
-import com.example.data.model.AiContentItem
-import com.example.data.model.AiMessage
-import com.example.data.model.NotificationTextSet
+import com.example.data.model.CssWallpaper
 import com.example.data.model.FocusPreset
 import com.example.data.model.FocusSession
 import com.example.data.model.AppGroup
 import com.example.data.model.ExpenseState
-import com.example.data.model.ExpenseTx
-import com.example.data.model.ExpenseWallet
-import com.example.data.model.ExpenseTag
-import com.example.data.model.ExpenseGullak
-import com.example.data.model.GullakEntry
 import com.example.data.model.RechargeMember
 import com.example.data.model.parseExpenseState
 import com.example.data.model.parseRechargeMembers
@@ -76,81 +59,7 @@ class LauncherPreferences private constructor(context: Context) {
         // of losing the widget with no way to bring it back.
         applyWidgetDefaultsV128()
         applyMigrationV129()
-        // v1.31.0: AI memory is the shared bot memory now — one store for
-        // AI Chats and Auto Reply. Any ai_memory rows from an older version
-        // move into the unified bot's global memory once, then the old key
-        // is never read again.
-        migrateAiMemoryToBotMemory()
-        // v1.30.0: the Pending approval list is gone (auto-save replaced
-        // it) — drop any leftover "bot_pending_v129" rows so they never
-        // travel in a backup or reappear. Cheap and idempotent.
-        if (prefs.contains(KEY_PENDING_V129)) {
-            prefs.edit().remove(KEY_PENDING_V129).apply()
-        }
-    }
-
-    /**
-     * v1.31.0 one-time migration: AI memory (the old "ai_memory" rows) is
-     * the shared bot memory now — one store for AI Chats and Auto Reply.
-     * Each old line becomes a global line of the unified bot
-     * (profileId "whatsapp", no contact), written by the user, unless the
-     * same text is already in bot memory. The old key is cleared so it
-     * never travels in a backup again. The guard is set even when there
-     * was nothing to migrate, so a second launch is a no-op. Runs forced
-     * after a backup restore, because a restore re-inserts the old key.
-     *
-     * Works on the raw preference strings only (never the StateFlows):
-     * it runs from init, before the bot-memory flow is initialised.
-     */
-    private fun migrateAiMemoryToBotMemory(force: Boolean = false) {
-        if (!force && prefs.getBoolean(KEY_AI_MEMORY_MIGRATED_V131, false)) return
-        val raw = prefs.getString(KEY_AI_MEMORY, null)
-        if (raw != null) {
-            try {
-                val array = JSONArray(raw)
-                val memRaw = prefs.getString(KEY_BOT_MEMORY, null)
-                val memArray = try {
-                    if (memRaw == null) JSONArray() else JSONArray(memRaw)
-                } catch (_: Exception) {
-                    JSONArray()
-                }
-                val existing = mutableSetOf<String>()
-                for (i in 0 until memArray.length()) {
-                    existing.add(
-                        memArray.optJSONObject(i)?.optString("text", "")?.trim()?.lowercase() ?: ""
-                    )
-                }
-                var changed = false
-                for (i in 0 until array.length()) {
-                    val text = array.getJSONObject(i).optString("text", "").trim()
-                    if (text.isBlank() || text.lowercase() in existing) continue
-                    memArray.put(
-                        JSONObject().apply {
-                            put("id", java.util.UUID.randomUUID().toString())
-                            put("profileId", BotProfile.UNIFIED_ID)
-                            put("phone", "")
-                            put("text", text)
-                            put("addedByUser", true)
-                            put("createdAtMillis", System.currentTimeMillis())
-                        }
-                    )
-                    existing.add(text.lowercase())
-                    changed = true
-                }
-                if (changed) {
-                    // Keep the 200-line cap, like addBotMemory does.
-                    val capped = JSONArray()
-                    val start = maxOf(0, memArray.length() - MAX_BOT_MEMORY)
-                    for (i in start until memArray.length()) capped.put(memArray.getJSONObject(i))
-                    prefs.edit().putString(KEY_BOT_MEMORY, capped.toString()).apply()
-                }
-            } catch (_: Exception) {
-            }
-        }
-        prefs.edit()
-            .remove(KEY_AI_MEMORY)
-            .putBoolean(KEY_AI_MEMORY_MIGRATED_V131, true)
-            .apply()
+        applyMigrationV133()
     }
 
     /**
@@ -245,10 +154,88 @@ class LauncherPreferences private constructor(context: Context) {
             .apply()
     }
 
+    /**
+     * v1.33.0 one-time migration: Auto Reply + AI Chats and Notification
+     * Texts are gone (see FUTURE_UPDATES.md §12/§15). Their stored data is
+     * purged — bot profiles/states/memory/logs/claims, AI chat history and
+     * sessions, the AI key/model/prompt, AI-made content and the
+     * notification-text variants — plus the removed apps' Favorites and
+     * group entries. Live data (Study, Goals, Alerts, Checklist, Progress,
+     * Focus, Recharge, Expense, QR history, Favorites of live apps, Themes,
+     * badges) is never touched. Runs in [init] and again (forced) after a
+     * backup restore, because a restore re-inserts the deleted keys.
+     * The [REMOVED_FEATURE_KEYS] denylist is shared with [importAllData],
+     * which drops those keys from a backup instead of restoring them.
+     * Works on the raw preference strings only (never the StateFlows):
+     * it runs from init, before the flows are initialised.
+     */
+    private fun applyMigrationV133(force: Boolean = false) {
+        if (!force && prefs.getBoolean(KEY_MIGRATION_V133, false)) return
+        val editor = prefs.edit()
+        var removed = 0
+        for (key in REMOVED_FEATURE_KEYS) {
+            if (prefs.contains(key)) {
+                editor.remove(key)
+                removed++
+            }
+        }
+        // The removed apps' Favorites shortcuts and group entries.
+        var prunedFavorites = 0
+        val favRaw = prefs.getString(KEY_FAVORITES, null)
+        if (favRaw != null) {
+            try {
+                val arr = JSONArray(favRaw)
+                val kept = JSONArray()
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i, "")
+                    if (v == "sp-launcher:auto_reply" || v == "sp-launcher:ai_chat") prunedFavorites++
+                    else kept.put(v)
+                }
+                if (prunedFavorites > 0) editor.putString(KEY_FAVORITES, kept.toString())
+            } catch (_: Exception) {
+            }
+        }
+        var prunedGroups = 0
+        val groupsRaw = prefs.getString(KEY_GROUPS, null)
+        if (groupsRaw != null) {
+            try {
+                val arr = JSONArray(groupsRaw)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val pkgs = obj.optJSONArray("packages") ?: continue
+                    val kept = JSONArray()
+                    for (j in 0 until pkgs.length()) {
+                        val v = pkgs.optString(j, "")
+                        if (v == "sp-launcher:auto_reply" || v == "sp-launcher:ai_chat") prunedGroups++
+                        else kept.put(v)
+                    }
+                    obj.put("packages", kept)
+                }
+                if (prunedGroups > 0) editor.putString(KEY_GROUPS, arr.toString())
+            } catch (_: Exception) {
+            }
+        }
+        // A small note of what was removed, shown in the What's New popup.
+        if (removed > 0 || prunedFavorites > 0 || prunedGroups > 0) {
+            val bits = mutableListOf<String>()
+            if (removed > 0) bits.add("$removed purani feature key(s)")
+            if (prunedFavorites > 0) bits.add("$prunedFavorites Favorites shortcut(s)")
+            if (prunedGroups > 0) bits.add("$prunedGroups group entry(ies)")
+            editor.putString(
+                KEY_CLEANUP_NOTE,
+                "v1.33.0 cleanup: " + bits.joinToString(", ") +
+                    " hataye gaye (Auto Reply, AI Chats, Notification Texts)."
+            )
+        }
+        editor.putBoolean(KEY_MIGRATION_V133, true).apply()
+    }
+
     /** Drops every stored "sms" bot row (profiles, states, claims) and
-     * re-keys its memory rows to the unified bot. */
+     * re-keys its memory rows to the unified bot. v1.33.0: the bot keys are
+     * gone (see REMOVED_FEATURE_KEYS), so this uses the raw key strings —
+     * the migration still runs for users updating from before v1.29.0. */
     private fun purgeSmsBotRows(editor: SharedPreferences.Editor) {
-        val rawProfiles = prefs.getString(KEY_BOT_PROFILES, null)
+        val rawProfiles = prefs.getString("bot_profiles_v123", null)
         if (rawProfiles != null) {
             try {
                 val arr = JSONArray(rawProfiles)
@@ -257,11 +244,11 @@ class LauncherPreferences private constructor(context: Context) {
                     val o = arr.optJSONObject(i) ?: continue
                     if (o.optString("id", "") != "sms") kept.put(o)
                 }
-                editor.putString(KEY_BOT_PROFILES, kept.toString())
+                editor.putString("bot_profiles_v123", kept.toString())
             } catch (_: Exception) { }
         }
         // Contact states are one JSON object keyed "profileId|phone".
-        val rawStates = prefs.getString(KEY_BOT_STATES, null)
+        val rawStates = prefs.getString("bot_states_v123", null)
         if (rawStates != null) {
             try {
                 val obj = JSONObject(rawStates)
@@ -273,12 +260,12 @@ class LauncherPreferences private constructor(context: Context) {
                 }
                 if (drop.isNotEmpty()) {
                     for (k in drop) obj.remove(k)
-                    editor.putString(KEY_BOT_STATES, obj.toString())
+                    editor.putString("bot_states_v123", obj.toString())
                 }
             } catch (_: Exception) { }
         }
         // Duplicate-reply claims are {"key": "profileId|...", "at": ...}.
-        val rawRecent = prefs.getString(KEY_BOT_RECENT, null)
+        val rawRecent = prefs.getString("bot_recent_v124", null)
         if (rawRecent != null) {
             try {
                 val arr = JSONArray(rawRecent)
@@ -287,20 +274,20 @@ class LauncherPreferences private constructor(context: Context) {
                     val o = arr.optJSONObject(i) ?: continue
                     if (!o.optString("key", "").startsWith("sms|")) kept.put(o)
                 }
-                editor.putString(KEY_BOT_RECENT, kept.toString())
+                editor.putString("bot_recent_v124", kept.toString())
             } catch (_: Exception) { }
         }
         // Memory rows keyed to "sms" (or blank) belong to the unified bot now.
-        val rawMemory = prefs.getString(KEY_BOT_MEMORY, null)
+        val rawMemory = prefs.getString("bot_memory_v123", null)
         if (rawMemory != null) {
             try {
                 val arr = JSONArray(rawMemory)
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
                     val pid = o.optString("profileId", "")
-                    if (pid.isBlank() || pid == "sms") o.put("profileId", BotProfile.UNIFIED_ID)
+                    if (pid.isBlank() || pid == "sms") o.put("profileId", "whatsapp")
                 }
-                editor.putString(KEY_BOT_MEMORY, arr.toString())
+                editor.putString("bot_memory_v123", arr.toString())
             } catch (_: Exception) { }
         }
     }
@@ -382,6 +369,21 @@ class LauncherPreferences private constructor(context: Context) {
     // to Ocean (see LauncherTheme.fromKey) — Winter was merged into Ocean in v1.15.0.
     private val _themeKey = MutableStateFlow(prefs.getString(KEY_THEME, "default") ?: "default")
     val themeKey: StateFlow<String> = _themeKey.asStateFlow()
+
+    // ---- CSS wallpapers (v1.33.0): user-added wallpapers (name + CSS) and
+    // the selection — "" follows the theme, "none" means no wallpaper, any
+    // other value is a wallpaper id (preset or user-added). See CssWallpapers.kt.
+    private val _cssWallpapers = MutableStateFlow(loadCssWallpapers())
+    val cssWallpapers: StateFlow<List<CssWallpaper>> = _cssWallpapers.asStateFlow()
+
+    private val _cssWallpaperSelection =
+        MutableStateFlow(prefs.getString(KEY_CSS_WALLPAPER_SELECTION, "") ?: "")
+    val cssWallpaperSelection: StateFlow<String> = _cssWallpaperSelection.asStateFlow()
+
+    // v1.33.0 cleanup note (see applyMigrationV133): what the upgrade
+    // removed, shown once in the What's New popup.
+    private val _cleanupNote = MutableStateFlow(prefs.getString(KEY_CLEANUP_NOTE, "") ?: "")
+    val cleanupNote: StateFlow<String> = _cleanupNote.asStateFlow()
 
     // Favourites bar slots: a package name for an app, a Launcher app's
     // "sp-launcher:<key>" identity, or "group:<id>" for an app group.
@@ -529,35 +531,6 @@ class LauncherPreferences private constructor(context: Context) {
     private val _goals = MutableStateFlow(loadGoals())
     val goals: StateFlow<List<GoalItem>> = _goals.asStateFlow()
 
-    private val _aiMessages = MutableStateFlow(loadAiMessages())
-    val aiMessages: StateFlow<List<AiMessage>> = _aiMessages.asStateFlow()
-
-    /** AI chat sessions (v1.22.0). Empty on old installs — one default is created lazily. */
-    private val _aiSessions = MutableStateFlow(loadAiSessions())
-    val aiSessions: StateFlow<List<AiChatSession>> = _aiSessions.asStateFlow()
-
-    private val _activeAiSessionId = MutableStateFlow(
-        prefs.getString(KEY_ACTIVE_AI_SESSION, "") ?: ""
-    )
-    val activeAiSessionId: StateFlow<String> = _activeAiSessionId.asStateFlow()
-
-    /** AI memory (v1.22.0) — v1.31.0: the shared bot memory IS the AI
-     * memory now (one store). The old "ai_memory" rows were migrated once
-     * by [migrateAiMemoryToBotMemory]; the flow and its functions are
-     * gone — the ViewModel's aiMemory reads the unified bot's global
-     * lines from [botMemory] instead. */
-
-    private val _aiEnabled = MutableStateFlow(prefs.getBoolean(KEY_AI_ENABLED, false))
-    val aiEnabled: StateFlow<Boolean> = _aiEnabled.asStateFlow()
-
-    private val _aiApiKey = MutableStateFlow(prefs.getString(KEY_AI_API_KEY, "") ?: "")
-    val aiApiKey: StateFlow<String> = _aiApiKey.asStateFlow()
-
-    private val _aiModel = MutableStateFlow(
-        prefs.getString(KEY_AI_MODEL, AiClient.DEFAULT_MODEL) ?: AiClient.DEFAULT_MODEL
-    )
-    val aiModel: StateFlow<String> = _aiModel.asStateFlow()
-
     // Calendar events the user cleared. Keyed by "<kind>:<id>:<dayStartMillis>" so a cleared
     // item stays hidden on that day only, and reappears if its date is moved.
     private val _clearedCalendarEvents =
@@ -627,18 +600,6 @@ class LauncherPreferences private constructor(context: Context) {
     private val _popupSettings = MutableStateFlow(loadPopupSettings())
     val popupSettings: StateFlow<StudyPopupSettings> = _popupSettings.asStateFlow()
 
-    // ---- Auto-Reply Bot (v1.23.0, memory-driven in v1.24.0): bot profiles,
-    // bot memory and logs, Home widget visibility and launcher aliases. ----
-
-    private val _botProfiles = MutableStateFlow(loadBotProfiles())
-    val botProfiles: StateFlow<List<BotProfile>> = _botProfiles.asStateFlow()
-
-    private val _botMemory = MutableStateFlow(loadBotMemory())
-    val botMemory: StateFlow<List<BotMemoryItem>> = _botMemory.asStateFlow()
-
-    private val _botLogs = MutableStateFlow(loadBotLogs())
-    val botLogs: StateFlow<List<BotLogEntry>> = _botLogs.asStateFlow()
-
     private val _widgetVisibility = MutableStateFlow(loadWidgetVisibility())
     val widgetVisibility: StateFlow<Map<String, Boolean>> = _widgetVisibility.asStateFlow()
 
@@ -657,17 +618,6 @@ class LauncherPreferences private constructor(context: Context) {
 
     private val _focusSessions = MutableStateFlow(loadFocusSessions())
     val focusSessions: StateFlow<List<FocusSession>> = _focusSessions.asStateFlow()
-
-    // ---- AI-made content (v1.25.0): notes / quiz / flashcards / test blocks. ----
-
-    private val _aiContents = MutableStateFlow(loadAiContents())
-    val aiContents: StateFlow<List<AiContentBlock>> = _aiContents.asStateFlow()
-
-    // ---- Notification text variants (v1.25.0): per-kind default + alternates. ----
-
-    private val _notificationTexts = MutableStateFlow(loadNotificationTexts())
-    val notificationTexts: StateFlow<Map<String, NotificationTextSet>> =
-        _notificationTexts.asStateFlow()
 
     fun setNightMode(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_NIGHT_MODE, enabled).apply()
@@ -808,366 +758,6 @@ class LauncherPreferences private constructor(context: Context) {
     fun setLastShownVersionCode(code: Int) {
         prefs.edit().putInt(KEY_LAST_SHOWN_VERSION, code).apply()
         _lastShownVersionCode.value = code
-    }
-
-    // ---- Auto-Reply Bot (v1.23.0, memory-driven in v1.24.0) ----
-
-    /** Inserts or replaces one bot profile, matched by id. */
-    fun saveBotProfile(p: BotProfile) {
-        val current = _botProfiles.value.toMutableList()
-        val idx = current.indexOfFirst { it.id == p.id }
-        if (idx >= 0) current[idx] = p else current.add(p)
-        saveBotProfiles(current)
-    }
-
-    /** Deletes one bot profile (its memory and logs stay, keyed by profile id). */
-    fun deleteBotProfile(id: String) {
-        saveBotProfiles(_botProfiles.value.filterNot { it.id == id })
-    }
-
-    private fun saveBotProfiles(list: List<BotProfile>) {
-        val array = JSONArray()
-        for (p in list) array.put(botProfileToJson(p))
-        prefs.edit().putString(KEY_BOT_PROFILES, array.toString()).apply()
-        _botProfiles.value = list
-    }
-
-    /** The stored profile, or its built-in default when nothing is stored. */
-    fun botProfile(id: String): BotProfile {
-        _botProfiles.value.firstOrNull { it.id == id }?.let { return it }
-        return BotProfile.whatsappDefault()
-    }
-
-    private fun botProfileToJson(p: BotProfile): JSONObject = JSONObject().apply {
-        put("id", p.id)
-        put("title", p.title)
-        put("channels", JSONArray().apply { p.channels.forEach { put(it) } })
-        put("autoSaveImportant", p.autoSaveImportant)
-        put("enabled", p.enabled)
-        put("apiKey", p.apiKey)
-        put("model", p.model)
-        put("systemPrompt", p.systemPrompt)
-        put("aboutUser", p.aboutUser)
-        put("trigger", p.trigger)
-        put("keyword", p.keyword)
-        put("dailyLimit", p.dailyLimit)
-        put("contacts", JSONArray().apply { p.contacts.forEach { put(it) } })
-        put("pausedContacts", JSONArray().apply { p.pausedContacts.forEach { put(it) } })
-        put("createdAtMillis", p.createdAtMillis)
-    }
-
-    private fun botProfileFromJson(o: JSONObject): BotProfile {
-        fun strings(key: String): List<String> {
-            val arr = o.optJSONArray(key) ?: return emptyList()
-            return List(arr.length()) { arr.optString(it, "") }.filter { it.isNotBlank() }
-        }
-        val id = o.optString("id", "")
-        // v1.24.0 migration: old profiles stored no channel — it follows the
-        // id — and their titles were "Study Bot (SMS)" / "Personal Auto-Reply
-        // Bot (WhatsApp)"; shorten those to the user-facing bot names.
-        // v1.29.0: one unified bot — channels is a set now. Old stored
-        // profiles carry a single "channel" string; that becomes a
-        // one-element set, and anything without a channel answers on both.
-        val channels: Set<String> = o.optJSONArray("channels")?.let { arr ->
-            List(arr.length()) { arr.optString(it, "") }.filter { it.isNotBlank() }.toSet()
-        } ?: o.optString("channel", "").let {
-            if (it.isBlank()) setOf(BotChannel.SMS, BotChannel.WHATSAPP) else setOf(it)
-        }
-        val title = when (o.optString("title", "")) {
-            "Study Bot (SMS)" -> "Study Bot"
-            "Personal Auto-Reply Bot (WhatsApp)" -> "Auto Reply"
-            else -> o.optString("title", "")
-        }
-        return BotProfile(
-            id = id,
-            title = title,
-            channels = channels,
-            enabled = o.optBoolean("enabled", false),
-            apiKey = o.optString("apiKey", ""),
-            model = o.optString("model", ""),
-            // v1.31.0: a stored prompt that is blank or still the old
-            // default gets the new default (with the intro rule); a prompt
-            // the user edited is left exactly as it is.
-            systemPrompt = BotProfile.migrateSystemPrompt(o.optString("systemPrompt", ""), id),
-            aboutUser = o.optString("aboutUser", ""),
-            trigger = o.optString("trigger", "any").ifBlank { "any" },
-            keyword = o.optString("keyword", ""),
-            dailyLimit = o.optInt("dailyLimit", 50),
-            contacts = strings("contacts"),
-            pausedContacts = strings("pausedContacts"),
-            // v1.30.0: the toggle is "autoSaveImportant" now; a profile
-            // stored by v1.29.0 still carries "suggestImportant" — same
-            // meaning, so it is honoured instead of resetting to default.
-            autoSaveImportant = o.optBoolean("autoSaveImportant", o.optBoolean("suggestImportant", true)),
-            createdAtMillis = o.optLong("createdAtMillis", 0L)
-        )
-    }
-
-    private fun loadBotProfiles(): List<BotProfile> {
-        val raw = prefs.getString(KEY_BOT_PROFILES, null)
-            ?: return listOf(BotProfile.whatsappDefault())
-        return try {
-            val array = JSONArray(raw)
-            val list = mutableListOf<BotProfile>()
-            for (i in 0 until array.length()) {
-                val p = botProfileFromJson(array.getJSONObject(i))
-                if (p.id.isNotBlank()) list.add(p)
-            }
-            if (list.isEmpty()) listOf(BotProfile.whatsappDefault()) else list
-        } catch (_: Exception) {
-            listOf(BotProfile.whatsappDefault())
-        }
-    }
-
-    // v1.24.0: the study menu is gone (bot_menu_v123 is left unread in old
-    // backups — it is simply ignored now), so there is no save/load for it.
-
-    // Bot contact states live as one JSON object keyed "profileId|phone" (no
-    // StateFlow: they are read and written on demand by the bot engine, and
-    // need no reload after a backup import — the object is read fresh).
-    private fun botStateKey(profileId: String, phone: String) = "$profileId|$phone"
-
-    fun botState(profileId: String, phone: String): BotContactState? {
-        val raw = prefs.getString(KEY_BOT_STATES, null) ?: return null
-        return try {
-            val obj = JSONObject(raw).optJSONObject(botStateKey(profileId, phone)) ?: return null
-            botContactStateFromJson(profileId, phone, obj)
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    fun saveBotState(state: BotContactState) {
-        val raw = prefs.getString(KEY_BOT_STATES, null)
-        val obj = try {
-            if (raw == null) JSONObject() else JSONObject(raw)
-        } catch (_: Exception) {
-            JSONObject()
-        }
-        obj.put(botStateKey(state.profileId, state.phone), botContactStateToJson(state))
-        prefs.edit().putString(KEY_BOT_STATES, obj.toString()).apply()
-    }
-
-    private fun botContactStateToJson(s: BotContactState): JSONObject = JSONObject().apply {
-        put("menu", s.menu)
-        put("subject", s.subject)
-        put("source", s.source)
-        put("quizSubject", s.quizSubject)
-        put("quizIndex", s.quizIndex)
-        put("quizScore", s.quizScore)
-        put("quizAnswer", s.quizAnswer)
-        put("quizAsked", s.quizAsked)
-        put("dayKey", s.dayKey)
-        put("dayCount", s.dayCount)
-        put("lastBody", s.lastBody)
-        put("lastMillis", s.lastMillis)
-        put("seenFirst", s.seenFirst)
-    }
-
-    private fun botContactStateFromJson(profileId: String, phone: String, o: JSONObject): BotContactState =
-        BotContactState(
-            profileId = profileId,
-            phone = phone,
-            menu = o.optString("menu", "main").ifBlank { "main" },
-            subject = o.optString("subject", ""),
-            source = o.optString("source", ""),
-            quizSubject = o.optString("quizSubject", ""),
-            quizIndex = o.optInt("quizIndex", 0),
-            quizScore = o.optInt("quizScore", 0),
-            quizAnswer = o.optInt("quizAnswer", 0),
-            quizAsked = o.optBoolean("quizAsked", false),
-            dayKey = o.optString("dayKey", ""),
-            dayCount = o.optInt("dayCount", 0),
-            lastBody = o.optString("lastBody", ""),
-            lastMillis = o.optLong("lastMillis", 0L),
-            seenFirst = o.optBoolean("seenFirst", false)
-        )
-
-    /** Pauses (true) or resumes (false) the bot for one contact. */
-    fun setBotPaused(profileId: String, phone: String, paused: Boolean) {
-        val profile = botProfile(profileId)
-        val current = profile.pausedContacts
-        val next = if (paused) {
-            if (phone in current) current else current + phone
-        } else {
-            current.filterNot { it == phone }
-        }
-        if (next != current) saveBotProfile(profile.copy(pausedContacts = next))
-    }
-
-    fun addBotMemory(item: BotMemoryItem) {
-        saveBotMemory((_botMemory.value + item).takeLast(MAX_BOT_MEMORY))
-    }
-
-    /** Replaces one memory line (the user editing their own memory). */
-    fun updateBotMemory(item: BotMemoryItem) {
-        saveBotMemory(_botMemory.value.map { if (it.id == item.id) item else it })
-    }
-
-    /**
-     * The duplicate-reply claim (v1.24.0, the Messages double-reply fix).
-     *
-     * The same incoming message reaches the bot twice — SMS broadcast +
-     * Messages notification — and the two paths spell the sender
-     * differently (phone number vs contact name), so a per-sender check
-     * alone cannot catch it. This claims the reply under TWO fingerprints
-     * at once: sender+body (60s, exact re-delivery) and body-only per bot
-     * (60s, the same message via the other path). Returns false when
-     * either fingerprint was already claimed inside its window — the
-     * caller must then stay silent. The check-and-claim is one
-     * synchronised step, so two racing paths cannot both win.
-     */
-    fun claimBotReply(profileId: String, senderKey: String, body: String): Boolean {
-        val cleanBody = body.trim().lowercase()
-        if (cleanBody.isEmpty()) return false
-        val now = System.currentTimeMillis()
-        synchronized(claimLock) {
-            val kept = loadBotRecentClaims().filter { now - it.second < SENDER_CLAIM_WINDOW_MS }
-            val senderKeyClaim = "$profileId|$senderKey|$cleanBody"
-            val bodyKeyClaim = "$profileId||$cleanBody"
-            if (kept.any { it.first == senderKeyClaim || it.first == bodyKeyClaim }) {
-                saveBotRecentClaims(kept)
-                return false
-            }
-            val next = (kept + (senderKeyClaim to now) + (bodyKeyClaim to now))
-                .takeLast(MAX_BOT_RECENT_CLAIMS)
-            saveBotRecentClaims(next)
-            return true
-        }
-    }
-
-    private fun loadBotRecentClaims(): List<Pair<String, Long>> {
-        val raw = prefs.getString(KEY_BOT_RECENT, null) ?: return emptyList()
-        return try {
-            val array = JSONArray(raw)
-            val list = mutableListOf<Pair<String, Long>>()
-            for (i in 0 until array.length()) {
-                val o = array.optJSONObject(i) ?: continue
-                val key = o.optString("key", "")
-                if (key.isBlank()) continue
-                list.add(key to o.optLong("at", 0L))
-            }
-            list
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
-
-    private fun saveBotRecentClaims(list: List<Pair<String, Long>>) {
-        val array = JSONArray()
-        for ((key, at) in list) {
-            array.put(JSONObject().apply { put("key", key); put("at", at) })
-        }
-        prefs.edit().putString(KEY_BOT_RECENT, array.toString()).apply()
-    }
-
-    private fun saveBotMemory(list: List<BotMemoryItem>) {
-        val array = JSONArray()
-        for (m in list) {
-            array.put(
-                JSONObject().apply {
-                    put("id", m.id)
-                    put("profileId", m.profileId)
-                    put("phone", m.phone)
-                    put("text", m.text)
-                    put("addedByUser", m.addedByUser)
-                    put("createdAtMillis", m.createdAtMillis)
-                }
-            )
-        }
-        prefs.edit().putString(KEY_BOT_MEMORY, array.toString()).apply()
-        _botMemory.value = list
-    }
-
-    fun deleteBotMemory(id: String) {
-        saveBotMemory(_botMemory.value.filterNot { it.id == id })
-    }
-
-    fun clearBotMemory(profileId: String, phone: String) {
-        saveBotMemory(_botMemory.value.filterNot { it.profileId == profileId && it.phone == phone })
-    }
-
-    private fun loadBotMemory(): List<BotMemoryItem> {
-        val raw = prefs.getString(KEY_BOT_MEMORY, null) ?: return emptyList()
-        return try {
-            val array = JSONArray(raw)
-            val list = mutableListOf<BotMemoryItem>()
-            for (i in 0 until array.length()) {
-                val o = array.getJSONObject(i)
-                val text = o.optString("text", "")
-                if (text.isBlank()) continue
-                list.add(
-                    BotMemoryItem(
-                        id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
-                        // v1.29.0 migration: memory saved before bots had ids
-                        // (blank profileId) — and the deleted "sms" bot's
-                        // rows — belong to the unified bot now.
-                        profileId = o.optString("profileId", "").let {
-                            if (it.isBlank() || it == "sms") BotProfile.UNIFIED_ID else it
-                        },
-                        phone = o.optString("phone", ""),
-                        text = text,
-                        addedByUser = o.optBoolean("addedByUser", false),
-                        createdAtMillis = o.optLong("createdAtMillis", 0L)
-                    )
-                )
-            }
-            list
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
-
-    fun addBotLog(entry: BotLogEntry) {
-        saveBotLogs((_botLogs.value + entry).takeLast(MAX_BOT_LOGS))
-    }
-
-    private fun saveBotLogs(list: List<BotLogEntry>) {
-        val array = JSONArray()
-        for (e in list) {
-            array.put(
-                JSONObject().apply {
-                    put("id", e.id)
-                    put("profileId", e.profileId)
-                    put("phone", e.phone)
-                    put("direction", e.direction)
-                    put("text", e.text)
-                    put("atMillis", e.atMillis)
-                }
-            )
-        }
-        prefs.edit().putString(KEY_BOT_LOGS, array.toString()).apply()
-        _botLogs.value = list
-    }
-
-    fun clearBotLogs(profileId: String) {
-        saveBotLogs(_botLogs.value.filterNot { it.profileId == profileId })
-    }
-
-    private fun loadBotLogs(): List<BotLogEntry> {
-        val raw = prefs.getString(KEY_BOT_LOGS, null) ?: return emptyList()
-        return try {
-            val array = JSONArray(raw)
-            val list = mutableListOf<BotLogEntry>()
-            for (i in 0 until array.length()) {
-                val o = array.getJSONObject(i)
-                val text = o.optString("text", "")
-                if (text.isBlank()) continue
-                list.add(
-                    BotLogEntry(
-                        id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
-                        profileId = o.optString("profileId", ""),
-                        phone = o.optString("phone", ""),
-                        direction = o.optString("direction", "info"),
-                        text = text,
-                        atMillis = o.optLong("atMillis", 0L)
-                    )
-                )
-            }
-            list
-        } catch (_: Exception) {
-            emptyList()
-        }
     }
 
     /** Home widget visibility: a missing key means visible. */
@@ -1361,160 +951,6 @@ class LauncherPreferences private constructor(context: Context) {
         return id
     }
 
-    // ---- AI-made content (v1.25.0) ----
-
-    fun saveAiContents(list: List<AiContentBlock>) {
-        val array = JSONArray()
-        for (b in list) array.put(aiContentToJson(b))
-        prefs.edit().putString(KEY_AI_CONTENTS, array.toString()).apply()
-        _aiContents.value = list
-    }
-
-    fun addAiContents(blocks: List<AiContentBlock>) {
-        if (blocks.isEmpty()) return
-        saveAiContents((_aiContents.value + blocks).takeLast(MAX_AI_CONTENTS))
-    }
-
-    fun deleteAiContent(id: String) {
-        saveAiContents(_aiContents.value.filterNot { it.id == id })
-    }
-
-    fun aiContent(id: String): AiContentBlock? = _aiContents.value.firstOrNull { it.id == id }
-
-    private fun aiContentToJson(b: AiContentBlock): JSONObject = JSONObject().apply {
-        put("id", b.id)
-        put("type", b.type)
-        put("title", b.title)
-        put("durationMinutes", b.durationMinutes)
-        put("sessionId", b.sessionId)
-        put("createdAtMillis", b.createdAtMillis)
-        val items = JSONArray()
-        for (item in b.items) {
-            items.put(
-                JSONObject().apply {
-                    put("text", item.text)
-                    put("options", JSONArray().apply { item.options.forEach { put(it) } })
-                    put("answer", item.answer)
-                    put("answerIndex", item.answerIndex)
-                }
-            )
-        }
-        put("items", items)
-    }
-
-    private fun aiContentFromJson(o: JSONObject): AiContentBlock? {
-        val title = o.optString("title", "")
-        if (title.isBlank()) return null
-        val items = mutableListOf<AiContentItem>()
-        val arr = o.optJSONArray("items")
-        if (arr != null) {
-            for (i in 0 until arr.length()) {
-                val item = arr.optJSONObject(i) ?: continue
-                val text = item.optString("text", "")
-                if (text.isBlank() && item.optString("answer", "").isBlank()) continue
-                val options = mutableListOf<String>()
-                val opts = item.optJSONArray("options")
-                if (opts != null) {
-                    for (j in 0 until opts.length()) options.add(opts.optString(j, ""))
-                }
-                items.add(
-                    AiContentItem(
-                        text = text,
-                        options = options.filter { it.isNotBlank() },
-                        answer = item.optString("answer", ""),
-                        answerIndex = item.optInt("answerIndex", -1)
-                    )
-                )
-            }
-        }
-        return AiContentBlock(
-            id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
-            type = o.optString("type", ""),
-            title = title,
-            items = items,
-            durationMinutes = o.optInt("durationMinutes", 0),
-            sessionId = o.optString("sessionId", ""),
-            createdAtMillis = o.optLong("createdAtMillis", 0L)
-        )
-    }
-
-    private fun loadAiContents(): List<AiContentBlock> {
-        val raw = prefs.getString(KEY_AI_CONTENTS, null) ?: return emptyList()
-        return try {
-            val array = JSONArray(raw)
-            val list = mutableListOf<AiContentBlock>()
-            for (i in 0 until array.length()) {
-                aiContentFromJson(array.optJSONObject(i) ?: continue)?.let { list.add(it) }
-            }
-            list
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
-
-    // ---- Notification text variants (v1.25.0) ----
-
-    /** The stored set for [kind], or null when the user/AI never set one. */
-    fun notificationTextSet(kind: String): NotificationTextSet? = _notificationTexts.value[kind]
-
-    fun setNotificationText(kind: String, defaultText: String, variants: List<String>) {
-        val clean = variants.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(10)
-        val next = _notificationTexts.value.toMutableMap()
-        next[kind] = NotificationTextSet(
-            kind = kind,
-            defaultText = defaultText.trim(),
-            variants = clean
-        )
-        saveNotificationTexts(next)
-    }
-
-    fun deleteNotificationText(kind: String) {
-        val next = _notificationTexts.value.toMutableMap()
-        next.remove(kind)
-        saveNotificationTexts(next)
-    }
-
-    private fun saveNotificationTexts(map: Map<String, NotificationTextSet>) {
-        val obj = JSONObject()
-        for ((kind, set) in map) {
-            obj.put(
-                kind,
-                JSONObject().apply {
-                    put("default", set.defaultText)
-                    put("variants", JSONArray().apply { set.variants.forEach { put(it) } })
-                }
-            )
-        }
-        prefs.edit().putString(KEY_NOTIFICATION_TEXTS, obj.toString()).apply()
-        _notificationTexts.value = map
-    }
-
-    private fun loadNotificationTexts(): Map<String, NotificationTextSet> {
-        val raw = prefs.getString(KEY_NOTIFICATION_TEXTS, null) ?: return emptyMap()
-        return try {
-            val obj = JSONObject(raw)
-            val map = mutableMapOf<String, NotificationTextSet>()
-            val keys = obj.keys()
-            while (keys.hasNext()) {
-                val kind = keys.next()
-                val setObj = obj.optJSONObject(kind) ?: continue
-                val variants = mutableListOf<String>()
-                val arr = setObj.optJSONArray("variants")
-                if (arr != null) {
-                    for (i in 0 until arr.length()) variants.add(arr.optString(i, ""))
-                }
-                map[kind] = NotificationTextSet(
-                    kind = kind,
-                    defaultText = setObj.optString("default", ""),
-                    variants = variants.filter { it.isNotBlank() }
-                )
-            }
-            map
-        } catch (_: Exception) {
-            emptyMap()
-        }
-    }
-
     // ---- Goals ----
 
     fun saveGoals(list: List<GoalItem>) {
@@ -1564,233 +1000,6 @@ class LauncherPreferences private constructor(context: Context) {
         saveGoals(current)
     }
 
-    // ---- AI chat and its settings (v1.21.0) ----
-
-    fun addAiMessage(message: AiMessage) {
-        val updated = (_aiMessages.value + message).takeLast(MAX_AI_MESSAGES)
-        saveAiMessages(updated)
-    }
-
-    private fun saveAiMessages(updated: List<AiMessage>) {
-        val array = JSONArray()
-        for (m in updated) {
-            array.put(
-                JSONObject().apply {
-                    put("id", m.id)
-                    put("fromUser", m.fromUser)
-                    put("text", m.text)
-                    put("atMillis", m.atMillis)
-                    m.actionsNote?.let { put("actionsNote", it) }
-                    if (m.sessionId.isNotBlank()) put("sessionId", m.sessionId)
-                    if (m.contentIds.isNotEmpty()) {
-                        put("contentIds", JSONArray().apply { m.contentIds.forEach { put(it) } })
-                    }
-                    if (m.attachments.isNotEmpty()) {
-                        val files = JSONArray()
-                        for (a in m.attachments) {
-                            files.put(
-                                JSONObject().apply {
-                                    put("name", a.name)
-                                    put("text", a.text)
-                                }
-                            )
-                        }
-                        put("attachments", files)
-                    }
-                }
-            )
-        }
-        prefs.edit().putString(KEY_AI_CHAT, array.toString()).apply()
-        _aiMessages.value = updated
-    }
-
-    fun clearAiMessages() {
-        prefs.edit().putString(KEY_AI_CHAT, "[]").apply()
-        _aiMessages.value = emptyList()
-    }
-
-    /** Clears one session's turns, leaving the other chats alone. */
-    fun clearAiSessionMessages(sessionId: String) {
-        saveAiMessages(_aiMessages.value.filterNot { it.sessionId == sessionId })
-    }
-
-    private fun loadAiMessages(): List<AiMessage> {
-        val raw = prefs.getString(KEY_AI_CHAT, null) ?: return emptyList()
-        return try {
-            val array = JSONArray(raw)
-            val list = mutableListOf<AiMessage>()
-            for (i in 0 until array.length()) {
-                val o = array.getJSONObject(i)
-                val text = o.optString("text", "")
-                if (text.isBlank()) continue
-                val attachments = mutableListOf<AiAttachment>()
-                val files = o.optJSONArray("attachments")
-                if (files != null) {
-                    for (j in 0 until files.length()) {
-                        val f = files.optJSONObject(j) ?: continue
-                        attachments.add(
-                            AiAttachment(
-                                name = f.optString("name", "file"),
-                                text = f.optString("text", "")
-                            )
-                        )
-                    }
-                }
-                list.add(
-                    AiMessage(
-                        id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
-                        fromUser = o.optBoolean("fromUser", false),
-                        text = text,
-                        atMillis = o.optLong("atMillis", 0L),
-                        actionsNote = o.optString("actionsNote", "").ifBlank { null },
-                        sessionId = o.optString("sessionId", ""),
-                        attachments = attachments,
-                        contentIds = run {
-                            val ids = mutableListOf<String>()
-                            val arr = o.optJSONArray("contentIds")
-                            if (arr != null) {
-                                for (j in 0 until arr.length()) ids.add(arr.optString(j, ""))
-                            }
-                            ids.filter { it.isNotBlank() }
-                        }
-                    )
-                )
-            }
-            list
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
-
-    // ---- AI chat sessions (v1.22.0) ----
-
-    fun saveAiSessions(list: List<AiChatSession>) {
-        val array = JSONArray()
-        for (s in list) {
-            array.put(
-                JSONObject().apply {
-                    put("id", s.id)
-                    put("title", s.title)
-                    put("model", s.model)
-                    put("autoShare", autoShareToJson(s.autoShare))
-                    put("createdAtMillis", s.createdAtMillis)
-                    put("updatedAtMillis", s.updatedAtMillis)
-                }
-            )
-        }
-        prefs.edit().putString(KEY_AI_SESSIONS, array.toString()).apply()
-        _aiSessions.value = list
-    }
-
-    fun addAiSession(session: AiChatSession) {
-        saveAiSessions(_aiSessions.value + session)
-        setActiveAiSession(session.id)
-    }
-
-    fun updateAiSession(session: AiChatSession) {
-        saveAiSessions(
-            _aiSessions.value.map {
-                if (it.id == session.id) session.copy(updatedAtMillis = System.currentTimeMillis())
-                else it
-            }
-        )
-    }
-
-    fun deleteAiSession(id: String) {
-        saveAiSessions(_aiSessions.value.filterNot { it.id == id })
-        clearAiSessionMessages(id)
-        if (_activeAiSessionId.value == id) {
-            setActiveAiSession(_aiSessions.value.firstOrNull()?.id ?: "")
-        }
-    }
-
-    fun setActiveAiSession(id: String) {
-        prefs.edit().putString(KEY_ACTIVE_AI_SESSION, id).apply()
-        _activeAiSessionId.value = id
-    }
-
-    private fun autoShareToJson(share: AiAutoShare): JSONObject = JSONObject().apply {
-        put("tasks", share.tasks)
-        put("study", share.study)
-        put("alerts", share.alerts)
-        put("goals", share.goals)
-        put("popups", share.popups)
-    }
-
-    private fun autoShareFromJson(o: JSONObject?): AiAutoShare {
-        if (o == null) return AiAutoShare()
-        return AiAutoShare(
-            tasks = o.optBoolean("tasks", true),
-            study = o.optBoolean("study", true),
-            alerts = o.optBoolean("alerts", false),
-            goals = o.optBoolean("goals", false),
-            popups = o.optBoolean("popups", false)
-        )
-    }
-
-    private fun loadAiSessions(): List<AiChatSession> {
-        val raw = prefs.getString(KEY_AI_SESSIONS, null) ?: return emptyList()
-        return try {
-            val array = JSONArray(raw)
-            val list = mutableListOf<AiChatSession>()
-            for (i in 0 until array.length()) {
-                val o = array.getJSONObject(i)
-                val title = o.optString("title", "")
-                if (title.isBlank()) continue
-                list.add(
-                    AiChatSession(
-                        id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
-                        title = title,
-                        model = o.optString("model", ""),
-                        autoShare = autoShareFromJson(o.optJSONObject("autoShare")),
-                        createdAtMillis = o.optLong("createdAtMillis", 0L),
-                        updatedAtMillis = o.optLong("updatedAtMillis", 0L)
-                    )
-                )
-            }
-            list
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
-
-    // ---- AI memory (v1.22.0) — v1.31.0: REMOVED. The shared bot memory
-    // is the one store now (see migrateAiMemoryToBotMemory); the old
-    // save/add/update/delete/loadAiMemory functions are gone. Callers use
-    // botMemory (ViewModel.aiMemory) and addBotMemory/updateBotMemory/
-    // deleteBotMemory instead.
-
-    /** The AI Chats system-prompt override (v1.31.0, editable in AI
-     * settings): blank means "use the default" ([AiPrompts.defaultBasePrompt]).
-     * Stored as one string; edits take effect from the next reply. */
-    private val _aiSystemPrompt =
-        MutableStateFlow(prefs.getString(KEY_AI_SYSTEM_PROMPT, "") ?: "")
-    val aiSystemPrompt: StateFlow<String> = _aiSystemPrompt.asStateFlow()
-
-    fun setAiSystemPrompt(prompt: String) {
-        prefs.edit().putString(KEY_AI_SYSTEM_PROMPT, prompt).apply()
-        _aiSystemPrompt.value = prompt
-    }
-
-    /** Back to the default prompt — clears the override. */
-    fun resetAiSystemPrompt() = setAiSystemPrompt("")
-
-    fun setAiEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_AI_ENABLED, enabled).apply()
-        _aiEnabled.value = enabled
-    }
-
-    fun setAiApiKey(key: String) {
-        prefs.edit().putString(KEY_AI_API_KEY, key.trim()).apply()
-        _aiApiKey.value = key.trim()
-    }
-
-    fun setAiModel(model: String) {
-        val cleaned = AiClient.normaliseModel(model)
-        prefs.edit().putString(KEY_AI_MODEL, cleaned).apply()
-        _aiModel.value = cleaned
-    }
-
     // ---- Calendar: cleared events ----
 
     fun clearCalendarEvent(key: String) {
@@ -1811,6 +1020,61 @@ class LauncherPreferences private constructor(context: Context) {
     fun setTheme(key: String) {
         prefs.edit().putString(KEY_THEME, key).apply()
         _themeKey.value = key
+    }
+
+    // ---- CSS wallpapers (v1.33.0) ----
+
+    fun setCssWallpaperSelection(selection: String) {
+        prefs.edit().putString(KEY_CSS_WALLPAPER_SELECTION, selection).apply()
+        _cssWallpaperSelection.value = selection
+    }
+
+    fun addCssWallpaper(wallpaper: CssWallpaper) {
+        saveCssWallpapers(_cssWallpapers.value.filterNot { it.id == wallpaper.id } + wallpaper)
+    }
+
+    fun deleteCssWallpaper(id: String) {
+        saveCssWallpapers(_cssWallpapers.value.filterNot { it.id == id })
+        if (_cssWallpaperSelection.value == id) setCssWallpaperSelection("")
+    }
+
+    private fun saveCssWallpapers(list: List<CssWallpaper>) {
+        val array = JSONArray()
+        for (w in list) {
+            array.put(JSONObject().apply {
+                put("id", w.id)
+                put("name", w.name)
+                put("css", w.css)
+                put("createdAtMillis", w.createdAtMillis)
+            })
+        }
+        prefs.edit().putString(KEY_CSS_WALLPAPERS, array.toString()).apply()
+        _cssWallpapers.value = list
+    }
+
+    private fun loadCssWallpapers(): List<CssWallpaper> {
+        val raw = prefs.getString(KEY_CSS_WALLPAPERS, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            val list = mutableListOf<CssWallpaper>()
+            for (i in 0 until array.length()) {
+                val o = array.getJSONObject(i)
+                val css = o.optString("css", "")
+                val name = o.optString("name", "").ifBlank { "Wallpaper" }
+                if (css.isBlank()) continue
+                list.add(
+                    CssWallpaper(
+                        id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+                        name = name,
+                        css = css,
+                        createdAtMillis = o.optLong("createdAtMillis", 0L)
+                    )
+                )
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     fun saveFavorites(list: List<String>) {
@@ -3163,6 +2427,9 @@ class LauncherPreferences private constructor(context: Context) {
                 val key = keys.next()
                 // The Now/Next strip left in v1.18.0: never restore its dead toggle.
                 if (key == LEGACY_NOW_NEXT_KEY) continue
+                // v1.33.0: removed-feature keys (bot/AI/notification texts/
+                // banners/countdowns/suggestion) are never restored.
+                if (key in REMOVED_FEATURE_KEYS) continue
                 when (val value = data.get(key)) {
                     is Boolean -> editor.putBoolean(key, value)
                     is Int -> editor.putInt(key, value)
@@ -3182,9 +2449,10 @@ class LauncherPreferences private constructor(context: Context) {
             // suggestion keys verbatim, so the migration runs forced here
             // even if it already ran once on this install.
             applyMigrationV129(force = true)
-            // v1.31.0: a restore can also re-insert old ai_memory rows —
-            // migrate them to bot memory too.
-            migrateAiMemoryToBotMemory(force = true)
+            // v1.33.0: a restore re-inserts the deleted bot/AI/notification-
+            // text keys too — purge them as well (the denylist above already
+            // skipped them; this also prunes removed apps from Favorites).
+            applyMigrationV133(force = true)
             reloadAll()
             true
         } catch (_: Exception) {
@@ -3243,35 +2511,25 @@ class LauncherPreferences private constructor(context: Context) {
         _focusMinutes.value = prefs.getInt(KEY_FOCUS_MINUTES, 0)
         // v1.29.0: countdowns and banners are gone — their data migrates
         // to Alerts in applyMigrationV129().
-        _aiMessages.value = loadAiMessages()
-        _aiSessions.value = loadAiSessions()
-        _activeAiSessionId.value = prefs.getString(KEY_ACTIVE_AI_SESSION, "") ?: ""
-        // v1.31.0: the old ai_memory store is gone (migrated to bot memory);
-        // the AI Chats prompt override reloads here instead.
-        _aiSystemPrompt.value = prefs.getString(KEY_AI_SYSTEM_PROMPT, "") ?: ""
-        _aiEnabled.value = prefs.getBoolean(KEY_AI_ENABLED, false)
-        _aiApiKey.value = prefs.getString(KEY_AI_API_KEY, "") ?: ""
-        _aiModel.value = prefs.getString(KEY_AI_MODEL, AiClient.DEFAULT_MODEL)
-            ?: AiClient.DEFAULT_MODEL
+        // v1.33.0: Auto Reply/AI Chats/Notification Texts are gone — their
+        // data is purged by applyMigrationV133(), nothing to reload.
+        _cleanupNote.value = prefs.getString(KEY_CLEANUP_NOTE, "") ?: ""
+        _cssWallpapers.value = loadCssWallpapers()
+        _cssWallpaperSelection.value =
+            prefs.getString(KEY_CSS_WALLPAPER_SELECTION, "") ?: ""
         _studyCourses.value = loadStudyCourses()
         _timeTable.value = loadTimeTable()
         _flashcardBank.value = loadFlashcardBank()
         _popupSettings.value = loadPopupSettings()
-        // v1.23.0: bot profiles, memory, logs, widget visibility and
-        // launcher aliases travel in a backup too. (Bot contact states have no
-        // StateFlow — they are read fresh from prefs on every message.)
-        // v1.24.0: the study menu is gone, so it is no longer reloaded.
-        _botProfiles.value = loadBotProfiles()
-        _botMemory.value = loadBotMemory()
-        _botLogs.value = loadBotLogs()
+        // v1.23.0: widget visibility travels in a backup too.
+        // (Bot profiles/memory/logs left in v1.33.0 — nothing to reload.)
         _widgetVisibility.value = loadWidgetVisibility()
         // v1.26.0: launcher aliases are gone (see the note above the
         // widget-visibility flow) — nothing to reload here.
-        // v1.25.0: Focus, AI-made content and notification texts travel too.
+        // v1.25.0: Focus travels too.
+        // (AI-made content and notification texts left in v1.33.0.)
         _focusPresets.value = loadFocusPresets()
         _focusSessions.value = loadFocusSessions()
-        _aiContents.value = loadAiContents()
-        _notificationTexts.value = loadNotificationTexts()
         // v1.28.0: the native Recharge / Expense data travels in a backup too.
         // (Smart App Suggestion left in v1.29.0 — nothing to reload.)
         _rechargeMembers.value = loadRechargeMembers()
@@ -3282,19 +2540,15 @@ class LauncherPreferences private constructor(context: Context) {
         /**
          * The single LauncherPreferences for this process (v1.32.0).
          * Before this, every caller built its own copy — the UI's
-         * [LauncherViewModel], the bot's [WhatsAppBotHandler]/[SmsBotReceiver]
-         * and every receiver/scheduler — each with its own in-memory
-         * StateFlows (_botLogs, _botMemory, _alerts, ...). The bot saved
-         * memory/logs/alerts to disk through its copy, but the UI copy's
-         * flows never updated (no SharedPreferences listener anywhere, and
-         * reloadAll() only runs after a backup import) — so logs/memory
-         * never appeared immediately, and after an update (fresh process)
-         * all old logs appeared at once. That is exactly the symptom the
-         * user reported for 5-7 versions: no keyword change could fix it,
-         * because the bug was two copies, not detection. Now everyone
-         * shares one instance, so a bot write updates the same flow
-         * objects the screens collect with collectAsState — logs, memory
-         * and alerts appear instantly, no restart needed.
+         * [LauncherViewModel] and every receiver/scheduler — each with its
+         * own in-memory StateFlows (_alerts, _tasks, ...). A write through
+         * one copy never updated another copy's flows (no
+         * SharedPreferences listener anywhere, and reloadAll() only runs
+         * after a backup import) — so a change saved outside the UI never
+         * appeared immediately. Now everyone shares one instance, so a
+         * write updates the same flow objects the screens collect with
+         * collectAsState — changes appear instantly, no restart needed.
+         * (v1.33.0: the Auto Reply bot that first exposed this bug is gone.)
          */
         @Volatile
         private var INSTANCE: LauncherPreferences? = null
@@ -3353,43 +2607,18 @@ class LauncherPreferences private constructor(context: Context) {
         private const val KEY_FOCUS_END = "today_focus_end"
         private const val KEY_FOCUS_MINUTES = "today_focus_minutes"
 
-        // v1.21.0: the AI chat and its settings. The API key
-        // is the user's own and never leaves the phone except in a request to
-        // Gemini — and it is written into a backup only because a backup is the
-        // user's own file.
-        private const val KEY_AI_CHAT = "ai_chat_history"
-        private const val KEY_AI_SESSIONS = "ai_chat_sessions"
-        private const val KEY_ACTIVE_AI_SESSION = "ai_active_session_id"
-        private const val KEY_AI_MEMORY = "ai_memory"
-        // v1.31.0: AI memory lives in the bot memory now (one store) — the
-        // ai_memory rows are migrated once (see migrateAiMemoryToBotMemory)
-        // and the key is never written again.
-        /** The AI Chats system-prompt override (v1.31.0): blank = default. */
-        private const val KEY_AI_SYSTEM_PROMPT = "ai_system_prompt_v131"
-        /** Guard for the one-time ai_memory -> bot memory migration. */
-        private const val KEY_AI_MEMORY_MIGRATED_V131 = "ai_memory_migrated_v131"
-        private const val KEY_AI_ENABLED = "ai_enabled"
-        private const val KEY_AI_API_KEY = "ai_api_key"
-        private const val KEY_AI_MODEL = "ai_model"
-
-        // v1.23.0: Auto-Reply Bot (SMS + WhatsApp), Home widget visibility and
-        // launcher aliases. All ride in a backup like the other bot/AI data.
-        // v1.24.0: the study menu key (bot_menu_v123) is no longer read, and
-        // bot_recent_v124 holds the duplicate-reply claims.
-        private const val KEY_BOT_PROFILES = "bot_profiles_v123"
-        private const val KEY_BOT_STATES = "bot_states_v123"
-        private const val KEY_BOT_MEMORY = "bot_memory_v123"
-        private const val KEY_BOT_LOGS = "bot_logs_v123"
-        private const val KEY_BOT_RECENT = "bot_recent_v124"
+        // v1.33.0: the AI chat keys are gone with Auto Reply + AI Chats
+        // (see REMOVED_FEATURE_KEYS below).
+        // v1.33.0: the Auto-Reply Bot keys are gone with the bot
+        // (see REMOVED_FEATURE_KEYS below). Home widget visibility stays.
         private const val KEY_WIDGET_VIS = "home_widget_visibility_v123"
         // v1.26.0: KEY_LAUNCHER_ALIASES ("launcher_aliases_v123") deleted
         // with the "Drawer Apps Entries" options in Settings > Widgets.
 
-        // v1.25.0: Focus presets/sessions, AI-made content and notification texts.
+        // v1.25.0: Focus presets/sessions. (AI-made content and
+        // notification texts left in v1.33.0 — see REMOVED_FEATURE_KEYS.)
         private const val KEY_FOCUS_PRESETS = "focus_presets_v125"
         private const val KEY_FOCUS_SESSIONS = "focus_sessions_v125"
-        private const val KEY_AI_CONTENTS = "ai_contents_v125"
-        private const val KEY_NOTIFICATION_TEXTS = "notification_texts_v125"
 
         // v1.28.0: the one-time WebView → native migration flag, the
         // forced-on Date/Time widget defaults, and the native Recharge /
@@ -3398,34 +2627,39 @@ class LauncherPreferences private constructor(context: Context) {
         // v1.29.0: Banners/Countdowns → Alerts, Smart Suggestion removal
         // and the "sms" bot purge (see applyMigrationV129).
         private const val KEY_MIGRATION_V129 = "migration_applied_v129"
-        // v1.30.0: the Pending approval list ("bot_pending_v129") is gone
-        // with auto-save — any leftover rows are dropped in init.
-        private const val KEY_PENDING_V129 = "bot_pending_v129"
+        // v1.33.0: Auto Reply/AI Chats + Notification Texts removal guard,
+        // the cleanup note, and the CSS wallpaper store.
+        private const val KEY_MIGRATION_V133 = "migration_applied_v133"
+        private const val KEY_CLEANUP_NOTE = "cleanup_note_v133"
+        private const val KEY_CSS_WALLPAPERS = "css_wallpapers_v133"
+        private const val KEY_CSS_WALLPAPER_SELECTION = "css_wallpaper_selection_v133"
+
+        /** Keys of features removed in v1.29.0–v1.33.0: never restored from a
+         * backup, purged by applyMigrationV133 on upgrade. Live-feature keys
+         * are never in this list. */
+        private val REMOVED_FEATURE_KEYS = listOf(
+            // v1.29.0: Banners, Countdowns, Smart Suggestion, WebApp leftovers.
+            "countdowns_data", "ai_banners_data", "ai_active_banner_id",
+            "ai_home_banner_ids", "ai_banner_notify",
+            "suggestion_mode_v127", "suggestion_windows_v127",
+            "suggestion_launches_v127", "suggestions_enabled_v128",
+            // v1.33.0: Auto Reply + AI Chats — bot data, AI key/model/prompt,
+            // chat history/sessions, AI-made content, old ai_memory.
+            "bot_profiles_v123", "bot_states_v123", "bot_memory_v123",
+            "bot_logs_v123", "bot_recent_v124", "bot_pending_v129",
+            "ai_chat_history", "ai_chat_sessions", "ai_active_session_id",
+            "ai_memory", "ai_memory_migrated_v131", "ai_system_prompt_v131",
+            "ai_enabled", "ai_api_key", "ai_model", "ai_contents_v125",
+            // v1.33.0: Notification Texts.
+            "notification_texts_v125"
+        )
         private const val KEY_WEBAPP_MIGRATION_DONE = "webapp_migration_done_v128"
         private const val KEY_WIDGET_DEFAULTS_V128 = "widget_defaults_applied_v128"
         private const val KEY_RECHARGE_MEMBERS = "recharge_members_v128"
         private const val KEY_EXPENSE_STATE = "expense_state_v128"
 
-        /** AI-made content cap (v1.25.0): only the newest blocks are kept. */
-        const val MAX_AI_CONTENTS = 100
-
         /** Focus session cap (v1.25.0): only the newest sessions are kept. */
         const val MAX_FOCUS_SESSIONS = 500
-
-        /** Bot memory and log caps (v1.23.0): only the newest entries are kept. */
-        const val MAX_BOT_MEMORY = 200
-        const val MAX_BOT_LOGS = 200
-
-        /** Duplicate-reply claims (v1.24.0): both fingerprints live 60s. */
-        private const val SENDER_CLAIM_WINDOW_MS = 60_000L
-        private const val MAX_BOT_RECENT_CLAIMS = 100
-
-        /** Guards [claimBotReply]: the SMS receiver and the notification
-         * listener run on different threads and must not both win a claim. */
-        private val claimLock = Any()
-
-        /** How much of the conversation is kept. Older turns fall off the top. */
-        const val MAX_AI_MESSAGES = 200
 
         /** A day holds at most three picks — enough to be doable, few enough to finish. */
         const val MAX_TODAY_PICKS = 3
