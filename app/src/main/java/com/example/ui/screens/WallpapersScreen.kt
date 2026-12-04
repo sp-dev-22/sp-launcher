@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -22,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,58 +31,44 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.example.data.model.CssWallpaper
-import com.example.data.model.CssWallpapers
 import com.example.data.model.ImageWallpaper
 import com.example.data.model.ImageWallpaperSource
 import com.example.data.model.ImageWallpapers
 import com.example.ui.LauncherViewModel
-import com.example.ui.theme.LauncherTheme
+import com.example.util.DownloadedWallpapers
+import java.io.File
 
 /**
- * Settings > Wallpapers: image wallpapers (v1.34.0, §17) and CSS
- * wallpapers (v1.33.0, §14).
- *
- * Image wallpapers — 16 bundled AI pictures, or any photo from the
- * gallery — show in BOTH light and dark mode, Android jaisa. CSS
- * wallpapers are just code (no image, no internet) and show only in
- * dark (night) mode. Only one wallpaper source is active at a time:
- * picking an image clears the CSS wallpaper, and picking a CSS
- * wallpaper clears the image (see LauncherViewModel).
+ * Settings > Wallpapers: image wallpapers (v1.34.0, §17) — 16 bundled
+ * AI pictures, or any photo from the gallery — shown in BOTH light and
+ * dark mode, Android jaisa. (v1.34.1: CSS wallpapers are gone — image
+ * wallpapers are the only wallpaper system now.)
  *
  * v1.34.0 fix: this screen's root Column now paints the theme
  * background — before, the page was transparent and the Settings
@@ -93,21 +80,19 @@ fun WallpapersScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    val clipboardManager = LocalClipboardManager.current
     val scrollState = rememberScrollState()
 
-    val selection by viewModel.cssWallpaperSelection.collectAsState()
-    val userWallpapers by viewModel.cssWallpapers.collectAsState()
-    val themeKey by viewModel.themeKey.collectAsState()
-    val currentTheme = LauncherTheme.fromKey(themeKey)
     // v1.34.0: image wallpaper selection ("" = none, "preset:<id>" or
     // "gallery:<uri>").
     val imageSelection by viewModel.imageWallpaperSelection.collectAsState()
     val imageSource = ImageWallpapers.resolve(imageSelection)
 
-    var showAdd by remember { mutableStateOf(false) }
-    var deleteId by remember { mutableStateOf<String?>(null) }
-    var showDemo by remember { mutableStateOf(false) }
+    // v1.34.1: website downloads — only the ones whose file is still on
+    // disk get tiles (a restored list with missing files shows nothing).
+    val downloadedWallpapers by viewModel.downloadedWallpapers.collectAsState()
+    val downloadingId by viewModel.downloadingWallpaperId.collectAsState()
+    val downloadedDir = DownloadedWallpapers.dir(context)
+    val downloadedFiles = DownloadedWallpapers.existingFilenames(context, downloadedWallpapers)
 
     fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
 
@@ -145,8 +130,6 @@ fun WallpapersScreen(
         }
     }
 
-    val active = CssWallpapers.resolve(selection, currentTheme.wallpaperId, userWallpapers)
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -171,8 +154,69 @@ fun WallpapersScreen(
         }
 
         Text(
-            text = "Image wallpaper — light aur dark mode dono me dikhta hai. CSS wallpaper sirf dark mode (night mode) me dikhta hai. Ek waqt par ek hi wallpaper lagta hai — image chunoge to CSS hat jayega, CSS chunoge to image hat jayega.",
+            text = "Image wallpaper — light aur dark mode dono me dikhta hai.",
             fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // ---- Wallpapers online (v1.34.1) ----
+        // The GitHub Pages gallery — same 16 pictures, full quality. Opens
+        // in the browser (same pattern as SupportScreen's Website link);
+        // the in-app download list below saves them into the launcher.
+        Text(
+            text = "Wallpapers online",
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                    openUri(
+                        context,
+                        Uri.parse(DownloadedWallpapers.WEBSITE_URL),
+                        "No browser found"
+                    )
+                },
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+            )
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Default.Image,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.size(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Website gallery kholein",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "sp-dev-22.github.io/wallpapers — full quality me dekhein",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Website se wallpaper download karke launcher me save kar sakte hain — neeche list se.",
+            fontSize = 11.sp,
             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
         )
 
@@ -197,7 +241,8 @@ fun WallpapersScreen(
                 row.forEach { tile ->
                     when (tile) {
                         is ImageTile.Preset -> ImagePresetTile(
-                            wallpaper = tile.wallpaper,
+                            model = tile.wallpaper.resId,
+                            name = tile.wallpaper.name,
                             selected = imageSource is ImageWallpaperSource.Preset &&
                                 imageSource.wallpaper.id == tile.wallpaper.id,
                             onClick = {
@@ -234,333 +279,136 @@ fun WallpapersScreen(
             Spacer(modifier = Modifier.height(8.dp))
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // ---- CSS wallpapers (v1.33.0) — dark mode only ----
-        Text(
-            text = "CSS wallpapers — sirf dark mode me",
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // ---- Mode: follow theme / none ----
-        Text(
-            text = "CSS wallpaper kaise chunein",
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        ModeRow(
-            selected = selection == CssWallpapers.SELECTION_FOLLOW_THEME,
-            title = "Theme ke saath",
-            subtitle = "Theme badalte hi wallpaper bhi badlega — ${currentTheme.label} theme ke saath ${currentTheme.label} wallpaper",
-            onClick = { viewModel.setCssWallpaperSelection(CssWallpapers.SELECTION_FOLLOW_THEME) },
-            testTag = "wallpaper_mode_follow_theme"
-        )
-        ModeRow(
-            selected = selection == CssWallpapers.SELECTION_NONE,
-            title = "Koi wallpaper nahi",
-            subtitle = "Saada background — wallpaper band",
-            onClick = { viewModel.setCssWallpaperSelection(CssWallpapers.SELECTION_NONE) },
-            testTag = "wallpaper_mode_none"
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // ---- Pre-set CSS wallpapers ----
-        Text(
-            text = "CSS pre-set wallpapers (${CssWallpapers.PRESET_WALLPAPERS.size})",
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        CssWallpapers.PRESET_WALLPAPERS.forEach { wallpaper ->
-            WallpaperCard(
-                wallpaper = wallpaper,
-                selected = active?.id == wallpaper.id,
-                onClick = { viewModel.setCssWallpaperSelection(wallpaper.id) },
-                onDelete = null,
-                testTag = "wallpaper_preset_${wallpaper.id}"
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-        }
-
-        // ---- User-added wallpapers ----
-        if (userWallpapers.isNotEmpty()) {
+        // ---- Downloaded wallpapers (v1.34.1) ----
+        // Website se download karke launcher me save kiye hue — tap karke
+        // lagayein, bilkul pre-sets ki tarah. Yehi auto wallpaper change
+        // ki pool me bhi aate hain (pre-sets ke saath).
+        if (downloadedFiles.isNotEmpty()) {
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Mere wallpapers (${userWallpapers.size})",
+                text = "Downloaded (${downloadedFiles.size})",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
             )
             Spacer(modifier = Modifier.height(8.dp))
-            userWallpapers.forEach { wallpaper ->
-                WallpaperCard(
-                    wallpaper = wallpaper,
-                    selected = active?.id == wallpaper.id,
-                    onClick = { viewModel.setCssWallpaperSelection(wallpaper.id) },
-                    onDelete = { deleteId = wallpaper.id },
-                    testTag = "wallpaper_user_${wallpaper.id}"
-                )
-                Spacer(modifier = Modifier.height(10.dp))
+            downloadedFiles.chunked(4).forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    row.forEach { filename ->
+                        val displayName =
+                            ImageWallpapers.byId(filename.removeSuffix(".jpg"))?.name ?: filename
+                        ImagePresetTile(
+                            model = File(downloadedDir, filename),
+                            name = displayName,
+                            selected = imageSource is ImageWallpaperSource.Downloaded &&
+                                imageSource.filename == filename,
+                            onClick = {
+                                viewModel.setImageWallpaperSelection(
+                                    ImageWallpapers.downloadedSelection(filename)
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    repeat(4 - row.size) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
             }
         }
 
+        // ---- Website se download karein (v1.34.1) ----
+        // Neeche wali list se koi bhi wallpaper download karke launcher me
+        // save karein. Download tabhi chalega jab website live ho — abhi
+        // GitHub Pages par deploy nahi hui hai, to fail hone par error
+        // toast dikhega, crash nahi hoga.
         Spacer(modifier = Modifier.height(8.dp))
-        Button(
-            onClick = { showAdd = true },
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("wallpaper_add_btn")
-        ) {
-            Text("Naya wallpaper add karein")
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // ---- Demo CSS: copy it, give it to an AI, paste the new CSS back ----
         Text(
-            text = "Naya wallpaper kaise banwayein",
+            text = "Website se download karein",
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold
         )
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "Neeche wala demo CSS copy karke kisi AI (jaise Muse, ChatGPT) ko do aur kaho: \"Isi format me ek naya wallpaper banao — theme: [Ocean/Pink/...], mood: [jaise raat ka samundar].\" AI ka diya CSS upar \"Naya wallpaper add karein\" se paste kar lo.",
-            fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
+            text = "Full quality JPG, launcher me save hota hai — internet chahiye.",
+            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
         )
-        Spacer(modifier = Modifier.height(10.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedButton(
-                onClick = {
-                    clipboardManager.setText(AnnotatedString(CssWallpapers.DEMO_WALLPAPER_CSS))
-                    toast("Demo CSS copy ho gaya")
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("wallpaper_demo_copy_btn")
-            ) {
-                Icon(Icons.Default.ContentCopy, contentDescription = null)
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Demo CSS copy karein")
-            }
-            OutlinedButton(
-                onClick = { showDemo = !showDemo },
-                modifier = Modifier.testTag("wallpaper_demo_show_btn")
-            ) {
-                Text(if (showDemo) "Chhupayein" else "Dekhein")
-            }
-        }
-        if (showDemo) {
-            Spacer(modifier = Modifier.height(10.dp))
-            Box(
+        Spacer(modifier = Modifier.height(8.dp))
+        ImageWallpapers.PRESET_WALLPAPERS.forEach { wallpaper ->
+            val filename = DownloadedWallpapers.filename(wallpaper.id)
+            val isDownloaded = downloadedFiles.contains(filename)
+            val isDownloading = downloadingId == wallpaper.id
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(220.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                    .padding(12.dp)
-                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 4.dp)
+                    .clickable(enabled = isDownloaded) {
+                        viewModel.setImageWallpaperSelection(
+                            ImageWallpapers.downloadedSelection(filename)
+                        )
+                        toast("Wallpaper lag gaya")
+                    },
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = CssWallpapers.DEMO_WALLPAPER_CSS,
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = wallpaper.name,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = if (isDownloaded) "Saved — tap karke lagayein"
+                        else "sp-dev-22.github.io/wallpapers",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                    )
+                }
+                when {
+                    isDownloading -> CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp
+                    )
+                    isDownloaded -> {
+                        Text(
+                            text = "Saved",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium
+                        )
+                        IconButton(onClick = {
+                            if (!viewModel.shareDownloadedWallpaper(filename)) {
+                                toast("Share nahi ho paya")
+                            }
+                        }) {
+                            Icon(Icons.Default.Share, contentDescription = "Share")
+                        }
+                    }
+                    else -> Button(onClick = {
+                        viewModel.downloadWebsiteWallpaper(wallpaper) { ok ->
+                            toast(
+                                if (ok) "Download ho gaya — Downloaded me dekhiye"
+                                else "Download nahi hua — website abhi live nahi hai ya internet check karein"
+                            )
+                        }
+                    }) {
+                        Icon(
+                            Icons.Default.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.size(4.dp))
+                        Text(text = "Download", fontSize = 12.sp)
+                    }
+                }
             }
         }
 
         Spacer(modifier = Modifier.height(36.dp))
     }
-
-    // ---- Add a wallpaper ----
-    if (showAdd) {
-        AddWallpaperDialog(
-            onDismiss = { showAdd = false },
-            onSave = { name, css ->
-                val error = CssWallpapers.validateCss(css)
-                if (error != null) return@AddWallpaperDialog error
-                val wallpaper = CssWallpaper(
-                    id = java.util.UUID.randomUUID().toString(),
-                    name = name.ifBlank { "Mera wallpaper" },
-                    css = css.trim(),
-                    createdAtMillis = System.currentTimeMillis()
-                )
-                viewModel.addCssWallpaper(wallpaper)
-                viewModel.setCssWallpaperSelection(wallpaper.id)
-                toast("Wallpaper add ho gaya")
-                showAdd = false
-                null
-            }
-        )
-    }
-
-    // ---- Delete a user-added wallpaper ----
-    deleteId?.let { id ->
-        val wallpaper = userWallpapers.firstOrNull { it.id == id }
-        AlertDialog(
-            onDismissRequest = { deleteId = null },
-            title = { Text("Wallpaper delete karein?") },
-            text = { Text("\"${wallpaper?.name ?: ""}\" hamesha ke liye delete ho jayega.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.deleteCssWallpaper(id)
-                    deleteId = null
-                    toast("Wallpaper delete ho gaya")
-                }) { Text("Delete") }
-            },
-            dismissButton = {
-                TextButton(onClick = { deleteId = null }) { Text("Cancel") }
-            }
-        )
-    }
-}
-
-@Composable
-private fun ModeRow(
-    selected: Boolean,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit,
-    testTag: String
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable { onClick() }
-            .padding(vertical = 6.dp)
-            .testTag(testTag),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        RadioButton(selected = selected, onClick = onClick)
-        Spacer(modifier = Modifier.width(8.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            Text(
-                text = subtitle,
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
-            )
-        }
-    }
-}
-
-@Composable
-private fun WallpaperCard(
-    wallpaper: CssWallpaper,
-    selected: Boolean,
-    onClick: () -> Unit,
-    onDelete: (() -> Unit)?,
-    testTag: String
-) {
-    val shades = remember(wallpaper.css) { CssWallpapers.parseShades(wallpaper.css) }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .border(
-                width = if (selected) 2.dp else 1.dp,
-                color = if (selected) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                shape = RoundedCornerShape(12.dp)
-            )
-            .clickable { onClick() }
-            .padding(10.dp)
-            .testTag(testTag)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(64.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(Brush.linearGradient(colors = shades))
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = wallpaper.name, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                if (selected) {
-                    Text(
-                        text = "Selected hai",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-            if (selected) {
-                Icon(
-                    Icons.Default.Check,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
-            if (onDelete != null) {
-                IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Default.Delete, contentDescription = "Delete")
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AddWallpaperDialog(
-    onDismiss: () -> Unit,
-    /** Returns the error to show, or null when the wallpaper was saved. */
-    onSave: (name: String, css: String) -> String?
-) {
-    var name by remember { mutableStateOf("") }
-    var css by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Naya wallpaper") },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Naam") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("wallpaper_add_name")
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = css,
-                    onValueChange = { css = it; error = null },
-                    label = { Text("CSS paste karein") },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(220.dp)
-                        .testTag("wallpaper_add_css")
-                )
-                if (error != null) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = error!!,
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                error = onSave(name, css)
-            }) { Text("Save") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        }
-    )
 }
 
 /**
@@ -575,7 +423,9 @@ private sealed interface ImageTile {
 
 @Composable
 private fun ImagePresetTile(
-    wallpaper: ImageWallpaper,
+    /** A drawable id (bundled pre-set) or a File (downloaded wallpaper). */
+    model: Any,
+    name: String,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -595,8 +445,8 @@ private fun ImagePresetTile(
                 .clickable { onClick() }
         ) {
             AsyncImage(
-                model = wallpaper.resId,
-                contentDescription = wallpaper.name,
+                model = model,
+                contentDescription = name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
@@ -606,7 +456,7 @@ private fun ImagePresetTile(
         }
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = wallpaper.name,
+            text = name,
             fontSize = 10.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -689,5 +539,18 @@ private fun BoxScope.ImageTileCheckBadge() {
             tint = MaterialTheme.colorScheme.onPrimary,
             modifier = Modifier.size(14.dp)
         )
+    }
+}
+
+/** Opens a link in the browser — same pattern as SupportScreen's openUri. */
+private fun openUri(context: Context, uri: Uri, failure: String) {
+    try {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, failure, Toast.LENGTH_SHORT).show()
+    } catch (_: Exception) {
+        Toast.makeText(context, failure, Toast.LENGTH_SHORT).show()
     }
 }

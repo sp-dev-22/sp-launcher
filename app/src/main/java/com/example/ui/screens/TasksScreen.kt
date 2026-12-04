@@ -47,7 +47,6 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.RepeatRule
 import com.example.data.model.TaskItem
 import com.example.data.model.TaskPriority
-import com.example.data.repository.LauncherPreferences
 import com.example.ui.components.ChoiceChip
 import com.example.ui.components.ExactAlarmHint
 import com.example.ui.components.formatDateTime
@@ -69,10 +68,11 @@ fun TasksScreen(
     onEditTaskItem: (TaskItem) -> Unit,
     onMoveTask: (String, Int) -> Unit,
     onToggleTask: (String) -> Unit,
-    // Aaj ka Task (v1.19.4): the same picks the Home card shows, editable here.
+    // Aaj ka Task (v1.19.4): the same picks the reward/streak rules use,
+    // toggled per task with the "Aaj" pill below. v1.34.1: the "AAJ KA TASK"
+    // strip and the picker are gone; the pill is the only way to pick now.
     todayPicks: List<String> = emptyList(),
     onToggleTodayPick: (String) -> Unit = {},
-    onOpenTodayPicker: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -110,13 +110,6 @@ fun TasksScreen(
                 text = "Things to do, with due dates and reminders. Tap the circle to tick one off.",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
-            )
-
-            // Aaj ki Checklist (v1.19.4): today's 1-3 picks, managed from this list too.
-            TodayHeader(
-                tasks = tasks,
-                todayPicks = todayPicks,
-                onOpenTodayPicker = onOpenTodayPicker
             )
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -357,70 +350,6 @@ private fun TaskEditDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
-}
-
-/**
- * The "Aaj ka Task" strip at the top of the Tasks screen (v1.19.4).
- *
- * It says what today holds and offers the same picker Home uses — one source of
- * truth, two doors. The per-task "Aaj" pill below adds or removes a task without
- * opening the sheet at all.
- */
-@Composable
-private fun TodayHeader(
-    tasks: List<TaskItem>,
-    todayPicks: List<String>,
-    onOpenTodayPicker: () -> Unit
-) {
-    val picked = tasks.filter { it.id in todayPicks }
-    val done = picked.count { it.isCompleted }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 12.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(horizontal = 14.dp, vertical = 10.dp)
-            .testTag("tasks_today_header")
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "AAJ KA TASK",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp
-                ),
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = if (picked.isEmpty()) "Chuno" else "Badlo",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable { onOpenTodayPicker() }
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                    .testTag("tasks_today_pick_btn")
-            )
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = when {
-                picked.isEmpty() -> "Aaj ke 1 se 3 task chuno — neeche kisi bhi task par \"Aaj\" dabao."
-                picked.size >= LauncherPreferences.MAX_TODAY_PICKS ->
-                    "Aaj $done/${picked.size} pure. Teen se zyada nahi — teen kaafi hain."
-                else -> "Aaj $done/${picked.size} pure. Ek aur add kar sakte ho."
-            },
-            fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
-        )
-    }
 }
 
 /** The small "Aaj" pill on each task row: on = picked for today. */

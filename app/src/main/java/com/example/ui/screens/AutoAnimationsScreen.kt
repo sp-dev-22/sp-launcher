@@ -53,6 +53,8 @@ fun AutoAnimationsScreen(
     onToggleAutoNight: (Boolean) -> Unit,
     onSetNightWindow: (Int, Int) -> Unit,
     onSetAutoThemeMode: (String) -> Unit,
+    autoWallpaperMode: String,
+    onSetAutoWallpaperMode: (String) -> Unit,
     diwaliAnimationsEnabled: Boolean = false,
     onToggleDiwaliAnimations: (Boolean) -> Unit = {},
     onBack: () -> Unit
@@ -122,6 +124,28 @@ fun AutoAnimationsScreen(
                 OptionChip("Off", autoThemeMode == "off") { onSetAutoThemeMode("off") }
                 OptionChip("Every 1 hour", autoThemeMode == "hour") { onSetAutoThemeMode("hour") }
                 OptionChip("Every 1 day", autoThemeMode == "day") { onSetAutoThemeMode("day") }
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
+
+            // ---- Auto wallpaper change (v1.34.1) ----
+            // Same Off / hour / day choice as the theme, but on its own clock
+            // (user chose "Alag se"). Steps through the 16 pre-sets + website
+            // downloads saved in the launcher, in order — gallery picks never
+            // rotate (FINAL pool decision, 2026-12-04 15:55 IST).
+            SectionTitle("AUTO CHANGE WALLPAPER")
+
+            Text(
+                text = "Steps through the 16 pre-sets and the website wallpapers you " +
+                    "downloaded, one at a time. Gallery picks are never in the rotation.",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OptionChip("Off", autoWallpaperMode == "off", tagPrefix = "option_chip_wallpaper") { onSetAutoWallpaperMode("off") }
+                OptionChip("Every 1 hour", autoWallpaperMode == "hour", tagPrefix = "option_chip_wallpaper") { onSetAutoWallpaperMode("hour") }
+                OptionChip("Every 1 day", autoWallpaperMode == "day", tagPrefix = "option_chip_wallpaper") { onSetAutoWallpaperMode("day") }
             }
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
@@ -217,7 +241,7 @@ private fun TimeRow(label: String, minutes: Int, onPick: (Int) -> Unit) {
 }
 
 @Composable
-private fun OptionChip(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun OptionChip(label: String, selected: Boolean, tagPrefix: String = "option_chip", onClick: () -> Unit) {
     val bg = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
     val fg = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
     Box(
@@ -226,7 +250,7 @@ private fun OptionChip(label: String, selected: Boolean, onClick: () -> Unit) {
             .background(bg)
             .clickable { onClick() }
             .padding(horizontal = 14.dp, vertical = 7.dp)
-            .testTag("option_chip_$label")
+            .testTag("${tagPrefix}_$label")
     ) {
         Text(text = label, fontSize = 12.sp, color = fg, fontWeight = FontWeight.Medium)
     }

@@ -87,18 +87,11 @@ fun HomeScreen(
     showSearchBar: Boolean = true,
     onOpenSearch: (autoVoice: Boolean) -> Unit = {},
     showDiwaliAnimations: Boolean = false,
-    // Aaj ka Task (v1.19.4) is no longer a Home widget (v1.22.0): the picks,
-    // streak and focus timer still live in the ViewModel/preferences, but Home
-    // shows the 7-day Progress Bars instead. Kept as params so nothing that
-    // still reads them breaks.
-    todayPicks: List<TaskItem> = emptyList(),
-    todayStreak: Int = 0,
-    todayBestStreak: Int = 0,
-    focusTaskId: String? = null,
-    focusEndsAtMillis: Long? = null,
-    onOpenTodayPicker: () -> Unit = {},
-    onStartFocus: (String, Int) -> Unit = { _, _ -> },
-    onStopFocus: () -> Unit = {},
+    // v1.34.1: the "Aaj ka Task" Home card is gone (the picker and its
+    // morning/evening nudges went with it). The picks, streak and focus timer
+    // still live in the ViewModel/preferences — the Tasks screen "Aaj" pill,
+    // the reward and the focus-done alarm still use them — but Home shows
+    // the 7-day Progress Bars instead, so these params are gone too.
     // v1.22.0: the 7-day progress week (today ± 3 days).
     weekProgress: List<ProgressCalc.ProgressDay> = emptyList(),
     onOpenStudyPopups: () -> Unit = {},

@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +40,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -79,19 +82,21 @@ import com.example.data.model.LauncherApps
  * v1.28.0: the two HTML apps are native now. Settings > Widgets is gone
  * — each app's Home widget is toggled from its own ⋮ menu instead — and
  * the AI Assistant settings left the Settings tab too (they open from
- * the Ai Chats ⋮ menu). The Settings tab holds exactly nine launcher
- * settings: Themes, Wallpapers, Automatics, Notification badges,
- * Favorites, Backup & Restore, Support the developer, Set Default
+ * the Ai Chats ⋮ menu). The Settings tab holds exactly ten launcher
+ * settings: Themes, Wallpapers, Automatics, Clock & Date, Notification
+ * badges, Favorites, Backup & Restore, Support the developer, Set Default
  * Launcher, What's New.
  * v1.29.0: Banners removed (migrated to Alerts) and Countdowns merged
  * into Alerts, so the Apps tab holds eleven apps until the QR Scanner
  * joins as the twelfth; Smart Suggestions removed entirely.
+ * v1.34.1: Clock & Date is back in the Settings tab — its controls were
+ * orphaned when Settings > Widgets went in v1.28.0.
  */
 @Composable
 fun SettingsScreen(
     isDarkTheme: Boolean,
     onOpenThemes: () -> Unit,
-    // v1.33.0: CSS wallpapers (Settings > Wallpapers).
+    // v1.34.0: image wallpapers (Settings > Wallpapers).
     onOpenWallpapers: () -> Unit = {},
     onOpenAutoAnimations: () -> Unit,
     onOpenStudyManager: () -> Unit,
@@ -127,6 +132,15 @@ fun SettingsScreen(
     backupWarning: String? = null,
     badgesEnabled: Boolean = false,
     onOpenBadgeSettings: () -> Unit = {},
+    // v1.34.1: Clock & Date controls are back (Settings > Widgets went in
+    // v1.28.0 and orphaned them). Defaults unchanged: Time ON, Date ON,
+    // date tap opens the in-app Calendar.
+    showTime: Boolean = true,
+    showDate: Boolean = true,
+    dateOpensSystem: Boolean = false,
+    onToggleShowTime: (Boolean) -> Unit = {},
+    onToggleShowDate: (Boolean) -> Unit = {},
+    onSetDateOpensSystem: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
@@ -217,11 +231,11 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Wallpapers (v1.33.0 CSS, v1.34.0 images): image ya CSS
-                // wallpaper — kisi bhi theme ke saath, gallery se bhi chuno.
+                // Wallpapers (v1.34.0 images): image wallpaper — kisi bhi
+                // theme ke saath, gallery se bhi chuno.
                 SettingsItemRow(
                     title = "Wallpapers",
-                    subtitle = "Image + CSS wallpaper — theme se alag, gallery se bhi chuno",
+                    subtitle = "Image wallpaper — theme se alag, gallery se bhi chuno",
                     icon = {
                         Icon(
                             imageVector = Icons.Default.Image,
@@ -251,6 +265,75 @@ fun SettingsScreen(
                     onClick = onOpenAutoAnimations,
                     testTag = "settings_auto_animations"
                 )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Clock & Date (v1.34.1): the Time/Date widget controls,
+                // orphaned when Settings > Widgets went in v1.28.0.
+                // Defaults are unchanged — Time ON, Date ON, date tap
+                // opens the in-app Calendar.
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .testTag("settings_clock_date"),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    ),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+                        Text(
+                            text = "Clock & Date",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = "Home screen par ghadi aur date dikhayein, aur date par tap karne se kya khule",
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        ClockDateSwitchRow(
+                            title = "Show Clock",
+                            subtitle = "Home par ghadi dikhayein",
+                            checked = showTime,
+                            onCheckedChange = onToggleShowTime,
+                            testTag = "settings_show_clock"
+                        )
+                        ClockDateSwitchRow(
+                            title = "Show Date",
+                            subtitle = "Home par date dikhayein",
+                            checked = showDate,
+                            onCheckedChange = onToggleShowDate,
+                            testTag = "settings_show_date"
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Date par tap karne se khule",
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f)
+                        )
+                        ClockDateOptionRow(
+                            selected = !dateOpensSystem,
+                            title = "In-app Calendar",
+                            subtitle = "Launcher ke andar wala calendar",
+                            onClick = { onSetDateOpensSystem(false) },
+                            testTag = "settings_date_in_app"
+                        )
+                        ClockDateOptionRow(
+                            selected = dateOpensSystem,
+                            title = "System Calendar",
+                            subtitle = "Phone ka calendar app",
+                            onClick = { onSetDateOpensSystem(true) },
+                            testTag = "settings_date_system"
+                        )
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -740,6 +823,69 @@ private fun SettingsItemRow(
                     )
                 }
             }
+        }
+    }
+}
+
+// v1.34.1: Clock & Date section rows — same Switch pattern as
+// AutoAnimationsScreen's SwitchRow, same radio pattern as the old
+// Wallpapers screen's mode rows.
+@Composable
+private fun ClockDateSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text = subtitle,
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.testTag(testTag)
+        )
+    }
+}
+
+@Composable
+private fun ClockDateOptionRow(
+    selected: Boolean,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { onClick() }
+            .padding(vertical = 6.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(selected = selected, onClick = onClick)
+        Spacer(modifier = Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(
+                text = subtitle,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+            )
         }
     }
 }
