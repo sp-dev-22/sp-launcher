@@ -1,7 +1,5 @@
 package com.example.ui.components
 
-import android.app.TimePickerDialog
-import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,13 +26,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.LauncherTheme
-import com.example.ui.theme.previewColorFor
+import com.example.ui.theme.shadesFor
 
 /**
  * The palette picker only.
@@ -96,12 +93,33 @@ fun ThemesSheet(
                         .testTag("theme_option_${theme.key}"),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(previewColorFor(theme, isDarkTheme))
-                    )
+                    // v1.33.0: the theme's three shades — Dark, Lite, Lighter —
+                    // as three small dots, so the whole colour system is visible
+                    // before picking it.
+                    val shades = shadesFor(theme)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .background(shades.dark)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .background(shades.lite)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .background(shades.lighter)
+                        )
+                    }
                     Spacer(modifier = Modifier.width(14.dp))
                     Text(
                         text = theme.label,

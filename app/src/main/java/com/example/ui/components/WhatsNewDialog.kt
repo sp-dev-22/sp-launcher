@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun WhatsNewDialog(
     versionName: String,
+    cleanupNote: String? = null,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
@@ -41,9 +42,18 @@ fun WhatsNewDialog(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                WHAT_S_NEW_1_32_0.forEach { line ->
+                WHAT_S_NEW_1_33_0.forEach { line ->
                     Text("- $line", fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(4.dp))
+                }
+                // v1.33.0: what the upgrade cleanup removed, if anything.
+                if (!cleanupNote.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        cleanupNote,
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                    )
                 }
             }
         },
@@ -67,6 +77,14 @@ private val WHAT_S_NEW_1_21_0 = listOf(
     "AI setup: chat me hi likho \"ek countdown banao\" ya \"5 flashcards banao\" — app khud bana deta hai: countdown Home par, cards Study Popups me, banner Home par.",
     "Model ka naam preset se chuno ya khud likho (gemini-2.5-flash / gemini-2.5-pro). \"Test connection\" se key turant check ho jaati hai.",
     "Internet sirf AI ke liye hai. Jab tak AI on na karo, app bilkul offline rehta hai — key aur chat sirf is phone me."
+)
+
+private val WHAT_S_NEW_1_33_0 = listOf(
+    "Auto Reply + AI Chats poori tarah hat gaye — apps, bot, bot data (memory, logs, AI key, chat history) sab gaya. Update par purana bot/AI data khud delete ho jata hai; purane backup se bhi wapas nahi aata",
+    "Notification Texts hat gaya — notifications ab seedha message dikhati hain, waise hi aati hain. Badges waise hi kaam karte hain",
+    "Har theme ab poori colour system hai — Dark, Lite, Lighter, pehle se gehre; theme badalte hi wallpaper aur text colour bhi badalte hain",
+    "CSS Wallpapers aa gaye (Settings > Wallpapers): 8 pre-set wallpapers, kisi bhi theme ke saath koi bhi wallpaper; demo CSS se AI se naya banwakar apna bhi add karo. Wallpaper sirf dark mode me dikhta hai",
+    "Latest versions: AGP 9.5.3, Kotlin 2.5.0, Compose BOM 2026.11.01, Android 17 tak support; minSdk 24 hi hai, Android 12 Go phone par waise hi chalega"
 )
 
 private val WHAT_S_NEW_1_32_0 = listOf(
