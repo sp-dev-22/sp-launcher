@@ -38,10 +38,10 @@ import com.example.data.model.StudyDueItem
 import com.example.data.model.TaskItem
 import com.example.data.model.GoalItem
 import com.example.data.model.ComedyMovie
-import com.example.data.model.CssWallpaper
-import com.example.data.model.CssWallpapers
 import com.example.data.model.ComedyMovies
 import com.example.data.model.allClassRefs
+import com.example.data.model.ImageWallpaper
+import com.example.data.model.ImageWallpapers
 import com.example.data.repository.AppRepository
 import com.example.data.repository.AssistantRepository
 import com.example.data.repository.LauncherPreferences
@@ -61,7 +61,7 @@ import com.example.util.ProgressCalc
 import com.example.util.AutoBackup
 import com.example.util.BackupSupport
 import com.example.util.CardFileParser
-import com.example.util.DailyFocus
+import com.example.util.DownloadedWallpapers
 import com.example.util.GoalProgress
 import com.example.util.ShareApp
 import com.example.util.TimeTablePlanner
@@ -282,72 +282,75 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val showStudyDue = preferences.showStudyDue
     val themeKey = preferences.themeKey
 
-    // v1.33.0: CSS wallpapers (Settings > Wallpapers) + the v1.33.0 cleanup
-    // note (what the upgrade removed — shown in the What's New popup).
-    val cssWallpapers = preferences.cssWallpapers
-    val cssWallpaperSelection = preferences.cssWallpaperSelection
+    // v1.33.0: the cleanup note (what the upgrade removed — shown in the
+    // What's New popup).
     val cleanupNote = preferences.cleanupNote
 
-    // v1.34.0: image wallpapers (Settings > Wallpapers) — one wallpaper
-    // source at a time (see the setters below).
+    // v1.34.0: image wallpapers (Settings > Wallpapers) — the only
+    // wallpaper system since v1.34.1 (CSS wallpapers are gone).
     val imageWallpaperSelection = preferences.imageWallpaperSelection
 
     /**
-     * Picks a CSS wallpaper. Any CSS choice — a wallpaper, follow-theme
-     * (""), or "none" — means the CSS side decides, so the image
-     * wallpaper goes off. Only one wallpaper source is active at a time.
-     */
-    fun setCssWallpaperSelection(selection: String) {
-        preferences.setCssWallpaperSelection(selection)
-        preferences.setImageWallpaperSelection("")
-    }
-
-    /**
      * Picks an image wallpaper ("" = none, "preset:<id>" or
-     * "gallery:<uri>"). Any image choice clears the CSS wallpaper
-     * (sets it to "none") — only one wallpaper source is active at a time.
-     * Clearing the image ("") leaves the CSS choice alone (it is already
-     * "none" from when the image was picked), so the background goes plain.
+     * "gallery:<uri>"). Clearing the image ("") leaves the background
+     * plain.
      */
     fun setImageWallpaperSelection(selection: String) {
         preferences.setImageWallpaperSelection(selection)
-        if (selection.isNotBlank()) {
-            preferences.setCssWallpaperSelection(CssWallpapers.SELECTION_NONE)
+    }
+
+    // v1.34.1: website wallpapers downloaded into the launcher
+    // (filesDir/wallpapers/, recorded in preferences).
+    val downloadedWallpapers = preferences.downloadedWallpapers
+
+    /** The id of the wallpaper currently downloading, or null when idle. */
+    private val _downloadingWallpaperId = MutableStateFlow<String?>(null)
+    val downloadingWallpaperId: StateFlow<String?> = _downloadingWallpaperId.asStateFlow()
+
+    /**
+     * Downloads one website wallpaper (full JPG from
+     * sp-dev-22.github.io/wallpapers/images/) and records it, so it shows
+     * in the Downloaded section and joins the auto rotation pool.
+     * [onResult] runs on the main thread with true on success; on failure
+     * (no network, or the site not live yet — it 404s until deployment)
+     * nothing is recorded and the screen shows an error toast instead.
+     * A second tap while one download runs is ignored.
+     */
+    fun downloadWebsiteWallpaper(wallpaper: ImageWallpaper, onResult: (Boolean) -> Unit) {
+        if (_downloadingWallpaperId.value != null) return
+        _downloadingWallpaperId.value = wallpaper.id
+        viewModelScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                DownloadedWallpapers.download(getApplication(), wallpaper.id)
+            }
+            _downloadingWallpaperId.value = null
+            if (file != null) {
+                preferences.addDownloadedWallpaper(file.name)
+                onResult(true)
+            } else {
+                onResult(false)
+            }
         }
     }
 
-    fun addCssWallpaper(wallpaper: CssWallpaper) = preferences.addCssWallpaper(wallpaper)
+    /** Shares a downloaded wallpaper JPG through the system share sheet. */
+    fun shareDownloadedWallpaper(filename: String): Boolean {
+        val context = getApplication<Application>()
+        return DownloadedWallpapers.share(context, DownloadedWallpapers.file(context, filename))
+    }
 
-    fun deleteCssWallpaper(id: String) = preferences.deleteCssWallpaper(id)
     val alerts = preferences.alerts
     val tasks = preferences.tasks
 
-    // ---- Aaj ka Task (v1.19.4): today's picks, the streak and the focus timer.
+    // ---- Aaj ka Task (v1.19.4): today's picks and the focus timer.
     // The picks are task ids only, resolved against the same task list the Tasks
-    // screen uses, so there is exactly one copy of every task. ----
+    // screen uses, so there is exactly one copy of every task.
+    // v1.34.1: the morning picker sheet is gone, so the picker state
+    // (showTodayPicker) and the bulk-pick setter (setTodayPicks) went with it;
+    // the per-task pill (toggleTodayPick) is the only way to pick now. The
+    // Home card is gone too, so the resolved pick list, the streak flows and
+    // the focus exposures that only Home read are gone as well.
     val todayPicks = preferences.todayPicks
-    val streakBest = preferences.streakBest
-    val focusTaskId = preferences.focusTaskId
-    val focusEndsAtMillis = preferences.focusEndsAtMillis
-
-    /** Today's picks as live tasks, in pick order. A deleted task simply drops out. */
-    val todayPickTasks: StateFlow<List<TaskItem>> =
-        combine(preferences.todayPicks, preferences.tasks) { ids, taskList ->
-            ids.mapNotNull { id -> taskList.firstOrNull { it.id == id } }
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    /** The streak to show: a broken streak reads 0, while the best record is kept. */
-    val todayStreak: StateFlow<Int> =
-        combine(preferences.streakCount, preferences.streakLastDay) { count, lastDay ->
-            DailyFocus.effectiveStreak(
-                lastCompletedDay = lastDay,
-                streak = count,
-                today = DailyFocus.dayKey(System.currentTimeMillis())
-            )
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
-
-    private val _showTodayPicker = MutableStateFlow(false)
-    val showTodayPicker: StateFlow<Boolean> = _showTodayPicker.asStateFlow()
 
     /** The film just unlocked by a pure task; null when no reward screen is up. */
     private val _unlockedReward = MutableStateFlow<ComedyMovie?>(null)
@@ -602,8 +605,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         // v1.30.0: the daily Recharge validity check (KEEP — already
         // enqueued work is left alone, so this is a no-op after the first run).
         RechargeValidityWorker.enqueue(getApplication())
-        // Aaj ka Task (v1.19.4): arm today's morning and evening nudges.
-        TodayReminderScheduler.reschedule(application)
+        // v1.34.1: the "Aaj ka Task" morning/evening nudges are gone, so there
+        // is nothing to arm here — the focus timer arms its own alarm when it starts.
         // What's New popup (v1.17.0): show it once when the app was updated.
         checkWhatsNew()
         // Notification badges (v1.18.0): is the listener granted?
@@ -876,6 +879,55 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         preferences.setLastAutoThemeMillis(System.currentTimeMillis())
     }
 
+    // ---- Wallpaper rotation (v1.34.1) — mirrors the theme rotation above,
+    // but on its own clock (user chose "Alag se"). Default off. ----
+
+    val autoWallpaperMode = preferences.autoWallpaperMode
+
+    fun setAutoWallpaperMode(mode: String) {
+        preferences.setAutoWallpaperMode(mode)
+        // Switching rotation on steps to the next wallpaper straight away, so the change is
+        // visible at once — same reason as the theme rotation.
+        if (mode != "off") advanceAutoWallpaper()
+    }
+
+    /**
+     * Steps the wallpaper forward once an hour or once a day, depending on the chosen mode.
+     * Does nothing when rotation is off. The pool is the 16 pre-sets plus the website
+     * downloads saved in the launcher (see ImageWallpapers.autoRotationPool) — gallery
+     * picks never rotate (FINAL pool decision, 2026-12-04 15:55 IST).
+     *
+     * The step is measured from the last actual change, not read off the clock — same
+     * as refreshAutoTheme.
+     */
+    fun refreshAutoWallpaper() {
+        val mode = preferences.autoWallpaperMode.value
+        if (mode == "off") return
+        val intervalMillis = if (mode == "hour") 3_600_000L else 86_400_000L
+        val last = preferences.lastAutoWallpaperMillis()
+        if (last == 0L) {
+            preferences.setLastAutoWallpaperMillis(System.currentTimeMillis())
+            return
+        }
+        if (System.currentTimeMillis() - last >= intervalMillis) advanceAutoWallpaper()
+    }
+
+    /** Moves to the pool entry after the current wallpaper, and stamps the change. */
+    private fun advanceAutoWallpaper() {
+        val context = getApplication<Application>()
+        val pool = ImageWallpapers.autoRotationPool(
+            DownloadedWallpapers.existingFilenames(context, preferences.downloadedWallpapers.value)
+        )
+        // One entry (or none) means there is nothing to step to.
+        if (pool.size <= 1) return
+        val index = pool.indexOf(preferences.imageWallpaperSelection.value)
+        // A selection outside the pool (none, or a gallery pick) restarts from the top —
+        // same guard as the theme rotation, so a manual pick cannot stall the rotation.
+        val next = pool[(index + 1) % pool.size]
+        preferences.setImageWallpaperSelection(next)
+        preferences.setLastAutoWallpaperMillis(System.currentTimeMillis())
+    }
+
     fun addTask(text: String) {
         preferences.addTask(text)
     }
@@ -910,16 +962,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     // ---- Aaj ka Task (v1.19.4) ----
 
-    fun setShowTodayPicker(show: Boolean) {
-        _showTodayPicker.value = show
-    }
-
-    /** Saves today's 1-3 picks. Nothing else moves: the tasks stay where they are. */
-    fun setTodayPicks(ids: List<String>) {
-        preferences.setTodayPicks(ids)
-    }
-
-    /** Adds or removes one task from today's picks (Tasks screen and picker both use this). */
+    /** Adds or removes one task from today's picks (Tasks screen "Aaj" pill). */
     fun toggleTodayPick(id: String): Boolean = preferences.toggleTodayPick(id)
 
     /** Starts a focus timer of [minutes] on one task, and arms the alarm that ends it. */

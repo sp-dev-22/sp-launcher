@@ -28,7 +28,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import com.example.BuildConfig
-import com.example.data.model.CssWallpapers
 import com.example.data.model.ImageWallpaperSource
 import com.example.data.model.ImageWallpapers
 import com.example.data.model.LauncherApps
@@ -40,7 +39,6 @@ import com.example.ui.components.FavoritesScreen
 import com.example.ui.components.ThemesSheet
 import com.example.ui.components.UndoBar
 import com.example.ui.components.WebAppDataMigration
-import com.example.ui.components.CssWallpaperBackground
 import com.example.ui.components.ImageWallpaperBackground
 import com.example.ui.components.WhatsNewDialog
 import com.example.ui.screens.AlertsScreen
@@ -62,11 +60,11 @@ import com.example.ui.screens.ProgressScreen
 import com.example.ui.screens.RechargeScreen
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.util.DownloadedWallpapers
 import com.example.ui.screens.StudyManagerScreen
 import com.example.ui.screens.StudyPopupsScreen
 import com.example.ui.screens.SupportScreen
 import com.example.ui.screens.TasksScreen
-import com.example.ui.screens.TodayPickerSheet
 import com.example.ui.screens.RewardScreen
 import com.example.ui.screens.TimeTableScreen
 import com.example.ui.theme.LauncherTheme
@@ -89,6 +87,7 @@ fun MainScreen(
         while (true) {
             viewModel.refreshAutoNightMode()
             viewModel.refreshAutoTheme()
+            viewModel.refreshAutoWallpaper()
             viewModel.refreshBadgeListenerState()
             delay(60_000L)
         }
@@ -118,6 +117,7 @@ fun MainScreen(
     // Themes
     val themeKey by viewModel.themeKey.collectAsState()
     val autoThemeMode by viewModel.autoThemeMode.collectAsState()
+    val autoWallpaperMode by viewModel.autoWallpaperMode.collectAsState()
     val showAutoAnimations by viewModel.showAutoAnimations.collectAsState()
     val showStudyDue by viewModel.showStudyDue.collectAsState()
     val studyDueItems by viewModel.studyDueItems.collectAsState()
@@ -160,10 +160,8 @@ fun MainScreen(
     val weekProgress by viewModel.weekProgress.collectAsState()
     // v1.29.0: QR Scanner.
     val showQrScanner by viewModel.showQrScanner.collectAsState()
-    // v1.33.0: CSS wallpapers + the v1.33.0 cleanup note.
+    // v1.33.0: the cleanup note. (v1.34.1: CSS wallpapers are gone.)
     val showWallpapers by viewModel.showWallpapers.collectAsState()
-    val cssWallpapers by viewModel.cssWallpapers.collectAsState()
-    val cssWallpaperSelection by viewModel.cssWallpaperSelection.collectAsState()
     // v1.34.0: image wallpapers — show in BOTH light and dark mode.
     val imageWallpaperSelection by viewModel.imageWallpaperSelection.collectAsState()
     val cleanupNote by viewModel.cleanupNote.collectAsState()
@@ -210,15 +208,11 @@ fun MainScreen(
     val badgeCounts by viewModel.badgeCounts.collectAsState()
     val badgeListenerEnabled by viewModel.badgeListenerEnabled.collectAsState()
 
-    // Aaj ka Task (v1.19.4): today's picks, the streak, the focus timer, the
-    // morning picker sheet and the reward screen.
-    val todayPickTasks by viewModel.todayPickTasks.collectAsState()
+    // Aaj ka Task (v1.19.4): today's picks (Tasks screen "Aaj" pill), the
+    // focus timer and the reward screen. v1.34.1: the morning picker sheet is
+    // gone, and Home no longer shows the picks card (v1.22.0) — the dead
+    // Home params (todayPickTasks, streak, focus) went with it.
     val todayPicks by viewModel.todayPicks.collectAsState()
-    val todayStreak by viewModel.todayStreak.collectAsState()
-    val todayBestStreak by viewModel.streakBest.collectAsState()
-    val focusTaskId by viewModel.focusTaskId.collectAsState()
-    val focusEndsAtMillis by viewModel.focusEndsAtMillis.collectAsState()
-    val showTodayPicker by viewModel.showTodayPicker.collectAsState()
     val unlockedReward by viewModel.unlockedReward.collectAsState()
 
     // True while any fullscreen overlay is up (all of them, including
@@ -234,20 +228,9 @@ fun MainScreen(
     val currentTheme = LauncherTheme.fromKey(themeKey)
     val rainbow = isRainbowTheme(currentTheme)
 
-    // v1.33.0: the CSS wallpaper — only in dark mode (the wallpapers are
-    // dark by design; in light mode the plain background stays). The theme
-    // and the wallpaper are independent: the theme never forces a wallpaper
-    // change, and a fixed wallpaper never forces a theme change.
-    val wallpaper = if (isDarkTheme) {
-        CssWallpapers.resolve(cssWallpaperSelection, currentTheme.wallpaperId, cssWallpapers)
-    } else {
-        null
-    }
-
     // v1.34.0: the image wallpaper — light AND dark mode both (Android
-    // jaisa: photo wallpaper hamesha dikhta hai). It wins over the CSS
-    // wallpaper (only one source is active at a time — see
-    // LauncherViewModel), so it is checked first in the Box below.
+    // jaisa: photo wallpaper hamesha dikhta hai). It wins over the
+    // rainbow wash. (v1.34.1: CSS wallpapers are gone.)
     val imageWallpaper = ImageWallpapers.resolve(imageWallpaperSelection)
 
     // An animation shows only on the Home page, only with its own theme active, only
@@ -305,14 +288,14 @@ fun MainScreen(
                 .padding(innerPadding)
         ) {
             // v1.34.0: the image wallpaper sits behind everything — it wins
-            // over the CSS wallpaper and the rainbow wash, and shows in
-            // light mode too. v1.33.0: the CSS wallpaper (dark mode only)
-            // wins over the rainbow wash when one is active. Rainbow theme:
-            // a soft rainbow wash behind everything.
+            // over the rainbow wash, and shows in light mode too.
+            // Rainbow theme: a soft rainbow wash behind everything.
             if (imageWallpaper !is ImageWallpaperSource.None) {
-                ImageWallpaperBackground(source = imageWallpaper, isDarkTheme = isDarkTheme)
-            } else if (wallpaper != null) {
-                CssWallpaperBackground(css = wallpaper.css)
+                ImageWallpaperBackground(
+                    source = imageWallpaper,
+                    isDarkTheme = isDarkTheme,
+                    downloadedDir = DownloadedWallpapers.dir(context)
+                )
             } else if (rainbow) {
                 RainbowBackground(dark = isDarkTheme)
             }
@@ -364,6 +347,13 @@ fun MainScreen(
                             backupWarning = backupWarning,
                             badgesEnabled = badgeListenerEnabled,
                             onOpenBadgeSettings = { openBadgeListenerSettings(context) },
+                            // v1.34.1: Clock & Date controls back in Settings.
+                            showTime = showTime,
+                            showDate = showDate,
+                            dateOpensSystem = dateOpensSystem,
+                            onToggleShowTime = { viewModel.setShowTime(it) },
+                            onToggleShowDate = { viewModel.setShowDate(it) },
+                            onSetDateOpensSystem = { viewModel.setDateOpensSystem(it) },
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -411,17 +401,6 @@ fun MainScreen(
                             showSearchBar = showHomeSearchBar,
                             onOpenSearch = { autoVoice -> viewModel.openSearch(autoVoice) },
                             showDiwaliAnimations = showDiwaliAnimations,
-                            // Aaj ka Task (v1.19.4)
-                            todayPicks = todayPickTasks,
-                            todayStreak = todayStreak,
-                            todayBestStreak = todayBestStreak,
-                            focusTaskId = focusTaskId,
-                            focusEndsAtMillis = focusEndsAtMillis.takeIf { focusTaskId != null },
-                            onOpenTodayPicker = { viewModel.setShowTodayPicker(true) },
-                            onStartFocus = { taskId, minutes ->
-                                viewModel.startFocus(taskId, minutes)
-                            },
-                            onStopFocus = { viewModel.stopFocus() },
                             // v1.26.0: favorites bar expansion — the rainbow
                             // line between the search bar and the bar toggles it.
                             favoritesExpanded = favoritesExpanded,
@@ -585,9 +564,10 @@ fun MainScreen(
                     onMoveTask = { id, dir -> viewModel.moveTask(id, dir) },
                     onToggleTask = { id -> viewModel.toggleTask(id) },
                     // Aaj ka Task (v1.19.4): pick or unpick straight from the list.
+                    // v1.34.1: the "AAJ KA TASK" strip and the picker are gone;
+                    // the per-task "Aaj" pill below is the only way to pick now.
                     todayPicks = todayPicks,
                     onToggleTodayPick = { id -> viewModel.toggleTodayPick(id) },
-                    onOpenTodayPicker = { viewModel.setShowTodayPicker(true) },
                     onBack = { viewModel.setShowTasksScreen(false) }
                 )
             }
@@ -717,16 +697,6 @@ fun MainScreen(
         }
     }
 
-    // Aaj ka Task (v1.19.4): the morning picker — 1 to 3 of the existing tasks.
-    if (showTodayPicker) {
-        TodayPickerSheet(
-            tasks = tasks,
-            selected = todayPicks,
-            onSave = { ids -> viewModel.setTodayPicks(ids) },
-            onDismiss = { viewModel.setShowTodayPicker(false) }
-        )
-    }
-
     // App Action Bottom Sheet (from Drawer long press)
     selectedAppForActions?.let { app ->
         val isFav = favoritePackages.contains(app.packageName)
@@ -810,6 +780,8 @@ fun MainScreen(
             onToggleAutoNight = { viewModel.setAutoNightMode(it) },
             onSetNightWindow = { s, e -> viewModel.setNightWindow(s, e) },
             onSetAutoThemeMode = { viewModel.setAutoThemeMode(it) },
+            autoWallpaperMode = autoWallpaperMode,
+            onSetAutoWallpaperMode = { viewModel.setAutoWallpaperMode(it) },
             diwaliAnimationsEnabled = diwaliAnimationsEnabled,
             onToggleDiwaliAnimations = { viewModel.setDiwaliAnimationsEnabled(it) },
             onBack = { viewModel.setShowAutoAnimations(false) }
