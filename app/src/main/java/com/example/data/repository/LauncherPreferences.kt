@@ -3,7 +3,6 @@ package com.example.data.repository
 import android.content.Context
 import android.content.SharedPreferences
 import com.example.data.model.AlertItem
-import com.example.data.model.CssWallpaper
 import com.example.data.model.FocusPreset
 import com.example.data.model.FocusSession
 import com.example.data.model.AppGroup
@@ -60,6 +59,7 @@ class LauncherPreferences private constructor(context: Context) {
         applyWidgetDefaultsV128()
         applyMigrationV129()
         applyMigrationV133()
+        applyMigrationV134()
     }
 
     /**
@@ -230,6 +230,27 @@ class LauncherPreferences private constructor(context: Context) {
         editor.putBoolean(KEY_MIGRATION_V133, true).apply()
     }
 
+    /**
+     * v1.34.1 one-time migration: CSS wallpapers are gone — image
+     * wallpapers are the only wallpaper system now. Drops the stored CSS
+     * wallpaper store and selection (both keys are in
+     * [REMOVED_FEATURE_KEYS], so a backup restore drops them too).
+     * Runs in [init] and again (forced) after a backup restore, because
+     * a restore re-inserts the deleted keys verbatim. The guard is set
+     * even when there was nothing to migrate, so a second launch is a
+     * no-op. Live data is never touched.
+     */
+    private fun applyMigrationV134(force: Boolean = false) {
+        if (!force && prefs.getBoolean(KEY_MIGRATION_V134, false)) return
+        val editor = prefs.edit()
+        // The CSS keys are in REMOVED_FEATURE_KEYS, so this also covers
+        // a restore that re-inserted them — same pattern as V133.
+        for (key in listOf("css_wallpapers_v133", "css_wallpaper_selection_v133")) {
+            if (prefs.contains(key)) editor.remove(key)
+        }
+        editor.putBoolean(KEY_MIGRATION_V134, true).apply()
+    }
+
     /** Drops every stored "sms" bot row (profiles, states, claims) and
      * re-keys its memory rows to the unified bot. v1.33.0: the bot keys are
      * gone (see REMOVED_FEATURE_KEYS), so this uses the raw key strings —
@@ -370,22 +391,21 @@ class LauncherPreferences private constructor(context: Context) {
     private val _themeKey = MutableStateFlow(prefs.getString(KEY_THEME, "default") ?: "default")
     val themeKey: StateFlow<String> = _themeKey.asStateFlow()
 
-    // ---- CSS wallpapers (v1.33.0): user-added wallpapers (name + CSS) and
-    // the selection — "" follows the theme, "none" means no wallpaper, any
-    // other value is a wallpaper id (preset or user-added). See CssWallpapers.kt.
-    private val _cssWallpapers = MutableStateFlow(loadCssWallpapers())
-    val cssWallpapers: StateFlow<List<CssWallpaper>> = _cssWallpapers.asStateFlow()
-
-    private val _cssWallpaperSelection =
-        MutableStateFlow(prefs.getString(KEY_CSS_WALLPAPER_SELECTION, "") ?: "")
-    val cssWallpaperSelection: StateFlow<String> = _cssWallpaperSelection.asStateFlow()
-
     // ---- Image wallpapers (v1.34.0): the selection — "" = no image,
     // "preset:<id>" = a bundled pre-set, "gallery:<uri>" = a gallery
     // picture. See ImageWallpapers.kt.
     private val _imageWallpaperSelection =
         MutableStateFlow(prefs.getString(KEY_IMAGE_WALLPAPER_SELECTION, "") ?: "")
     val imageWallpaperSelection: StateFlow<String> = _imageWallpaperSelection.asStateFlow()
+
+    // v1.34.1: website wallpapers downloaded into the launcher — the file
+    // names under filesDir/wallpapers/ (e.g. "img_01_bubbles_blue.jpg"), in
+    // download order. The files themselves are internal storage; the list
+    // rides in a backup like every other preference (a restored list whose
+    // files are gone simply shows no tiles — see existingFilenames).
+    private val _downloadedWallpapers =
+        MutableStateFlow(loadDownloadedWallpapers())
+    val downloadedWallpapers: StateFlow<List<String>> = _downloadedWallpapers.asStateFlow()
 
     // v1.33.0 cleanup note (see applyMigrationV133): what the upgrade
     // removed, shown once in the What's New popup.
@@ -482,6 +502,13 @@ class LauncherPreferences private constructor(context: Context) {
     // Theme rotation: off / hour / day
     private val _autoThemeMode = MutableStateFlow(prefs.getString(KEY_AUTO_THEME, "off") ?: "off")
     val autoThemeMode: StateFlow<String> = _autoThemeMode.asStateFlow()
+
+    // Wallpaper rotation (v1.34.1): off / hour / day — independent of the
+    // theme rotation (user chose "Alag se"). Default off, so existing users
+    // never get their wallpaper changed on its own.
+    private val _autoWallpaperMode =
+        MutableStateFlow(prefs.getString(KEY_AUTO_WALLPAPER_MODE, "off") ?: "off")
+    val autoWallpaperMode: StateFlow<String> = _autoWallpaperMode.asStateFlow()
 
     private val _showTime = MutableStateFlow(prefs.getBoolean(KEY_SHOW_TIME, true))
     val showTime: StateFlow<Boolean> = _showTime.asStateFlow()
@@ -1029,13 +1056,6 @@ class LauncherPreferences private constructor(context: Context) {
         _themeKey.value = key
     }
 
-    // ---- CSS wallpapers (v1.33.0) ----
-
-    fun setCssWallpaperSelection(selection: String) {
-        prefs.edit().putString(KEY_CSS_WALLPAPER_SELECTION, selection).apply()
-        _cssWallpaperSelection.value = selection
-    }
-
     // ---- Image wallpapers (v1.34.0) ----
 
     fun setImageWallpaperSelection(selection: String) {
@@ -1043,52 +1063,28 @@ class LauncherPreferences private constructor(context: Context) {
         _imageWallpaperSelection.value = selection
     }
 
-    fun addCssWallpaper(wallpaper: CssWallpaper) {
-        saveCssWallpapers(_cssWallpapers.value.filterNot { it.id == wallpaper.id } + wallpaper)
+    // ---- Downloaded website wallpapers (v1.34.1) ----
+
+    private fun loadDownloadedWallpapers(): List<String> {
+        val array = readJsonArray(KEY_DOWNLOADED_WALLPAPERS)
+        val list = mutableListOf<String>()
+        for (i in 0 until array.length()) {
+            val name = array.optString(i, "")
+            if (name.isNotBlank()) list.add(name)
+        }
+        return list
     }
 
-    fun deleteCssWallpaper(id: String) {
-        saveCssWallpapers(_cssWallpapers.value.filterNot { it.id == id })
-        if (_cssWallpaperSelection.value == id) setCssWallpaperSelection("")
-    }
-
-    private fun saveCssWallpapers(list: List<CssWallpaper>) {
+    /** Records a freshly downloaded wallpaper (no-op when already listed). */
+    fun addDownloadedWallpaper(filename: String) {
+        if (filename.isBlank()) return
+        val current = _downloadedWallpapers.value
+        if (current.contains(filename)) return
+        val updated = current + filename
         val array = JSONArray()
-        for (w in list) {
-            array.put(JSONObject().apply {
-                put("id", w.id)
-                put("name", w.name)
-                put("css", w.css)
-                put("createdAtMillis", w.createdAtMillis)
-            })
-        }
-        prefs.edit().putString(KEY_CSS_WALLPAPERS, array.toString()).apply()
-        _cssWallpapers.value = list
-    }
-
-    private fun loadCssWallpapers(): List<CssWallpaper> {
-        val raw = prefs.getString(KEY_CSS_WALLPAPERS, null) ?: return emptyList()
-        return try {
-            val array = JSONArray(raw)
-            val list = mutableListOf<CssWallpaper>()
-            for (i in 0 until array.length()) {
-                val o = array.getJSONObject(i)
-                val css = o.optString("css", "")
-                val name = o.optString("name", "").ifBlank { "Wallpaper" }
-                if (css.isBlank()) continue
-                list.add(
-                    CssWallpaper(
-                        id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
-                        name = name,
-                        css = css,
-                        createdAtMillis = o.optLong("createdAtMillis", 0L)
-                    )
-                )
-            }
-            list
-        } catch (_: Exception) {
-            emptyList()
-        }
+        updated.forEach { array.put(it) }
+        prefs.edit().putString(KEY_DOWNLOADED_WALLPAPERS, array.toString()).apply()
+        _downloadedWallpapers.value = updated
     }
 
     fun saveFavorites(list: List<String>) {
@@ -1264,6 +1260,20 @@ class LauncherPreferences private constructor(context: Context) {
 
     fun setLastAutoThemeMillis(value: Long) {
         prefs.edit().putLong(KEY_AUTO_THEME_LAST, value).apply()
+    }
+
+    // ---- Wallpaper rotation (v1.34.1) — mirrors the theme rotation above ----
+
+    fun setAutoWallpaperMode(mode: String) {
+        prefs.edit().putString(KEY_AUTO_WALLPAPER_MODE, mode).apply()
+        _autoWallpaperMode.value = mode
+    }
+
+    /** When the auto rotation last stepped to a new wallpaper (epoch millis); 0 means never. */
+    fun lastAutoWallpaperMillis(): Long = prefs.getLong(KEY_AUTO_WALLPAPER_LAST, 0L)
+
+    fun setLastAutoWallpaperMillis(value: Long) {
+        prefs.edit().putLong(KEY_AUTO_WALLPAPER_LAST, value).apply()
     }
 
     fun saveTasks(list: List<TaskItem>) {
@@ -2467,6 +2477,9 @@ class LauncherPreferences private constructor(context: Context) {
             // text keys too — purge them as well (the denylist above already
             // skipped them; this also prunes removed apps from Favorites).
             applyMigrationV133(force = true)
+            // v1.34.1: a restore re-inserts the deleted CSS wallpaper keys
+            // too — purge them as well.
+            applyMigrationV134(force = true)
             reloadAll()
             true
         } catch (_: Exception) {
@@ -2527,13 +2540,15 @@ class LauncherPreferences private constructor(context: Context) {
         // to Alerts in applyMigrationV129().
         // v1.33.0: Auto Reply/AI Chats/Notification Texts are gone — their
         // data is purged by applyMigrationV133(), nothing to reload.
+        // v1.34.1: CSS wallpapers are gone — their data is purged by
+        // applyMigrationV134(), nothing to reload.
         _cleanupNote.value = prefs.getString(KEY_CLEANUP_NOTE, "") ?: ""
-        _cssWallpapers.value = loadCssWallpapers()
-        _cssWallpaperSelection.value =
-            prefs.getString(KEY_CSS_WALLPAPER_SELECTION, "") ?: ""
         // v1.34.0: the image wallpaper selection travels in a backup too.
         _imageWallpaperSelection.value =
             prefs.getString(KEY_IMAGE_WALLPAPER_SELECTION, "") ?: ""
+        // v1.34.1: downloaded website wallpapers + auto wallpaper mode too.
+        _downloadedWallpapers.value = loadDownloadedWallpapers()
+        _autoWallpaperMode.value = prefs.getString(KEY_AUTO_WALLPAPER_MODE, "off") ?: "off"
         _studyCourses.value = loadStudyCourses()
         _timeTable.value = loadTimeTable()
         _flashcardBank.value = loadFlashcardBank()
@@ -2644,12 +2659,14 @@ class LauncherPreferences private constructor(context: Context) {
         // v1.29.0: Banners/Countdowns → Alerts, Smart Suggestion removal
         // and the "sms" bot purge (see applyMigrationV129).
         private const val KEY_MIGRATION_V129 = "migration_applied_v129"
-        // v1.33.0: Auto Reply/AI Chats + Notification Texts removal guard,
-        // the cleanup note, and the CSS wallpaper store.
+        // v1.33.0: Auto Reply/AI Chats + Notification Texts removal guard
+        // and the cleanup note.
         private const val KEY_MIGRATION_V133 = "migration_applied_v133"
         private const val KEY_CLEANUP_NOTE = "cleanup_note_v133"
-        private const val KEY_CSS_WALLPAPERS = "css_wallpapers_v133"
-        private const val KEY_CSS_WALLPAPER_SELECTION = "css_wallpaper_selection_v133"
+        // v1.34.1: CSS wallpapers removal guard (see applyMigrationV134).
+        // The CSS keys themselves are gone — they live only in
+        // REMOVED_FEATURE_KEYS below, as raw strings.
+        private const val KEY_MIGRATION_V134 = "migration_applied_v134"
         // v1.34.0: the image wallpaper selection — "" = none,
         // "preset:<id>" = a bundled pre-set, "gallery:<uri>" = a gallery
         // picture (see ImageWallpapers.kt). Rides in a backup like every
@@ -2658,9 +2675,20 @@ class LauncherPreferences private constructor(context: Context) {
         // (never a broken picture).
         private const val KEY_IMAGE_WALLPAPER_SELECTION = "image_wallpaper_selection_v134"
 
-        /** Keys of features removed in v1.29.0–v1.33.0: never restored from a
-         * backup, purged by applyMigrationV133 on upgrade. Live-feature keys
-         * are never in this list. */
+        // v1.34.1: website wallpapers downloaded into the launcher — a JSON
+        // array of file names under filesDir/wallpapers/ (see
+        // DownloadedWallpapers). Selection strings for them look like
+        // "downloaded:<filename>" (see ImageWallpapers).
+        private const val KEY_DOWNLOADED_WALLPAPERS = "downloaded_wallpapers_v1341"
+
+        // v1.34.1: auto wallpaper change — mode ("off" / "hour" / "day",
+        // default "off") and when it last stepped (epoch millis).
+        private const val KEY_AUTO_WALLPAPER_MODE = "auto_wallpaper_mode"
+        private const val KEY_AUTO_WALLPAPER_LAST = "auto_wallpaper_last_change"
+
+        /** Keys of features removed in v1.29.0–v1.34.1: never restored from a
+         * backup, purged by applyMigrationV133 / applyMigrationV134 on
+         * upgrade. Live-feature keys are never in this list. */
         private val REMOVED_FEATURE_KEYS = listOf(
             // v1.29.0: Banners, Countdowns, Smart Suggestion, WebApp leftovers.
             "countdowns_data", "ai_banners_data", "ai_active_banner_id",
@@ -2675,7 +2703,9 @@ class LauncherPreferences private constructor(context: Context) {
             "ai_memory", "ai_memory_migrated_v131", "ai_system_prompt_v131",
             "ai_enabled", "ai_api_key", "ai_model", "ai_contents_v125",
             // v1.33.0: Notification Texts.
-            "notification_texts_v125"
+            "notification_texts_v125",
+            // v1.34.1: CSS wallpapers (store + selection).
+            "css_wallpapers_v133", "css_wallpaper_selection_v133"
         )
         private const val KEY_WEBAPP_MIGRATION_DONE = "webapp_migration_done_v128"
         private const val KEY_WIDGET_DEFAULTS_V128 = "widget_defaults_applied_v128"
@@ -2708,7 +2738,7 @@ class LauncherPreferences private constructor(context: Context) {
             KEY_SHOW_TIME, KEY_SEARCH_CONTACTS, KEY_SEARCH_FILES, KEY_SEARCH_CALC,
             KEY_SEARCH_WEB, KEY_SEARCH_VOICE, KEY_SEARCH_HOME_BAR, KEY_SHOW_DATE,
             KEY_SHOW_ALERTS, KEY_SHOW_TASKS, KEY_SHOW_STUDY_DUE, KEY_SHOW_GOALS,
-            KEY_AUTO_THEME
+            KEY_AUTO_THEME, KEY_AUTO_WALLPAPER_MODE
         )
         private const val KEY_GOALS = "goals_data"
         private const val KEY_CLEARED_CALENDAR = "cleared_calendar_events"
