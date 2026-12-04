@@ -1,31 +1,31 @@
 package com.example.data.model
 
-import androidx.annotation.DrawableRes
-import com.example.R
-
 /**
- * One bundled image wallpaper (v1.34.0, §17): an AI-generated minimal
- * 9:16 picture shipped in res/drawable-nodpi, shown behind the Home
- * screen in BOTH light and dark mode. No internet, no permission — the
- * pictures are in the APK.
+ * One website wallpaper (v1.34.1, §6): an AI-generated minimal 9:16
+ * picture from the launcher's own GitHub Pages gallery at
+ * https://sp-dev-22.github.io/wallpapers/ — NOT bundled any more.
+ *
+ * v1.34.2: the 16 bundled pre-sets are gone (the same 16 pictures live
+ * on the website only, so the APK stays small). [WEBSITE_WALLPAPERS]
+ * below is now just the catalogue of those website pictures — their ids
+ * and display names, used by the "Website se download karein" list and
+ * to name downloaded tiles. It holds no drawable any more; the name is
+ * kept so the download list (which another change reworks for
+ * thumbnails) does not have to change with this one.
  */
 data class ImageWallpaper(
     val id: String,
-    val name: String,
-    @DrawableRes val resId: Int
+    val name: String
 )
 
 /**
  * What image wallpaper (if any) is behind the Home screen.
  * (v1.34.1: image wallpapers are the only wallpaper system —
- * CSS wallpapers are gone.)
+ * CSS wallpapers are gone. v1.34.2: bundled pre-sets are gone too.)
  */
 sealed class ImageWallpaperSource {
     /** No image wallpaper — the plain background shows. */
     object None : ImageWallpaperSource()
-
-    /** One of the 16 bundled pre-sets. */
-    data class Preset(val wallpaper: ImageWallpaper) : ImageWallpaperSource()
 
     /** A picture the user picked from the gallery (content:// URI string). */
     data class Gallery(val uri: String) : ImageWallpaperSource()
@@ -42,37 +42,48 @@ object ImageWallpapers {
     /** The stored selection for "no image wallpaper" (also the default). */
     const val SELECTION_NONE = ""
 
-    /** Stored selections for pre-sets look like "preset:img_01_bubbles_blue". */
-    const val PRESET_PREFIX = "preset:"
-
     /** Stored selections for gallery pictures look like "gallery:<uri>". */
     const val GALLERY_PREFIX = "gallery:"
 
     /** Stored selections for downloaded website wallpapers look like "downloaded:<filename>". */
     const val DOWNLOADED_PREFIX = "downloaded:"
 
-    /** The 16 bundled pre-set wallpapers (v1.34.0). */
-    val PRESET_WALLPAPERS: List<ImageWallpaper> = listOf(
-        ImageWallpaper("img_01_bubbles_blue", "Bubbles Blue", R.drawable.img_01_bubbles_blue),
-        ImageWallpaper("img_02_bubbles_pink", "Bubbles Pink", R.drawable.img_02_bubbles_pink),
-        ImageWallpaper("img_03_bubbles_gold", "Bubbles Gold", R.drawable.img_03_bubbles_gold),
-        ImageWallpaper("img_04_bubbles_teal", "Bubbles Teal", R.drawable.img_04_bubbles_teal),
-        ImageWallpaper("img_05_shapes_diamond", "Diamond", R.drawable.img_05_shapes_diamond),
-        ImageWallpaper("img_06_shapes_triangles", "Triangles", R.drawable.img_06_shapes_triangles),
-        ImageWallpaper("img_07_shapes_circles", "Circles", R.drawable.img_07_shapes_circles),
-        ImageWallpaper("img_08_shapes_waves", "Waves", R.drawable.img_08_shapes_waves),
-        ImageWallpaper("img_09_mandala_gold", "Mandala Gold", R.drawable.img_09_mandala_gold),
-        ImageWallpaper("img_10_blockprint", "Block Print", R.drawable.img_10_blockprint),
-        ImageWallpaper("img_11_paisley", "Paisley", R.drawable.img_11_paisley),
-        ImageWallpaper("img_12_rangoli", "Rangoli", R.drawable.img_12_rangoli),
-        ImageWallpaper("img_13_dunes", "Dunes", R.drawable.img_13_dunes),
-        ImageWallpaper("img_14_mountains", "Mountains", R.drawable.img_14_mountains),
-        ImageWallpaper("img_15_aurora", "Aurora", R.drawable.img_15_aurora),
-        ImageWallpaper("img_16_lotus", "Lotus", R.drawable.img_16_lotus)
+    /**
+     * The website wallpaper catalogue (v1.34.2): the same 16 pictures
+     * that used to ship as bundled pre-sets, now website-only. The id is
+     * the file name on the site (without ".jpg") and the name is what the
+     * download list and the Downloaded tiles show. [byId] resolves a
+     * downloaded file name back to its display name; a file the site
+     * added later (not in this list) falls back to its file name.
+     */
+    val WEBSITE_WALLPAPERS: List<ImageWallpaper> = listOf(
+        ImageWallpaper("img_01_bubbles_blue", "Bubbles Blue"),
+        ImageWallpaper("img_02_bubbles_pink", "Bubbles Pink"),
+        ImageWallpaper("img_03_bubbles_gold", "Bubbles Gold"),
+        ImageWallpaper("img_04_bubbles_teal", "Bubbles Teal"),
+        ImageWallpaper("img_05_shapes_diamond", "Diamond"),
+        ImageWallpaper("img_06_shapes_triangles", "Triangles"),
+        ImageWallpaper("img_07_shapes_circles", "Circles"),
+        ImageWallpaper("img_08_shapes_waves", "Waves"),
+        ImageWallpaper("img_09_mandala_gold", "Mandala Gold"),
+        ImageWallpaper("img_10_blockprint", "Block Print"),
+        ImageWallpaper("img_11_paisley", "Paisley"),
+        ImageWallpaper("img_12_rangoli", "Rangoli"),
+        ImageWallpaper("img_13_dunes", "Dunes"),
+        ImageWallpaper("img_14_mountains", "Mountains"),
+        ImageWallpaper("img_15_aurora", "Aurora"),
+        ImageWallpaper("img_16_lotus", "Lotus"),
+        ImageWallpaper("img_17_rising-sun", "Rising Sun"),
+        ImageWallpaper("img_18_sand-dunes", "Desert Dunes"),
+        ImageWallpaper("img_19_boy-bicycle", "Bicycle Boy"),
+        ImageWallpaper("img_20_park-flowers", "Park Flowers"),
+        ImageWallpaper("img_21_robot-sp-ai-agent", "SP Ai Agent"),
+        ImageWallpaper("img_22_moonlit-lake", "Moonlit Lake"),
+        ImageWallpaper("img_23_peacock-feather", "Peacock Feather"),
+        ImageWallpaper("img_24_kites-sky", "Kites"),
+        ImageWallpaper("img_25_city-dusk", "City Dusk"),
+        ImageWallpaper("img_26_palm-beach", "Palm Beach")
     )
-
-    /** The selection string to store for a pre-set. */
-    fun presetSelection(id: String): String = PRESET_PREFIX + id
 
     /** The selection string to store for a gallery picture. */
     fun gallerySelection(uri: String): String = GALLERY_PREFIX + uri
@@ -81,28 +92,33 @@ object ImageWallpapers {
     fun downloadedSelection(filename: String): String = DOWNLOADED_PREFIX + filename
 
     /**
-     * The auto-wallpaper rotation pool (v1.34.1, FINAL pool decision
-     * 2026-12-04 15:55 IST): the 16 bundled pre-sets, in order, then the
-     * website wallpapers downloaded into the launcher, in download order.
-     * Phone gallery picks are NEVER in the pool — the gallery is the
-     * user's manual work. This is the one place the pool lives, so it
-     * can be changed here later without touching the rotation itself.
+     * The auto-wallpaper rotation pool (v1.34.2): the website wallpapers
+     * downloaded into the launcher, in download order, and nothing else.
+     * The bundled pre-sets are gone, so they are out of the pool; phone
+     * gallery picks were never in it and still are not — the gallery is
+     * the user's manual work (FINAL pool decision, 2026-12-04 15:55 IST).
+     * This is the one place the pool lives, so it can be changed here
+     * later without touching the rotation itself.
      *
      * [downloadedFilenames] are the file names recorded in
      * LauncherPreferences (e.g. "img_01_bubbles_blue.jpg"). Returns the
-     * selection strings, ready to store.
+     * selection strings, ready to store. An empty list means no pool at
+     * all — the caller must leave the current wallpaper alone (see
+     * LauncherViewModel.advanceAutoWallpaper), never pick a missing file.
      */
     fun autoRotationPool(downloadedFilenames: List<String>): List<String> =
-        PRESET_WALLPAPERS.map { presetSelection(it.id) } +
-            downloadedFilenames.map { downloadedSelection(it) }
+        downloadedFilenames.map { downloadedSelection(it) }
 
     fun byId(id: String): ImageWallpaper? =
-        PRESET_WALLPAPERS.firstOrNull { it.id == id }
+        WEBSITE_WALLPAPERS.firstOrNull { it.id == id }
 
     /**
      * Resolves a stored selection to what to show. "" (or an unknown /
      * broken value) means no image wallpaper — it never shows a broken
-     * picture, it falls back to the plain background.
+     * picture, it falls back to the plain background. That also covers a
+     * stored "preset:<id>" from v1.34.0/v1.34.1: the pre-sets are gone,
+     * so such a selection quietly becomes None (applyMigrationV1342
+     * clears the stored value as well — this is the display-side guard).
      */
     fun resolve(selection: String): ImageWallpaperSource {
         if (selection.isBlank()) return ImageWallpaperSource.None
@@ -115,11 +131,6 @@ object ImageWallpapers {
             val uri = selection.removePrefix(GALLERY_PREFIX)
             return if (uri.isBlank()) ImageWallpaperSource.None
             else ImageWallpaperSource.Gallery(uri)
-        }
-        if (selection.startsWith(PRESET_PREFIX)) {
-            return byId(selection.removePrefix(PRESET_PREFIX))?.let {
-                ImageWallpaperSource.Preset(it)
-            } ?: ImageWallpaperSource.None
         }
         return ImageWallpaperSource.None
     }
