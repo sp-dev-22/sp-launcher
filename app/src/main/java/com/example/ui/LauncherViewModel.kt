@@ -291,9 +291,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val imageWallpaperSelection = preferences.imageWallpaperSelection
 
     /**
-     * Picks an image wallpaper ("" = none, "preset:<id>" or
+     * Picks an image wallpaper ("" = none, "downloaded:<filename>" or
      * "gallery:<uri>"). Clearing the image ("") leaves the background
-     * plain.
+     * plain. (v1.34.2: bundled pre-sets are gone — no "preset:<id>".)
      */
     fun setImageWallpaperSelection(selection: String) {
         preferences.setImageWallpaperSelection(selection)
@@ -893,9 +893,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     /**
      * Steps the wallpaper forward once an hour or once a day, depending on the chosen mode.
-     * Does nothing when rotation is off. The pool is the 16 pre-sets plus the website
-     * downloads saved in the launcher (see ImageWallpapers.autoRotationPool) — gallery
-     * picks never rotate (FINAL pool decision, 2026-12-04 15:55 IST).
+     * Does nothing when rotation is off. The pool is only the website
+     * downloads saved in the launcher (see ImageWallpapers.autoRotationPool) — the bundled
+     * pre-sets are gone in v1.34.2, and gallery picks never rotate (FINAL pool decision,
+     * 2026-12-04 15:55 IST). With nothing downloaded yet the pool is empty and the step
+     * is a safe no-op: the current wallpaper is left alone, never a missing file.
      *
      * The step is measured from the last actual change, not read off the clock — same
      * as refreshAutoTheme.
