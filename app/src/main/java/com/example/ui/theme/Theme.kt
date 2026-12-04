@@ -10,10 +10,9 @@ import androidx.compose.ui.graphics.Color
 /**
  * One theme's three shades (v1.33.0): Dark is the deep base (backgrounds),
  * Lite the mid shade (surfaces/containers) and Lighter the accent shade
- * (primary/highlights). The same three shades drive the theme's matching
- * CSS wallpaper (see CssWallpapers.kt) — changing the theme changes the
- * colours, the wallpaper and the text colour together, across the whole
- * launcher (Home, drawer, Apps tab, Settings, cards, Favorites).
+ * (primary/highlights). Changing the theme changes the colours and the
+ * text colour together, across the whole launcher (Home, drawer, Apps
+ * tab, Settings, cards, Favorites).
  */
 data class ThemeShades(val dark: Color, val lite: Color, val lighter: Color)
 
@@ -22,52 +21,42 @@ enum class LauncherTheme(
     val key: String,
     val label: String,
     /** The theme's three shades — Dark, Lite, Lighter (deeper than before). */
-    val shades: ThemeShades,
-    /** The pre-set CSS wallpaper that matches this theme (see CssWallpapers). */
-    val wallpaperId: String
+    val shades: ThemeShades
 ) {
     DEFAULT(
         "default", "Default",
-        ThemeShades(Color(0xFF0B0B0D), Color(0xFF232327), Color(0xFF3A3A41)),
-        "preset-default"
+        ThemeShades(Color(0xFF0B0B0D), Color(0xFF232327), Color(0xFF3A3A41))
     ),
     PINK(
         "pink", "Pink",
-        ThemeShades(Color(0xFF140A10), Color(0xFF4A1529), Color(0xFFF48FB1)),
-        "preset-pink"
+        ThemeShades(Color(0xFF140A10), Color(0xFF4A1529), Color(0xFFF48FB1))
     ),
     GREEN(
         "green", "Green",
-        ThemeShades(Color(0xFF0A100C), Color(0xFF14301B), Color(0xFF81C784)),
-        "preset-green"
+        ThemeShades(Color(0xFF0A100C), Color(0xFF14301B), Color(0xFF81C784))
     ),
     SAFFRON(
         "saffron", "Orange",
-        ThemeShades(Color(0xFF140D04), Color(0xFF5A3400), Color(0xFFFFB74D)),
-        "preset-saffron"
+        ThemeShades(Color(0xFF140D04), Color(0xFF5A3400), Color(0xFFFFB74D))
     ),
     SEATTLE(
         "seattle", "Grey",
-        ThemeShades(Color(0xFF0A0E10), Color(0xFF22333C), Color(0xFFB0BEC5)),
-        "preset-seattle"
+        ThemeShades(Color(0xFF0A0E10), Color(0xFF22333C), Color(0xFFB0BEC5))
     ),
     OCEAN(
         "ocean", "Ocean",
-        ThemeShades(Color(0xFF060D11), Color(0xFF0A3D55), Color(0xFF4FC3F7)),
-        "preset-ocean"
+        ThemeShades(Color(0xFF060D11), Color(0xFF0A3D55), Color(0xFF4FC3F7))
     ),
     LAVENDER(
         "lavender", "Lavender",
-        ThemeShades(Color(0xFF0E0A14), Color(0xFF3D2560), Color(0xFFC3A9E8)),
-        "preset-lavender"
+        ThemeShades(Color(0xFF0E0A14), Color(0xFF3D2560), Color(0xFFC3A9E8))
     ),
 
     /** The rainbow palette. Its stored key stays "diwali" from the Diwali edition, so
      *  existing installs keep the theme they had saved. */
     RAINBOW(
         "diwali", "Rainbow",
-        ThemeShades(Color(0xFF120A0F), Color(0xFF5C1A3D), Color(0xFFFF80AB)),
-        "preset-rainbow"
+        ThemeShades(Color(0xFF120A0F), Color(0xFF5C1A3D), Color(0xFFFF80AB))
     );
 
     companion object {
