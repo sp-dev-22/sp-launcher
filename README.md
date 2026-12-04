@@ -170,6 +170,13 @@ Each file is JSON — either a plain list, or an object with a `cards` list:
 `front` is required. Give `back` for the answer, or `options` + `correct` (1-based) for an
 MCQ and the back is filled in as `Answer: 1) Jupiter`. `q`/`a` are accepted as aliases.
 
+## What's new in 1.34.0
+
+- **Image Wallpapers (Settings > Wallpapers)**: 16 AI minimal wallpapers pre-set — Bubbles (Neela, Gulabi, Sunehra, Teal), Diamond, Triangles, Circles, Waves, Mandala Gold, Block Print, Paisley, Rangoli, Dunes, Mountains, Aurora, Lotus. Image wallpaper light aur dark mode dono me dikhta hai, Android jaisa.
+- **Gallery se apni photo bhi wallpaper**: system photo picker se chuno — koi nayi permission nahi. Photo par halki scrim rehti hai taaki ghadi aur favorites saaf dikhein. Ek waqt par ek hi wallpaper lagta hai: image chunoge to CSS hat jayega, CSS chunoge to image hat jayega.
+- **Wallpapers page ka transparency bug theek hua**: page ab theme background se bhara dikhta hai — peeche Settings ka text dikhna aur overlap hona band. CSS wallpapers waise hi hain, sirf dark mode me.
+- **APK me +1.7 MB** (16 images, 1080x1920 par compress); minSdk 24 hi hai, Android 12 Go par waise hi chalega.
+
 ## What's new in 1.33.0
 
 - **Auto Reply + AI Chats hat gaye**: dono apps, bot engine, bot data (profiles, memory,
