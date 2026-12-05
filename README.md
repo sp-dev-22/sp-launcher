@@ -1,5 +1,12 @@
 # SP Launcher
 
+[![Release](https://img.shields.io/github/v/release/sp-dev-22/sp-launcher)](https://github.com/sp-dev-22/sp-launcher/releases)
+[![APK Build](https://github.com/sp-dev-22/sp-launcher/actions/workflows/build-apk.yml/badge.svg)](https://github.com/sp-dev-22/sp-launcher/actions/workflows/build-apk.yml)
+[![Android](https://img.shields.io/badge/Android-7.0%2B-green)](https://github.com/sp-dev-22/sp-launcher/releases)
+[![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE)
+
+**100 Full HD wallpapers, study tools, and a launcher that stays light on low-RAM phones — free, no ads, no account.**
+
 A lightweight, student-focused Android launcher built with Kotlin and Jetpack Compose.
 
 SP Launcher replaces your home screen with a simple three-page layout — Settings on the
@@ -7,9 +14,12 @@ left, Home in the center, App Drawer on the right — and keeps study close at h
 planner, goals tracker, flashcard reminders and exam countdowns, all designed to stay
 smooth on low-RAM phones.
 
-**Private by design.** SP Launcher has no analytics, no ads and no account — and no
-internet at all (v1.33.0: the AI chat that used your own Gemini key is gone, so the app
-makes no network request ever): nothing ever leaves your phone.
+**Private by design.** SP Launcher has no analytics, no ads and no
+account. The only thing that ever uses the internet is wallpapers —
+downloading a wallpaper (or its thumbnail) from the launcher's own
+gallery at sp-dev-22.github.io/wallpapers. Everything else (study,
+goals, alerts, backup) is fully offline; nothing else ever leaves
+your phone.
 
 ## Screenshots
 
@@ -17,13 +27,33 @@ makes no network request ever): nothing ever leaves your phone.
 | --- | --- |
 | ![Home screen with clock, study status and goals](docs/screenshots/home.jpg) | ![App drawer with search](docs/screenshots/app-drawer.jpg) |
 
-| Study Manager | Settings |
+| Settings | Apps |
 | --- | --- |
-| ![Study Manager progress tree](docs/screenshots/study-manager.jpg) | ![Settings screen](docs/screenshots/settings.jpg) |
+| ![Settings screen](docs/screenshots/settings.jpg) | ![Settings Apps tab with Focus, Recharge, Expense and QR Scanner](docs/screenshots/apps.jpg) |
 
-| Backup & Restore |
+| Wallpapers | Downloaded wallpapers |
+| --- | --- |
+| ![Wallpapers screen with gallery picker and downloaded tiles](docs/screenshots/wallpapers.jpg) | ![Downloaded wallpapers grid](docs/screenshots/wallpapers-downloaded.jpg) |
+
+| Download list | What's New |
+| --- | --- |
+| ![Website download list with thumbnails](docs/screenshots/wallpapers-download.jpg) | ![What's New popup](docs/screenshots/whats-new.jpg) |
+
+| Automatics | Themes |
+| --- | --- |
+| ![Automatics screen with auto night mode, theme and wallpaper change](docs/screenshots/automatics.jpg) | ![Themes picker with Night Mode](docs/screenshots/themes.jpg) |
+
+| QR Scanner | Search |
+| --- | --- |
+| ![QR Scanner screen](docs/screenshots/qr-scanner.jpg) | ![Search screen with Search Settings menu](docs/screenshots/search.jpg) |
+
+| Study Manager | Backup & Restore |
+| --- | --- |
+| ![Study Manager progress tree](docs/screenshots/study-manager.jpg) | ![Backup and restore screen](docs/screenshots/backup-restore.jpg) |
+
+| Website Gallery (100 wallpapers) |
 | --- |
-| ![Backup and restore screen](docs/screenshots/backup-restore.jpg) |
+| ![Website wallpaper gallery — beauty and festivals page](docs/screenshots/website-gallery.jpg) |
 
 ## Features
 
@@ -48,11 +78,11 @@ makes no network request ever): nothing ever leaves your phone.
   card (progress + what is due in the next 7 days), an optional **search bar** above the
   Favorites bar (with a mic button for voice search), and the Favorites bar itself, pinned
   to the bottom.
-- **Favorites bar** — a taskbar-style row at the bottom of Home. It holds **five slots in
-  total**, each one either an app or an app group, and it stays put however many widgets
+- **Favorites bar** — a taskbar-style row at the bottom of Home. It holds **ten slots in
+  total** (two rows of five), each one either an app or an app group, and it stays put however many widgets
   are switched on (the widgets scroll above it). Tap a slot to launch, long-press to edit.
-- **App groups** — pack up to **four apps into one slot**, so the bar's five slots can hold
-  twenty apps. Groups are unnamed: the slot shows the apps' icons in miniature, tap it to
+- **App groups** — pack up to **four apps into one slot**, so the bar's ten slots can hold
+  forty apps. Groups are unnamed: the slot shows the apps' icons in miniature, tap it to
   open them.
 - **Real app icons** — the drawer, the Favorites bar and the group sheet use the actual
   launcher icon of each installed app (cached, with a colored initial as fallback).
@@ -98,13 +128,6 @@ makes no network request ever): nothing ever leaves your phone.
   it or changing the PIN needs the current PIN first. The PIN is stored only as a
   secure hash, never in plain text. Locked apps are managed from the search screen's
   menu (**Locked Apps**). Fully offline.
-- **Themes** — eight color palettes (Default, Pink, Green, Orange, Grey,
-  Ocean, Lavender and the Rainbow palette) plus night mode.
-  Automatic schedules — auto night mode and automatic theme change every hour or every
-  day — live under **Settings > Automatics**; the rotation steps through every palette,
-  Rainbow included. The Rainbow theme offers light animations
-  (lamps, rockets and stars) that are off by default, show only on the Home
-  screen, and pause automatically when Battery Saver is on.
 - **Widgets** — exactly eight Home widgets, each switched on or off from its own app's
   ⋮ menu, in this order: Date, Time, Date Opens, Study Manager, Alerts, Checklist,
   Goals, Progress. (v1.29.0: the Countdowns and Banners widgets are gone with those
@@ -119,11 +142,18 @@ makes no network request ever): nothing ever leaves your phone.
 - **Themes** — eight themes, each a full colour system: Dark, Lite and Lighter shades,
   deeper than before, with a matching wallpaper and text colour that change with the
   theme, across the whole launcher.
-- **CSS Wallpapers** — Settings > Wallpapers: 8 pre-set wallpapers (one per theme), any
-  wallpaper with any theme, and add your own — copy the demo CSS, give it to an AI
-  outside the launcher, paste the new CSS back. Pure CSS only, no image, no internet,
-  no new permission; broken CSS shows an error instead of saving. Wallpapers show in
-  dark mode.
+- **Image Wallpapers** — 100 Full HD wallpapers (Settings > Wallpapers):
+  nature, tech & AI, daily life, beauty & festivals, friendship and Hindi
+  motivation quotes. Download any of them from the launcher's own gallery
+  (sp-dev-22.github.io/wallpapers) — full quality, with thumbnails in the
+  download list. Your own photo from the gallery works too, no new
+  permission — pick one photo to apply at once, or import several at once
+  ("Gallery se kayi chuno"): as many as you like, saved into Downloaded,
+  where they can be applied, shared, deleted, and auto-rotated like website
+  wallpapers. Wallpapers show in light and dark mode, and Auto Change
+  Wallpaper (Settings > Automatics) rotates your downloads every hour or
+  every day. When an image wallpaper is applied, the Home widgets (Progress,
+  Study, Alerts, Tasks) turn transparent like the Goals widget.
 - **Backup & Restore** — export and import everything as a single JSON file, plus an
   optional daily automatic backup into a folder you pick. If auto-backup is on but its
   folder is missing or no longer accessible, Settings and the Backup screen say so
@@ -170,12 +200,57 @@ Each file is JSON — either a plain list, or an object with a `cards` list:
 `front` is required. Give `back` for the answer, or `options` + `correct` (1-based) for an
 MCQ and the back is filled in as `Answer: 1) Jupiter`. `q`/`a` are accepted as aliases.
 
+## What's new in 1.35.0
+
+- **100 wallpapers now (Settings > Wallpapers)**: 50 new ones — nature, tech & AI, daily
+  life, beauty & festivals, and Hindi motivation quotes — download any of them from the
+  website and save it in the launcher.
+- **Website and launcher in sync**: the same 100 wallpapers live at
+  sp-dev-22.github.io/wallpapers and in the launcher's download list — pick one on
+  either side, it is the same picture.
+- **Thumbnails for all 100**: every wallpaper in the download list shows a thumbnail, so
+  you can pick by look instead of by name.
+- **Hindi motivation quotes, now 14 in total**: 10 new quote wallpapers with clear
+  Devanagari text — the same clean style as "हार मत मानो".
+- **Import your own photos, as many as you like**: pick several photos from the
+  gallery at once ("Gallery se kayi chuno") — they are saved into the launcher's
+  Downloaded list, so you can apply, share, delete and auto-rotate them just like
+  website wallpapers.
+- **Transparent widgets with a wallpaper**: when an image wallpaper is applied, the
+  Home widgets (Progress, Study, Alerts, Tasks) turn transparent like the Goals
+  widget — without a wallpaper they stay solid as before.
+
+## What's new in 1.34.3
+
+- **50 wallpapers now (Settings > Wallpapers)**: 24 new ones — nature, tech & AI, daily
+  life, beauty, friendship, and Hindi motivation quotes — download them from the website
+  and save them in the launcher.
+- **Thumbnails for all 50**: every wallpaper in the download list shows a thumbnail, so
+  you can pick by look instead of by name.
+- **Hindi motivation quotes with clear Devanagari text**: "हार मत मानो",
+  "मेहनत ही सफलता की कुंजी है" and two more — the text renders cleanly on the wallpaper.
+
+## What's new in 1.34.2
+
+- **Bundled wallpapers removed**: the same 16 wallpapers now live only on the website
+  (sp-dev-22.github.io/wallpapers); download them into the launcher to use them.
+  Downloaded wallpapers are now the only wallpaper source, and Auto Change Wallpaper
+  rotates only through them. The app is lighter.
+
+## What's new in 1.34.1
+
+- **CSS wallpapers removed**: image wallpapers are now the only wallpaper system. The
+  wallpaper gallery lives on the website (sp-dev-22.github.io/wallpapers) in full
+  quality; download any wallpaper into the launcher. Auto Change Wallpaper rotates
+  downloaded wallpapers every hour or every day (Settings > Automatics).
+
 ## What's new in 1.34.0
 
 - **Image Wallpapers (Settings > Wallpapers)**: 16 AI minimal wallpapers pre-set — Bubbles (Neela, Gulabi, Sunehra, Teal), Diamond, Triangles, Circles, Waves, Mandala Gold, Block Print, Paisley, Rangoli, Dunes, Mountains, Aurora, Lotus. Image wallpaper light aur dark mode dono me dikhta hai, Android jaisa.
 - **Gallery se apni photo bhi wallpaper**: system photo picker se chuno — koi nayi permission nahi. Photo par halki scrim rehti hai taaki ghadi aur favorites saaf dikhein. Ek waqt par ek hi wallpaper lagta hai: image chunoge to CSS hat jayega, CSS chunoge to image hat jayega.
 - **Wallpapers page ka transparency bug theek hua**: page ab theme background se bhara dikhta hai — peeche Settings ka text dikhna aur overlap hona band. CSS wallpapers waise hi hain, sirf dark mode me.
 - **APK me +1.7 MB** (16 images, 1080x1920 par compress); minSdk 24 hi hai, Android 12 Go par waise hi chalega.
+- *(v1.34.2: the bundled pre-sets are gone — the same wallpapers now live only on the website.)*
 
 ## What's new in 1.33.0
 
@@ -676,10 +751,10 @@ MCQ and the back is filled in as `Answer: 1) Jupiter`. `q`/`a` are accepted as a
 
 ## Notes
 
-- The AI chat is the only feature that uses the network. It needs an INTERNET permission
-  (added in 1.21.0), a Gemini API key of your own and the AI switch turned on; with any of
-  those missing, the app is as offline as it was before. Your key and the chat history are
-  stored in the app's own preferences, on the phone.
+- The only feature that uses the network is wallpapers: downloading a wallpaper (or its
+  thumbnail) from the launcher's own gallery at sp-dev-22.github.io/wallpapers. The AI
+  chat that used to need the internet is gone since v1.33.0; everything else is fully
+  offline and nothing else ever leaves your phone.
 - Reminders and card notifications use `AlarmManager.setAndAllowWhileIdle`, so no
   exact-alarm permission is needed.
 - On aggressive battery-saving phones, allow the app to auto-start and set battery usage
