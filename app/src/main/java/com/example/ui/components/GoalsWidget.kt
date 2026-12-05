@@ -38,6 +38,11 @@ private val DONE_COLOR = Color(0xFF4CAF50)
  *
  * Kept deliberately small — Home already stacks the clock, the study card, alerts and the task
  * checklist — so only [MAX_ROWS] goals are listed and the rest collapse into a "+N more" line.
+ *
+ * v1.35.1: [hasImageWallpaper] — the wallpaper rule, applied here at last:
+ * translucent (0.35 dark / 0.5 light) when a wallpaper is applied, solid
+ * otherwise. Before, this card was translucent ALWAYS, even with no
+ * wallpaper — the one Home widget the v1.35.0 pass missed.
  */
 @Composable
 fun GoalsWidget(
@@ -45,6 +50,7 @@ fun GoalsWidget(
     isDarkTheme: Boolean,
     onTick: (String) -> Unit,
     onOpenGoals: () -> Unit,
+    hasImageWallpaper: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     if (goals.isEmpty()) return
@@ -58,7 +64,11 @@ fun GoalsWidget(
             .testTag("goals_widget"),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDarkTheme) 0.35f else 0.5f)
+            containerColor = if (hasImageWallpaper) {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDarkTheme) 0.35f else 0.5f)
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant
+            }
         )
     ) {
         Column(

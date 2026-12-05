@@ -28,7 +28,10 @@ import java.io.File
  * A subtle scrim keeps icons and text readable — dark in dark mode,
  * light in light mode (dark text needs a light scrim, light text a dark
  * one). It is heavier at the top (clock) and bottom (favorites bar) and
- * nearly clear in the middle, so the picture still shows. A gallery
+ * lighter in the middle, so the picture still shows. v1.35.1: the middle
+ * is a touch stronger than before (0.10 dark / 0.15 light) — the phone
+ * test showed a big quote wallpaper's text punching straight through
+ * the transparent widgets in the middle of the screen. A gallery
  * picture that can no longer be read (deleted, permission revoked)
  * simply shows nothing — image and scrim hide together, instead of a
  * dimmed plain screen.
@@ -68,13 +71,13 @@ fun ImageWallpaperBackground(
                         if (isDarkTheme) {
                             listOf(
                                 Color.Black.copy(alpha = 0.20f),
-                                Color.Black.copy(alpha = 0.02f),
+                                Color.Black.copy(alpha = 0.10f),
                                 Color.Black.copy(alpha = 0.22f)
                             )
                         } else {
                             listOf(
                                 Color.White.copy(alpha = 0.30f),
-                                Color.White.copy(alpha = 0.08f),
+                                Color.White.copy(alpha = 0.15f),
                                 Color.White.copy(alpha = 0.30f)
                             )
                         }
