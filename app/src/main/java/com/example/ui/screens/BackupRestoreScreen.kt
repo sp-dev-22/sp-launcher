@@ -85,10 +85,13 @@ fun BackupRestoreScreen(
     }
 
     val backupLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json")
+        // v1.35.1: a ZIP now — backup.json + all wallpaper JPGs (see
+        // WallpaperBackup), so a restore brings the pictures back too.
+        ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
         if (uri != null) {
-            val ok = FileIo.writeText(context, uri, viewModel.exportAllData())
+            val bytes = viewModel.exportBackupZip()
+            val ok = bytes != null && FileIo.writeBytes(context, uri, bytes)
             message = if (ok) "Backup saved successfully." else "Could not save the backup file."
         }
     }
@@ -97,10 +100,11 @@ fun BackupRestoreScreen(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            val text = FileIo.readText(context, uri)
+            // v1.35.1: read bytes — a ZIP backup, or a legacy JSON one.
+            val bytes = FileIo.readBytes(context, uri)
             message = when {
-                text == null -> "Could not read the selected file."
-                viewModel.importAllData(text) -> "Restore complete — your data is back."
+                bytes == null -> "Could not read the selected file."
+                viewModel.restoreBackupBytes(bytes) -> "Restore complete — your data is back."
                 else -> "That file is not a valid SP Launcher backup."
             }
         }
@@ -140,7 +144,7 @@ fun BackupRestoreScreen(
                 Text("What gets backed up", fontWeight = FontWeight.SemiBold)
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "• All settings & themes\n• All Alerts (with tags & reminders)\n• All home-screen checklist items\n• All Study Manager data",
+                    text = "• All settings & themes\n• All Alerts (with tags & reminders)\n• All home-screen checklist items\n• All Study Manager data\n• Current wallpaper, downloaded wallpapers & gallery photos (files included)",
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f),
                     lineHeight = 19.sp
@@ -151,7 +155,7 @@ fun BackupRestoreScreen(
         Spacer(modifier = Modifier.height(20.dp))
 
         Button(
-            onClick = { backupLauncher.launch("sp-launcher-backup.json") },
+            onClick = { backupLauncher.launch("sp-launcher-backup.zip") },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp)
@@ -165,7 +169,7 @@ fun BackupRestoreScreen(
         Spacer(modifier = Modifier.height(12.dp))
 
         OutlinedButton(
-            onClick = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+            onClick = { restoreLauncher.launch(arrayOf("application/zip", "application/json", "text/plain", "*/*")) },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp)

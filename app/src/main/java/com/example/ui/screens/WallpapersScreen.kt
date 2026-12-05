@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -24,10 +25,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
@@ -41,11 +42,13 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,6 +78,13 @@ import java.io.File
  * v1.34.0 fix: this screen's root Column now paints the theme
  * background — before, the page was transparent and the Settings
  * screen's text showed through it.
+ *
+ * v1.35.1 fix: the whole page is a LazyColumn now. Before, one plain
+ * scrolling Column composed all 100 website rows (and every downloaded
+ * tile) at once — 100 thumbnail downloads fired together on open, all
+ * bitmaps stayed alive, and the page took long to open, sometimes
+ * freezing the launcher (ANR: wait / close). Only visible rows compose
+ * and load now, so the page opens fast with all 100 wallpapers kept.
  */
 @Composable
 fun WallpapersScreen(
@@ -82,7 +92,6 @@ fun WallpapersScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    val scrollState = rememberScrollState()
 
     // v1.34.0: image wallpaper selection ("" = none, "downloaded:<file>"
     // or "gallery:<uri>"). v1.34.2: "preset:<id>" selections are gone —
@@ -94,8 +103,23 @@ fun WallpapersScreen(
     // disk get tiles (a restored list with missing files shows nothing).
     val downloadedWallpapers by viewModel.downloadedWallpapers.collectAsState()
     val downloadingId by viewModel.downloadingWallpaperId.collectAsState()
+    // v1.35.1: remember the on-disk check — recomputing File.exists() for
+    // every file on every recomposition (every download, every tick) is
+    // wasted work on the main thread. It only changes when the recorded
+    // list changes.
     val downloadedDir = DownloadedWallpapers.dir(context)
-    val downloadedFiles = DownloadedWallpapers.existingFilenames(context, downloadedWallpapers)
+    val downloadedFiles = remember(downloadedWallpapers) {
+        DownloadedWallpapers.existingFilenames(context, downloadedWallpapers)
+    }
+    // v1.35.1: "Meri photo N" labels, precomputed once — indexOf() per
+    // tile was O(n) per tile inside the grid.
+    val myPhotoLabels = remember(downloadedFiles) {
+        downloadedFiles.filter { it.startsWith("myphoto_") }
+            .withIndex().associate { it.value to (it.index + 1) }
+    }
+    val downloadedRows = remember(downloadedFiles) { downloadedFiles.chunked(4) }
+    // v1.35.1: gallery multi-import progress (LauncherViewModel).
+    val importingPhotos by viewModel.importingPhotos.collectAsState()
 
     fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
 
@@ -138,8 +162,13 @@ fun WallpapersScreen(
     // is downscaled to 1080x1920 and saved into the launcher's Downloaded
     // list (see LauncherViewModel.importGalleryPhotos), so there is no
     // limit — jitni chaho, utni photos. Failures are counted per photo.
+    // v1.35.1: the picker result is acknowledged at once ("Photos mil
+    // gayi — import ho raha hai…") and a progress bar shows while the
+    // import runs — before, nothing showed until the import finished,
+    // so a slow import looked like the picker did nothing at all.
     fun onGalleryPickedMultiple(uris: List<Uri>) {
         if (uris.isEmpty()) return
+        toast("Photos mil gayi — import ho raha hai…")
         viewModel.importGalleryPhotos(uris) { added, failed ->
             toast(
                 when {
@@ -166,159 +195,176 @@ fun WallpapersScreen(
         }
     }
 
-    Column(
+    // v1.35.1: LazyColumn — only the rows on screen compose and load
+    // their thumbnails; the 100-row website list used to compose all at
+    // once (see the file header). Everything below is the same content
+    // as before, only grouped into lazy items.
+    LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             // v1.34.0 fix: theme background paint karo — bina iske page
             // transparent tha aur peeche Settings dikhta tha.
-            .background(MaterialTheme.colorScheme.background)
-            .verticalScroll(scrollState)
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .background(MaterialTheme.colorScheme.background),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack, modifier = Modifier.testTag("wallpapers_back_btn")) {
-                Icon(Icons.Default.ArrowBack, contentDescription = "Back")
-            }
-            Text(
-                text = "Wallpapers",
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
-            )
-        }
-
-        Text(
-            text = "Image wallpaper — light aur dark mode dono me dikhta hai.",
-            fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // ---- Wallpapers online (v1.34.1) ----
-        // The GitHub Pages gallery — all 100 wallpapers, full quality. Opens
-        // in the browser (same pattern as SupportScreen's Website link);
-        // the in-app download list below saves them into the launcher.
-        Text(
-            text = "Wallpapers online",
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        // v1.35.0: bold line above the website card.
-        Text(
-            text = "For Downloading More Wallpapers, Visit our Website Link Below",
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable {
-                    openUri(
-                        context,
-                        Uri.parse(DownloadedWallpapers.WEBSITE_URL),
-                        "No browser found"
-                    )
-                },
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-            )
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    Icons.Default.Image,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                )
-                Spacer(modifier = Modifier.size(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Website gallery kholein",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "sp-dev-22.github.io/wallpapers — full quality me dekhein",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                    )
-                }
-            }
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = "Website se wallpaper download karke launcher me save kar sakte hain — neeche list se.",
-            fontSize = 11.sp,
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // ---- Wallpaper (v1.34.2) ----
-        // No bundled pre-sets any more — just the gallery picker (manual,
-        // the user picks his own photos) and "Koi nahi". Website
-        // wallpapers live in the Downloaded section below.
-        Text(
-            text = "Wallpaper",
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        // 4 tiles per row: Gallery (single, applies at once), Gallery
-        // multi-pick (v1.35.0: saves into Downloaded), then None (spacers
-        // fill the rest).
-        val imageTiles: List<ImageTile> =
-            listOf(ImageTile.Gallery, ImageTile.MultiGallery, ImageTile.None)
-        imageTiles.chunked(4).forEach { row ->
+        item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                row.forEach { tile ->
-                    when (tile) {
-                        ImageTile.Gallery -> ImageActionTile(
-                            label = "Gallery se chuno",
-                            imageModel = (imageSource as? ImageWallpaperSource.Gallery)?.uri,
-                            selected = imageSource is ImageWallpaperSource.Gallery,
-                            onClick = { launchGalleryPicker() },
-                            modifier = Modifier.weight(1f),
-                            testTag = "wallpaper_image_gallery"
+                IconButton(onClick = onBack, modifier = Modifier.testTag("wallpapers_back_btn")) {
+                    Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                }
+                Text(
+                    text = "Wallpapers",
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
+                )
+            }
+
+            Text(
+                text = "Image wallpaper — light aur dark mode dono me dikhta hai.",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // ---- Wallpapers online (v1.34.1) ----
+            // The GitHub Pages gallery — all 100 wallpapers, full quality. Opens
+            // in the browser (same pattern as SupportScreen's Website link);
+            // the in-app download list below saves them into the launcher.
+            Text(
+                text = "Wallpapers online",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            // v1.35.0: bold line above the website card.
+            Text(
+                text = "For Downloading More Wallpapers, Visit our Website Link Below",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        openUri(
+                            context,
+                            Uri.parse(DownloadedWallpapers.WEBSITE_URL),
+                            "No browser found"
                         )
-                        ImageTile.MultiGallery -> ImageActionTile(
-                            label = "Gallery se kayi chuno",
-                            imageModel = null,
-                            selected = false,
-                            onClick = { launchMultiGalleryPicker() },
-                            modifier = Modifier.weight(1f),
-                            testTag = "wallpaper_image_gallery_multi"
+                    },
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Default.Image,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.size(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Website gallery kholein",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
-                        ImageTile.None -> ImageActionTile(
-                            label = "Koi nahi",
-                            imageModel = null,
-                            selected = imageSource is ImageWallpaperSource.None,
-                            onClick = { viewModel.setImageWallpaperSelection("") },
-                            modifier = Modifier.weight(1f),
-                            testTag = "wallpaper_image_none"
+                        Text(
+                            text = "sp-dev-22.github.io/wallpapers — full quality me dekhein",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                         )
                     }
                 }
-                // The row holds 3 tiles — fill the rest so the tiles
-                // keep their width.
-                repeat(4 - row.size) {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
             }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Website se wallpaper download karke launcher me save kar sakte hain — neeche list se.",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // ---- Wallpaper (v1.34.2) ----
+            // No bundled pre-sets any more — just the gallery picker (manual,
+            // the user picks his own photos) and "Koi nahi". Website
+            // wallpapers live in the Downloaded section below.
+            Text(
+                text = "Wallpaper",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
             Spacer(modifier = Modifier.height(8.dp))
+            // 4 tiles per row: Gallery (single, applies at once), Gallery
+            // multi-pick (v1.35.0: saves into Downloaded), then None (spacers
+            // fill the rest).
+            val imageTiles: List<ImageTile> =
+                listOf(ImageTile.Gallery, ImageTile.MultiGallery, ImageTile.None)
+            imageTiles.chunked(4).forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    row.forEach { tile ->
+                        when (tile) {
+                            ImageTile.Gallery -> ImageActionTile(
+                                label = "Gallery se chuno",
+                                imageModel = (imageSource as? ImageWallpaperSource.Gallery)?.uri,
+                                selected = imageSource is ImageWallpaperSource.Gallery,
+                                onClick = { launchGalleryPicker() },
+                                modifier = Modifier.weight(1f),
+                                testTag = "wallpaper_image_gallery"
+                            )
+                            ImageTile.MultiGallery -> ImageActionTile(
+                                label = "Gallery se kayi chuno",
+                                imageModel = null,
+                                selected = false,
+                                onClick = { launchMultiGalleryPicker() },
+                                modifier = Modifier.weight(1f),
+                                testTag = "wallpaper_image_gallery_multi"
+                            )
+                            ImageTile.None -> ImageActionTile(
+                                label = "Koi nahi",
+                                imageModel = null,
+                                selected = imageSource is ImageWallpaperSource.None,
+                                onClick = { viewModel.setImageWallpaperSelection("") },
+                                modifier = Modifier.weight(1f),
+                                testTag = "wallpaper_image_none"
+                            )
+                        }
+                    }
+                    // The row holds 3 tiles — fill the rest so the tiles
+                    // keep their width.
+                    repeat(4 - row.size) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+            // v1.35.1: import progress — the picker result already toasted
+            // above; this bar stays until the import finishes.
+            if (importingPhotos) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Photos import ho rahi hain…",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
         }
 
         // ---- Downloaded wallpapers (v1.34.1) ----
@@ -326,19 +372,20 @@ fun WallpapersScreen(
         // lagayein. v1.34.2: yehi wallpaper ka ekmatra source hai (bundled
         // pre-sets hat gaye), aur yehi auto wallpaper change ki pool hai.
         if (downloadedFiles.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "Downloaded (${downloadedFiles.size})",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(8.dp))
+            item {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Downloaded (${downloadedFiles.size})",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
             // v1.35.0: imported gallery photos ("myphoto_*") get a "Meri
             // photo N" label and a delete button; website downloads keep
             // their catalogue name and cannot be deleted here (they can be
             // re-downloaded any time).
-            val myPhotos = downloadedFiles.filter { it.startsWith("myphoto_") }
-            downloadedFiles.chunked(4).forEach { row ->
+            items(downloadedRows, key = { it.firstOrNull() ?: "" }) { row ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -346,7 +393,7 @@ fun WallpapersScreen(
                     row.forEach { filename ->
                         val isMyPhoto = filename.startsWith("myphoto_")
                         val displayName = if (isMyPhoto) {
-                            "Meri photo ${myPhotos.indexOf(filename) + 1}"
+                            "Meri photo ${myPhotoLabels[filename] ?: ""}"
                         } else {
                             ImageWallpapers.byId(filename.removeSuffix(".jpg"))?.name ?: filename
                         }
@@ -383,20 +430,26 @@ fun WallpapersScreen(
         // ---- Website se download karein (v1.34.1) ----
         // Neeche wali list se koi bhi wallpaper download karke launcher me
         // save karein. Fail hone par error toast dikhega, crash nahi hoga.
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = "Website se download karein",
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = "Full quality JPG, launcher me save hota hai — internet chahiye.",
-            fontSize = 11.sp,
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        ImageWallpapers.WEBSITE_WALLPAPERS.forEach { wallpaper ->
+        item {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Website se download karein",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Full quality JPG, launcher me save hota hai — internet chahiye.",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+        // v1.35.1: lazy rows with stable keys — only the rows on screen
+        // compose, and Coil only fetches their thumbnails (off-screen
+        // loads are cancelled when a row scrolls away). This is the fix
+        // for the slow open / ANR: before, all 100 rows composed at once.
+        items(ImageWallpapers.WEBSITE_WALLPAPERS, key = { it.id }) { wallpaper ->
             val filename = DownloadedWallpapers.filename(wallpaper.id)
             val isDownloaded = downloadedFiles.contains(filename)
             val isDownloading = downloadingId == wallpaper.id
@@ -491,7 +544,9 @@ fun WallpapersScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(36.dp))
+        item {
+            Spacer(modifier = Modifier.height(36.dp))
+        }
     }
 }
 

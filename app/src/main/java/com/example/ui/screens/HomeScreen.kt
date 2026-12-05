@@ -107,8 +107,10 @@ fun HomeScreen(
     showPopupsRow: Boolean = true,
     // v1.35.0: true when an image wallpaper is applied — Progress,
     // Study Due, Alerts and Tasks widgets go transparent like Goals.
-    // Goals is already transparent; Clock (text only) and Favorites
-    // are unchanged.
+    // v1.35.1: Goals and the search bar follow the same rule now
+    // (translucent with a wallpaper, solid without) — before, Goals was
+    // translucent always and the search bar solid always. Clock is text
+    // only; Favorites goes translucent with a wallpaper too.
     hasImageWallpaper: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -196,6 +198,9 @@ fun HomeScreen(
                         isDarkTheme = isDarkTheme,
                         onTick = onTickGoal,
                         onOpenGoals = onOpenGoals,
+                        // v1.35.1: the wallpaper rule — solid with no
+                        // wallpaper (before, Goals was translucent always).
+                        hasImageWallpaper = hasImageWallpaper,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -263,7 +268,10 @@ fun HomeScreen(
             if (showSearchBar) {
                 HomeSearchBar(
                     isDarkTheme = isDarkTheme,
-                    onOpenSearch = onOpenSearch
+                    onOpenSearch = onOpenSearch,
+                    // v1.35.1: the wallpaper rule — translucent with a
+                    // wallpaper, solid without (before, always solid).
+                    hasImageWallpaper = hasImageWallpaper
                 )
             }
             RainbowFavoritesDivider(
@@ -300,9 +308,17 @@ fun HomeScreen(
 @Composable
 private fun HomeSearchBar(
     isDarkTheme: Boolean,
-    onOpenSearch: (autoVoice: Boolean) -> Unit
+    onOpenSearch: (autoVoice: Boolean) -> Unit,
+    // v1.35.1: the wallpaper rule, same alphas as Goals (0.35 dark /
+    // 0.5 light) — translucent with a wallpaper, solid without.
+    hasImageWallpaper: Boolean = false
 ) {
-    val barColor = if (isDarkTheme) Color(0xFF26262A) else Color(0xFFF7EBE5)
+    val baseColor = if (isDarkTheme) Color(0xFF26262A) else Color(0xFFF7EBE5)
+    val barColor = if (hasImageWallpaper) {
+        baseColor.copy(alpha = if (isDarkTheme) 0.35f else 0.5f)
+    } else {
+        baseColor
+    }
     val placeholderColor = if (isDarkTheme) Color(0xFF9E9E9E) else Color(0xFF7D726D)
 
     Box(
