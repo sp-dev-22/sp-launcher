@@ -200,6 +200,21 @@ Each file is JSON — either a plain list, or an object with a `cards` list:
 `front` is required. Give `back` for the answer, or `options` + `correct` (1-based) for an
 MCQ and the back is filled in as `Answer: 1) Jupiter`. `q`/`a` are accepted as aliases.
 
+## What's new in 1.35.1
+
+- **Wallpapers page is fast now (Settings > Wallpapers)**: the 100-wallpaper list
+  loads lazily — only the rows on screen compose and fetch thumbnails, so the page
+  opens at once instead of freezing the launcher.
+- **Gallery multi-import, fixed**: importing several photos at once is rewritten —
+  it decodes from one file descriptor with an ImageDecoder fallback (HEIC photos
+  included), and shows progress while it runs, so you can see it working.
+- **Wallpaper rule, applied properly**: with a wallpaper on, the Goals card and the
+  search bar go transparent too, and the wallpaper shows behind the navigation bar
+  — with no wallpaper, everything stays solid as before.
+- **Wallpapers travel in backups now**: the backup is a ZIP — current wallpaper,
+  downloaded wallpapers and gallery photos, all as files — so a restore on a fresh
+  install brings the pictures back. Old JSON backups still restore.
+
 ## What's new in 1.35.0
 
 - **100 wallpapers now (Settings > Wallpapers)**: 50 new ones — nature, tech & AI, daily
