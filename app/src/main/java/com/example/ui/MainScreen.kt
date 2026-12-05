@@ -7,6 +7,7 @@ import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -25,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import com.example.BuildConfig
@@ -233,6 +235,11 @@ fun MainScreen(
     // rainbow wash. (v1.34.1: CSS wallpapers are gone.)
     val imageWallpaper = ImageWallpapers.resolve(imageWallpaperSelection)
 
+    // v1.35.0: wallpaper behind the Favorites bar and the status bar too —
+    // one flag, shared by HomeScreen (widgets + bar) and the Scaffold below.
+    // No wallpaper: everything stays solid, exactly as before.
+    val hasImageWallpaper = imageWallpaper !is ImageWallpaperSource.None
+
     // An animation shows only on the Home page, only with its own theme active, only
     // when its toggle is on, and never while Battery Saver is on.
     val onHomePage = pagerState.currentPage == 1
@@ -280,17 +287,31 @@ fun MainScreen(
         modifier = Modifier
             .fillMaxSize()
             .testTag("launcher_main_scaffold"),
-        containerColor = if (rainbow) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.background
+        // v1.35.0: transparent while a wallpaper is on, so the wallpaper
+        // behind the Scaffold shows through the status bar; solid (as
+        // always) when there is no wallpaper.
+        containerColor = if (hasImageWallpaper) Color.Transparent
+        else MaterialTheme.colorScheme.background
     ) { innerPadding ->
+        // v1.35.0: this outer Box is full-screen and ignores innerPadding,
+        // so the wallpaper reaches behind the edge-to-edge status bar (and
+        // navigation bar). The theme background underneath is the fallback
+        // if the wallpaper picture fails to load. The inner Box below still
+        // keeps innerPadding, so the clock and widgets never slide under
+        // the status bar. (The content inside the inner Box keeps its
+        // original indentation — only this wrapper is new.)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
+                .background(MaterialTheme.colorScheme.background)
         ) {
             // v1.34.0: the image wallpaper sits behind everything — it wins
-            // over the rainbow wash, and shows in light mode too.
+            // over the rainbow wash, and shows in light mode too. (v1.35.0:
+            // it is drawn here now, outside the padded Box, so it also
+            // reaches behind the status bar; only the rainbow wash used
+            // to share this spot with it.)
             // Rainbow theme: a soft rainbow wash behind everything.
-            if (imageWallpaper !is ImageWallpaperSource.None) {
+            if (hasImageWallpaper) {
                 ImageWallpaperBackground(
                     source = imageWallpaper,
                     isDarkTheme = isDarkTheme,
@@ -299,6 +320,12 @@ fun MainScreen(
             } else if (rainbow) {
                 RainbowBackground(dark = isDarkTheme)
             }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
 
             HorizontalPager(
                 state = pagerState,
@@ -418,6 +445,9 @@ fun MainScreen(
                             showProgress = widgetVisibility["progress"] ?: true,
                             showChecklist = widgetVisibility["checklist"] ?: true,
                             showPopupsRow = true,
+                            // v1.35.0: widgets go transparent only when an
+                            // image wallpaper is actually applied.
+                            hasImageWallpaper = hasImageWallpaper,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -617,7 +647,7 @@ fun MainScreen(
                 )
             }
 
-            // v1.33.0: CSS wallpapers (Settings > Wallpapers).
+            // v1.34.0: image wallpapers (Settings > Wallpapers).
             if (showWallpapers) {
                 WallpapersScreen(
                     viewModel = viewModel,
@@ -694,7 +724,8 @@ fun MainScreen(
                 onUndo = { viewModel.performUndo() },
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
-        }
+            } // inner Box — padded content (v1.35.0)
+        } // outer Box — full-screen wallpaper layer (v1.35.0)
     }
 
     // App Action Bottom Sheet (from Drawer long press)
