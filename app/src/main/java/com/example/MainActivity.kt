@@ -32,6 +32,20 @@ open class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // v1.35.1: the wallpaper must show behind the navigation bar too.
+        // enableEdgeToEdge() alone leaves the system drawing a solid bar
+        // there (contrast enforcement, on by default for 3-button nav) —
+        // the phone test showed a solid white/black strip below the
+        // favorites bar with a wallpaper on. Transparent bars + no
+        // enforced contrast, so the wallpaper reaches the screen edges;
+        // with no wallpaper the theme background paints the same area
+        // solid, exactly as before.
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
 
         requestNotificationPermissionIfNeeded()
 
