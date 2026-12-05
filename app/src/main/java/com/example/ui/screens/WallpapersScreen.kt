@@ -31,6 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Share
@@ -132,12 +133,44 @@ fun WallpapersScreen(
         }
     }
 
+    // v1.35.0: gallery se kayi photos ek saath — multi-pick (API 33+),
+    // with a GetMultipleContents fallback below API 33. Each picked photo
+    // is downscaled to 1080x1920 and saved into the launcher's Downloaded
+    // list (see LauncherViewModel.importGalleryPhotos), so there is no
+    // limit — jitni chaho, utni photos. Failures are counted per photo.
+    fun onGalleryPickedMultiple(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModel.importGalleryPhotos(uris) { added, failed ->
+            toast(
+                when {
+                    added > 0 && failed == 0 -> "$added photos add ho gayi — Downloaded me dekhiye"
+                    added > 0 -> "$added photos add ho gayi, $failed fail hui"
+                    else -> "Photos add nahi hui — dobara try karein"
+                }
+            )
+        }
+    }
+    val pickMultipleLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia()
+    ) { uris -> onGalleryPickedMultiple(uris) }
+    val pickMultipleLegacyLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetMultipleContents()
+    ) { uris -> onGalleryPickedMultiple(uris) }
+    fun launchMultiGalleryPicker() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pickMultipleLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        } else {
+            pickMultipleLegacyLauncher.launch("image/*")
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            // v1.34.0 fix: the page paints the theme background — without
-            // this it was transparent and the Settings screen showed
-            // through (like every other screen does it).
+            // v1.34.0 fix: theme background paint karo — bina iske page
+            // transparent tha aur peeche Settings dikhta tha.
             .background(MaterialTheme.colorScheme.background)
             .verticalScroll(scrollState)
             .padding(horizontal = 16.dp, vertical = 10.dp)
@@ -164,11 +197,18 @@ fun WallpapersScreen(
         Spacer(modifier = Modifier.height(16.dp))
 
         // ---- Wallpapers online (v1.34.1) ----
-        // The GitHub Pages gallery — same 16 pictures, full quality. Opens
+        // The GitHub Pages gallery — all 100 wallpapers, full quality. Opens
         // in the browser (same pattern as SupportScreen's Website link);
         // the in-app download list below saves them into the launcher.
         Text(
             text = "Wallpapers online",
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        // v1.35.0: bold line above the website card.
+        Text(
+            text = "For Downloading More Wallpapers, Visit our Website Link Below",
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold
         )
@@ -234,8 +274,11 @@ fun WallpapersScreen(
             fontWeight = FontWeight.Bold
         )
         Spacer(modifier = Modifier.height(8.dp))
-        // 4 tiles per row: Gallery, then None (spacers fill the rest).
-        val imageTiles: List<ImageTile> = listOf(ImageTile.Gallery, ImageTile.None)
+        // 4 tiles per row: Gallery (single, applies at once), Gallery
+        // multi-pick (v1.35.0: saves into Downloaded), then None (spacers
+        // fill the rest).
+        val imageTiles: List<ImageTile> =
+            listOf(ImageTile.Gallery, ImageTile.MultiGallery, ImageTile.None)
         imageTiles.chunked(4).forEach { row ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -251,6 +294,14 @@ fun WallpapersScreen(
                             modifier = Modifier.weight(1f),
                             testTag = "wallpaper_image_gallery"
                         )
+                        ImageTile.MultiGallery -> ImageActionTile(
+                            label = "Gallery se kayi chuno",
+                            imageModel = null,
+                            selected = false,
+                            onClick = { launchMultiGalleryPicker() },
+                            modifier = Modifier.weight(1f),
+                            testTag = "wallpaper_image_gallery_multi"
+                        )
                         ImageTile.None -> ImageActionTile(
                             label = "Koi nahi",
                             imageModel = null,
@@ -261,8 +312,8 @@ fun WallpapersScreen(
                         )
                     }
                 }
-                // The row holds only Gallery + None — fill the rest so the
-                // tiles keep their width.
+                // The row holds 3 tiles — fill the rest so the tiles
+                // keep their width.
                 repeat(4 - row.size) {
                     Spacer(modifier = Modifier.weight(1f))
                 }
@@ -282,14 +333,23 @@ fun WallpapersScreen(
                 fontWeight = FontWeight.Bold
             )
             Spacer(modifier = Modifier.height(8.dp))
+            // v1.35.0: imported gallery photos ("myphoto_*") get a "Meri
+            // photo N" label and a delete button; website downloads keep
+            // their catalogue name and cannot be deleted here (they can be
+            // re-downloaded any time).
+            val myPhotos = downloadedFiles.filter { it.startsWith("myphoto_") }
             downloadedFiles.chunked(4).forEach { row ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     row.forEach { filename ->
-                        val displayName =
+                        val isMyPhoto = filename.startsWith("myphoto_")
+                        val displayName = if (isMyPhoto) {
+                            "Meri photo ${myPhotos.indexOf(filename) + 1}"
+                        } else {
                             ImageWallpapers.byId(filename.removeSuffix(".jpg"))?.name ?: filename
+                        }
                         DownloadedWallpaperTile(
                             model = File(downloadedDir, filename),
                             name = displayName,
@@ -300,6 +360,15 @@ fun WallpapersScreen(
                                     ImageWallpapers.downloadedSelection(filename)
                                 )
                             },
+                            onDelete = if (isMyPhoto) {
+                                {
+                                    if (viewModel.deleteDownloadedWallpaper(filename)) {
+                                        toast("Photo hata di gayi")
+                                    } else {
+                                        toast("Photo hat nahi payi")
+                                    }
+                                }
+                            } else null,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -313,9 +382,7 @@ fun WallpapersScreen(
 
         // ---- Website se download karein (v1.34.1) ----
         // Neeche wali list se koi bhi wallpaper download karke launcher me
-        // save karein. Website live hai — https://sp-dev-22.github.io/wallpapers/
-        // (16:20 IST, 2026-12-04 se). Fail hone par error toast dikhega,
-        // crash nahi hoga.
+        // save karein. Fail hone par error toast dikhega, crash nahi hoga.
         Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = "Website se download karein",
@@ -408,7 +475,7 @@ fun WallpapersScreen(
                         viewModel.downloadWebsiteWallpaper(wallpaper) { ok ->
                             toast(
                                 if (ok) "Download ho gaya — Downloaded me dekhiye"
-                                else "Download nahi hua — website abhi live nahi hai ya internet check karein"
+                                else "Download nahi hua — internet check karein"
                             )
                         }
                     }) {
@@ -435,6 +502,8 @@ fun WallpapersScreen(
  */
 private sealed interface ImageTile {
     object Gallery : ImageTile
+    /** v1.35.0: multi-pick — saves photos into the Downloaded list. */
+    object MultiGallery : ImageTile
     object None : ImageTile
 }
 
@@ -445,6 +514,8 @@ private fun DownloadedWallpaperTile(
     name: String,
     selected: Boolean,
     onClick: () -> Unit,
+    /** Delete action — only for imported gallery photos, null otherwise. */
+    onDelete: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier) {
@@ -472,12 +543,28 @@ private fun DownloadedWallpaperTile(
             }
         }
         Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = name,
-            fontSize = 10.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = name,
+                fontSize = 10.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (onDelete != null) {
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier.size(24.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Delete,
+                        contentDescription = "Delete photo",
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
     }
 }
 
