@@ -1120,6 +1120,18 @@ class LauncherPreferences private constructor(context: Context) {
         _downloadedWallpapers.value = updated
     }
 
+    /** Removes a wallpaper from the recorded list (no-op when not listed). */
+    fun removeDownloadedWallpaper(filename: String) {
+        if (filename.isBlank()) return
+        val current = _downloadedWallpapers.value
+        if (!current.contains(filename)) return
+        val updated = current - filename
+        val array = JSONArray()
+        updated.forEach { array.put(it) }
+        prefs.edit().putString(KEY_DOWNLOADED_WALLPAPERS, array.toString()).apply()
+        _downloadedWallpapers.value = updated
+    }
+
     fun saveFavorites(list: List<String>) {
         // Never let more than MAX_SLOTS favourites through, whatever the caller sends.
         val capped = list.distinct().take(FavoriteSlots.MAX_SLOTS)
