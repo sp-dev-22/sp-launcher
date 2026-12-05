@@ -62,6 +62,7 @@ import com.example.util.AutoBackup
 import com.example.util.BackupSupport
 import com.example.util.CardFileParser
 import com.example.util.DownloadedWallpapers
+import com.example.util.WallpaperBackup
 import com.example.util.GoalProgress
 import com.example.util.ShareApp
 import com.example.util.TimeTablePlanner
@@ -347,9 +348,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
      * [onResult] runs on the main thread with (added, failed) counts;
      * a photo that fails to import is counted, never a crash. No limit
      * on how many photos — the picker itself caps one batch.
+     * v1.35.1: [importingPhotos] is true while the import runs, so the
+     * Wallpapers screen can show progress — before, nothing showed
+     * until the import finished, and a slow import looked like the
+     * picker had done nothing at all.
      */
+    private val _importingPhotos = MutableStateFlow(false)
+    val importingPhotos: StateFlow<Boolean> = _importingPhotos.asStateFlow()
+
     fun importGalleryPhotos(uris: List<Uri>, onResult: (added: Int, failed: Int) -> Unit) {
         if (uris.isEmpty()) return
+        _importingPhotos.value = true
         viewModelScope.launch {
             val stamp = System.currentTimeMillis()
             val (added, failed) = withContext(Dispatchers.IO) {
@@ -368,6 +377,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 }
                 ok to bad
             }
+            _importingPhotos.value = false
             onResult(added, failed)
         }
     }
@@ -2180,6 +2190,32 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun importAllData(json: String): Boolean {
         val ok = preferences.importAllData(json)
+        if (ok) {
+            rescheduleStudyReminders()
+            rescheduleAlertReminders()
+            StudyPopupScheduler.reschedule(getApplication<Application>(), preferences.popupSettings.value)
+        }
+        return ok
+    }
+
+    /**
+     * Backup as a ZIP (v1.35.1): backup.json + every wallpaper JPG in
+     * filesDir/wallpapers/ — current wallpaper, downloaded website
+     * wallpapers and gallery imports, all as files, so a restore on a
+     * fresh install brings the pictures back too. Before, the backup
+     * was JSON only: it held the wallpaper names, but the files were
+     * never in it, so after a restore every wallpaper was gone.
+     * Returns null when the ZIP cannot be built.
+     */
+    fun exportBackupZip(): ByteArray? =
+        WallpaperBackup.buildBackupZip(getApplication(), preferences)
+
+    /**
+     * Restores a ZIP backup from [exportBackupZip], or a legacy plain-JSON
+     * backup from before v1.35.1. Returns false for an unreadable file.
+     */
+    fun restoreBackupBytes(bytes: ByteArray): Boolean {
+        val ok = WallpaperBackup.restoreBackupBytes(getApplication(), preferences, bytes)
         if (ok) {
             rescheduleStudyReminders()
             rescheduleAlertReminders()
