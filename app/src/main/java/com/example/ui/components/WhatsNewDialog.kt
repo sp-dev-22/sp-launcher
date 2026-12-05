@@ -42,7 +42,7 @@ fun WhatsNewDialog(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                WHAT_S_NEW_1_34_2.forEach { line ->
+                WHAT_S_NEW_1_35_0.forEach { line ->
                     Text("- $line", fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -79,10 +79,32 @@ private val WHAT_S_NEW_1_21_0 = listOf(
     "Internet sirf AI ke liye hai. Jab tak AI on na karo, app bilkul offline rehta hai — key aur chat sirf is phone me."
 )
 
+private val WHAT_S_NEW_1_35_0 = listOf(
+    "Wallpaper gallery 100 ki ho gayi (Settings > Wallpapers): 50 naye — nature, tech & AI, daily life, beauty & festivals aur Hindi motivation quotes — website se download karke save karo",
+    "Website aur launcher ab ek jaise hain: wahi 100 wallpapers website par aur download list me — dono taraf wahi picture",
+    "Download list me saare 100 wallpapers thumbnails ke saath dikhte hain",
+    "Hindi motivation quotes ab 14 hain — 10 naye, saaf Devanagari text ke saath",
+    "Gallery se kayi photos ek saath add karo (\"Gallery se kayi chuno\") — jitni chaho, Downloaded me save hoti hain, lagao, share karo, auto-change me bhi ghumti hain",
+    "Wallpaper laga ho to Home widgets (Progress, Study, Alerts, Tasks) Goals jaisa transparent dikhte hain — bina wallpaper ke waise hi solid",
+    "Wallpaper laga ho to Favorites bar aur status bar ke peeche bhi wahi wallpaper dikhta hai — bina wallpaper ke sab waise hi solid rehta hai"
+)
+
+private val WHAT_S_NEW_1_34_3 = listOf(
+    "Wallpaper gallery 50 ki ho gayi (Settings > Wallpapers): 24 naye — nature, tech & AI, life, beauty, friendship aur Hindi motivation quotes — website se download karke save karo",
+    "Download list me saare 50 wallpapers thumbnails ke saath dikhte hain",
+    "Hindi motivation quotes par saaf Devanagari text hai — \"हार मत मानो\" jaise quotes"
+)
+
 private val WHAT_S_NEW_1_34_2 = listOf(
     "Bundled wallpapers hat gaye (Settings > Wallpapers): wahi 16 wallpapers ab sirf website par hain — sp-dev-22.github.io/wallpapers se download karke launcher me save karo, Downloaded list se lagao. App halka ho gaya",
     "Downloaded wallpapers hi ab wallpaper ka ekmatra source hain, aur Auto Change Wallpaper bhi sirf unhi me ghumta hai. Gallery se apni photo lagana waise hi chalta hai",
     "Agar pehle koi bundled wallpaper laga tha, to update par plain background ho jayega — Downloaded se dobara chun lo"
+)
+
+private val WHAT_S_NEW_1_34_1 = listOf(
+    "CSS Wallpapers hat gaye: image wallpapers hi ab wallpaper system hain — website se download karke launcher me save karo",
+    "Wallpaper gallery website par hai — sp-dev-22.github.io/wallpapers: wahi 16 wallpapers, full quality, download karke launcher me save karo",
+    "Auto Change Wallpaper: Downloaded wallpapers har 1 ghante ya roz badalte hain (Settings > Automatics)"
 )
 
 private val WHAT_S_NEW_1_34_0 = listOf(
