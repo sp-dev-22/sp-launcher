@@ -2,6 +2,9 @@ package com.example.util
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileOutputStream
@@ -10,9 +13,10 @@ import java.net.URL
 
 /**
  * Website wallpapers (v1.34.1, §6): the launcher's own GitHub Pages gallery
- * at https://sp-dev-22.github.io/wallpapers/ — the same 16 pictures that
- * used to ship as bundled pre-sets (v1.34.2: bundled pre-sets are gone,
- * website-only now), plus whatever is added to the site later.
+ * at https://sp-dev-22.github.io/wallpapers/ — the 100 wallpapers on the
+ * site (v1.34.2: the bundled pre-sets are gone, website-only now; v1.35.0:
+ * 50 more added, 100 in total), plus
+ * whatever is added to the site later.
  *
  * A downloaded wallpaper is a plain JPG under filesDir/wallpapers/, recorded
  * in LauncherPreferences (key "downloaded_wallpapers_v1341") and applied
@@ -21,10 +25,9 @@ import java.net.URL
  * manifest. System Home / Lock wallpaper setting is deliberately NOT here —
  * the user applies those himself from the gallery.
  *
- * NOTE: the website page is not deployed to GitHub Pages yet, so downloads
- * 404 until it goes live. [download] returns null on ANY failure (no
- * network, 404, wrong content, too big, not a JPEG) — the caller shows an
- * error toast and nothing is recorded, never a crash and never a broken tile.
+ * NOTE: [download] returns null on ANY failure (no network, 404, wrong
+ * content, too big, not a JPEG) — the caller shows an error toast and
+ * nothing is recorded, never a crash and never a broken tile.
  */
 object DownloadedWallpapers {
 
@@ -63,8 +66,7 @@ object DownloadedWallpapers {
     /**
      * Downloads one website wallpaper and saves it under filesDir/wallpapers/.
      * Returns the saved file, or null on any failure (no network, HTTP error
-     * such as 404 while the site is not live yet, wrong content, too big, or
-     * not actually a JPEG). Blocking network + file IO — call from an IO
+     * such as 404, wrong content, too big, or not actually a JPEG). Blocking network + file IO — call from an IO
      * dispatcher, like ShareApp's "call from a background thread" rule. A
      * failed download leaves no partial file behind.
      */
@@ -116,6 +118,66 @@ object DownloadedWallpapers {
             }
         } catch (_: Exception) {
             false
+        }
+    }
+
+    /**
+     * Imports one gallery photo (v1.35.0): reads the picked [uri], downscales
+     * it to at most 1080x1920, re-encodes it as JPEG quality 85 and saves it
+     * under filesDir/wallpapers/ as [filename] (e.g. "myphoto_<millis>_0.jpg").
+     * Returns the saved file, or null on any failure (unreadable URI, not an
+     * image, out of memory) — the caller counts the failure and moves on,
+     * never a crash and never a partial file. Blocking file IO — call from
+     * an IO dispatcher, like [download]. No new permission: the system
+     * photo picker grants read access to the picked URIs.
+     */
+    fun importGalleryPhoto(context: Context, uri: Uri, filename: String): File? {
+        val dest = file(context, filename)
+        val tmp = File(dir(context), "$filename.tmp")
+        try {
+            dir(context).mkdirs()
+            // First pass: size only, so a huge camera photo never loads
+            // at full resolution into memory.
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                BitmapFactory.decodeStream(input, null, bounds)
+            } ?: return null
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            var sample = 1
+            while (bounds.outWidth / sample > 1080 || bounds.outHeight / sample > 1920) {
+                sample *= 2
+            }
+            val options = BitmapFactory.Options().apply { inSampleSize = sample }
+            val bitmap = context.contentResolver.openInputStream(uri)?.use { input ->
+                BitmapFactory.decodeStream(input, null, options)
+            } ?: return null
+            // Second pass: if the sampled bitmap is still over 1080x1920
+            // (sample steps are powers of two), scale it down exactly.
+            val scaled = if (bitmap.width > 1080 || bitmap.height > 1920) {
+                val scale = minOf(1080f / bitmap.width, 1920f / bitmap.height)
+                Bitmap.createScaledBitmap(
+                    bitmap,
+                    (bitmap.width * scale).toInt().coerceAtLeast(1),
+                    (bitmap.height * scale).toInt().coerceAtLeast(1),
+                    true
+                ).also { if (it != bitmap) bitmap.recycle() }
+            } else {
+                bitmap
+            }
+            try {
+                FileOutputStream(tmp).use { output ->
+                    if (!scaled.compress(Bitmap.CompressFormat.JPEG, 85, output)) return null
+                }
+            } finally {
+                scaled.recycle()
+            }
+            if (dest.exists()) dest.delete()
+            if (!tmp.renameTo(dest)) return null
+            return dest
+        } catch (_: Exception) {
+            return null
+        } finally {
+            if (tmp.exists()) tmp.delete()
         }
     }
 
