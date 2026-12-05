@@ -17,8 +17,8 @@ android {
     applicationId = "com.SomdattPrajapat.SpLauncher"
     minSdk = 24
     targetSdk = 37
-    versionCode = 55
-    versionName = "1.35.0"
+    versionCode = 56
+    versionName = "1.35.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
