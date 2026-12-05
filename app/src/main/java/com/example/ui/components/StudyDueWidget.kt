@@ -62,6 +62,9 @@ fun StudyDueWidget(
     progress: StudyProgress,
     isDarkTheme: Boolean,
     onOpenStudyManager: () -> Unit,
+    // v1.35.0: when an image wallpaper is applied, the card goes
+    // transparent like the Goals widget (same alpha); otherwise solid.
+    hasImageWallpaper: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     if (items.isEmpty() && progress.total == 0) return
@@ -82,7 +85,13 @@ fun StudyDueWidget(
             .testTag("study_due_widget"),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant
+            containerColor = if (hasImageWallpaper) {
+                MaterialTheme.colorScheme.surfaceVariant.copy(
+                    alpha = if (isDarkTheme) 0.35f else 0.5f
+                )
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant
+            }
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {

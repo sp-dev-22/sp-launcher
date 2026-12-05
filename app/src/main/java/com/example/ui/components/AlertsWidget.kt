@@ -50,10 +50,21 @@ fun AlertsWidget(
     items: List<AlertItem>,
     isDarkTheme: Boolean,
     onManage: () -> Unit,
+    // v1.35.0: when an image wallpaper is applied, both cards (empty
+    // state + per-alert card) go transparent like the Goals widget
+    // (same alpha); otherwise solid.
+    hasImageWallpaper: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     // Archived notes are hidden here; pinned ones float to the top.
     val visible = items.filter { !it.archived }.sortedByDescending { it.pinned }
+    val containerColor = if (hasImageWallpaper) {
+        MaterialTheme.colorScheme.surfaceVariant.copy(
+            alpha = if (isDarkTheme) 0.35f else 0.5f
+        )
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant
+    }
     if (visible.isEmpty()) {
         Card(
             modifier = modifier
@@ -63,7 +74,7 @@ fun AlertsWidget(
                 .testTag("empty_alerts_card"),
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant
+                containerColor = containerColor
             )
         ) {
             Row(
@@ -109,7 +120,7 @@ fun AlertsWidget(
                     .testTag("alert_card_$page"),
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    containerColor = containerColor
                 ),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
             ) {

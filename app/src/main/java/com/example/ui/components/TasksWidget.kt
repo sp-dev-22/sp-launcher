@@ -62,6 +62,10 @@ fun TasksWidget(
     onToggleTask: (String) -> Unit,
     onAddTask: (String) -> Unit,
     onManageTasks: () -> Unit,
+    // v1.35.0: when an image wallpaper is applied, the card (and the
+    // per-task row inside it) goes transparent like the Goals widget
+    // (same alpha); otherwise solid.
+    hasImageWallpaper: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     var showQuickAdd by remember { mutableStateOf(false) }
@@ -71,7 +75,17 @@ fun TasksWidget(
     val sortedTasks = remember(tasks) { tasks.sortedBy { it.isCompleted } }
     val pendingCount = tasks.count { !it.isCompleted }
 
-    val containerColor = MaterialTheme.colorScheme.surfaceVariant
+    val transparentAlpha = if (isDarkTheme) 0.35f else 0.5f
+    val containerColor = if (hasImageWallpaper) {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = transparentAlpha)
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant
+    }
+    val taskRowColor = if (hasImageWallpaper) {
+        MaterialTheme.colorScheme.surface.copy(alpha = transparentAlpha)
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
 
     Card(
         modifier = modifier
@@ -178,7 +192,7 @@ fun TasksWidget(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.surface)
+                            .background(taskRowColor)
                             .clickable { onToggleTask(task.id) }
                             .padding(horizontal = 14.dp, vertical = 12.dp)
                             .testTag("task_item_${task.id}"),

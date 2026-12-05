@@ -75,6 +75,9 @@ fun FavoritesBar(
     badgeCounts: Map<String, Int> = emptyMap(),
     // v1.26.0: true shows both rows (10 slots), false only the first row (5).
     expanded: Boolean = false,
+    // v1.35.0: true when an image wallpaper is applied — the bar goes
+    // translucent so the wallpaper shows through (see barColor below).
+    hasImageWallpaper: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val appMap = remember(apps) { apps.associateBy { it.packageName } }
@@ -99,7 +102,12 @@ fun FavoritesBar(
 
     var openGroup by remember { mutableStateOf<BarSlot?>(null) }
 
-    val barColor = if (isDarkTheme) Color(0xFF1B1B1F) else Color(0xFFFFFFFF)
+    // v1.35.0: with a wallpaper the bar uses the exact Goals-widget alpha
+    // (0.35 dark / 0.5 light) so the picture shows through but the labels
+    // stay readable; without one it is the solid colour it always was.
+    val barColor = if (hasImageWallpaper) {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDarkTheme) 0.35f else 0.5f)
+    } else if (isDarkTheme) Color(0xFF1B1B1F) else Color(0xFFFFFFFF)
     val outline = MaterialTheme.colorScheme.onBackground.copy(alpha = if (isDarkTheme) 0.16f else 0.10f)
 
     // v1.26.0: collapsed shows only the first 5 slots; expanded shows all

@@ -56,6 +56,11 @@ fun ProgressBarsCard(
     onOpenStudyPopups: () -> Unit = {},
     // v1.25.0: Focus — tap opens the Focus app.
     onOpenFocus: () -> Unit = {},
+    // v1.35.0: when an image wallpaper is applied, the card goes
+    // transparent like the Goals widget (same alpha); otherwise solid.
+    // (ProgressScreen does not pass these, so it stays solid there.)
+    isDarkTheme: Boolean = false,
+    hasImageWallpaper: Boolean = false,
     modifier: Modifier = Modifier,
     // v1.23.0: widget toggles can hide the Checklist and Study Popups rows.
     showChecklist: Boolean = true,
@@ -75,7 +80,15 @@ fun ProgressBarsCard(
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .testTag("progress_bars_card"),
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        colors = CardDefaults.cardColors(
+            containerColor = if (hasImageWallpaper) {
+                MaterialTheme.colorScheme.surfaceVariant.copy(
+                    alpha = if (isDarkTheme) 0.35f else 0.5f
+                )
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant
+            }
+        ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(
