@@ -312,9 +312,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
      * sp-dev-22.github.io/wallpapers/images/) and records it, so it shows
      * in the Downloaded section and joins the auto rotation pool.
      * [onResult] runs on the main thread with true on success; on failure
-     * (no network, or the site not live yet — it 404s until deployment)
-     * nothing is recorded and the screen shows an error toast instead.
-     * A second tap while one download runs is ignored.
+     * (no network, or a 404) nothing is recorded and the screen shows an
+     * error toast instead. A second tap while one download runs is ignored.
      */
     fun downloadWebsiteWallpaper(wallpaper: ImageWallpaper, onResult: (Boolean) -> Unit) {
         if (_downloadingWallpaperId.value != null) return
@@ -337,6 +336,67 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun shareDownloadedWallpaper(filename: String): Boolean {
         val context = getApplication<Application>()
         return DownloadedWallpapers.share(context, DownloadedWallpapers.file(context, filename))
+    }
+
+    /**
+     * Imports gallery photos (v1.35.0): each picked photo is downscaled to
+     * at most 1080x1920, saved under filesDir/wallpapers/ as
+     * "myphoto_<millis>_<index>.jpg" and recorded in the downloaded list,
+     * so it appears in the Downloaded grid, can be tapped to apply, shared,
+     * and joins the auto-rotation pool exactly like a website download.
+     * [onResult] runs on the main thread with (added, failed) counts;
+     * a photo that fails to import is counted, never a crash. No limit
+     * on how many photos — the picker itself caps one batch.
+     */
+    fun importGalleryPhotos(uris: List<Uri>, onResult: (added: Int, failed: Int) -> Unit) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            val stamp = System.currentTimeMillis()
+            val (added, failed) = withContext(Dispatchers.IO) {
+                val context = getApplication<Application>()
+                var ok = 0
+                var bad = 0
+                uris.forEachIndexed { index, uri ->
+                    val filename = "myphoto_${stamp}_$index.jpg"
+                    val file = DownloadedWallpapers.importGalleryPhoto(context, uri, filename)
+                    if (file != null) {
+                        preferences.addDownloadedWallpaper(file.name)
+                        ok++
+                    } else {
+                        bad++
+                    }
+                }
+                ok to bad
+            }
+            onResult(added, failed)
+        }
+    }
+
+    /**
+     * Deletes an imported gallery photo (v1.35.0): only "myphoto_*" files
+     * can be deleted from the app — website wallpapers stay, they can be
+     * re-downloaded any time. Removes the file and its list entry; when
+     * the deleted photo was the applied wallpaper, the selection falls
+     * back to no wallpaper. Returns false when the file is not an
+     * imported photo or is already gone.
+     */
+    fun deleteDownloadedWallpaper(filename: String): Boolean {
+        if (!filename.startsWith("myphoto_")) return false
+        val context = getApplication<Application>()
+        val file = DownloadedWallpapers.file(context, filename)
+        if (file.exists()) {
+            val deleted = try { file.delete() } catch (_: Exception) { false }
+            if (!deleted) return false
+        }
+        // File already gone (or just deleted): still clear the list entry
+        // and the selection, so no dead tile is left behind.
+        preferences.removeDownloadedWallpaper(filename)
+        if (preferences.imageWallpaperSelection.value ==
+            ImageWallpapers.downloadedSelection(filename)
+        ) {
+            preferences.setImageWallpaperSelection("")
+        }
+        return true
     }
 
     val alerts = preferences.alerts
