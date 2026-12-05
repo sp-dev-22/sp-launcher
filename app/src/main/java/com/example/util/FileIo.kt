@@ -25,4 +25,11 @@ object FileIo {
     } catch (_: Exception) {
         null
     }
+
+    /** v1.35.1: reads a whole file (a ZIP backup) through a SAF [Uri]. */
+    fun readBytes(context: Context, uri: Uri): ByteArray? = try {
+        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+    } catch (_: Exception) {
+        null
+    }
 }

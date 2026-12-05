@@ -4,7 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.Build
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileOutputStream
@@ -130,29 +132,24 @@ object DownloadedWallpapers {
      * never a crash and never a partial file. Blocking file IO — call from
      * an IO dispatcher, like [download]. No new permission: the system
      * photo picker grants read access to the picked URIs.
+     *
+     * v1.35.1: the decode was rewritten — it opened the content stream
+     * twice (bounds pass, then real pass), which some photo-picker
+     * providers do not serve reliably, and BitmapFactory alone cannot
+     * decode HEIC and a few other formats, so whole batches failed
+     * silently. Now it decodes from one file descriptor (bounds, then
+     * sampled — the descriptor is seekable, so one open serves both
+     * passes), and falls back to ImageDecoder (API 28+) when
+     * BitmapFactory gives up.
      */
     fun importGalleryPhoto(context: Context, uri: Uri, filename: String): File? {
         val dest = file(context, filename)
         val tmp = File(dir(context), "$filename.tmp")
         try {
             dir(context).mkdirs()
-            // First pass: size only, so a huge camera photo never loads
-            // at full resolution into memory.
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                BitmapFactory.decodeStream(input, null, bounds)
-            } ?: return null
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-            var sample = 1
-            while (bounds.outWidth / sample > 1080 || bounds.outHeight / sample > 1920) {
-                sample *= 2
-            }
-            val options = BitmapFactory.Options().apply { inSampleSize = sample }
-            val bitmap = context.contentResolver.openInputStream(uri)?.use { input ->
-                BitmapFactory.decodeStream(input, null, options)
-            } ?: return null
-            // Second pass: if the sampled bitmap is still over 1080x1920
-            // (sample steps are powers of two), scale it down exactly.
+            val bitmap = decodeGalleryBitmap(context, uri) ?: return null
+            // If the sampled bitmap is still over 1080x1920 (sample
+            // steps are powers of two), scale it down exactly.
             val scaled = if (bitmap.width > 1080 || bitmap.height > 1920) {
                 val scale = minOf(1080f / bitmap.width, 1920f / bitmap.height)
                 Bitmap.createScaledBitmap(
@@ -179,6 +176,43 @@ object DownloadedWallpapers {
         } finally {
             if (tmp.exists()) tmp.delete()
         }
+    }
+
+    /**
+     * Decodes a picked photo to at most 1080x1920, or null when it cannot
+     * be decoded. One file descriptor serves both passes (bounds, then
+     * sampled); ImageDecoder (API 28+) is the fallback for formats
+     * BitmapFactory cannot read.
+     */
+    private fun decodeGalleryBitmap(context: Context, uri: Uri): Bitmap? {
+        try {
+            context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFileDescriptor(pfd.fileDescriptor, null, bounds)
+                if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                    var sample = 1
+                    while (bounds.outWidth / sample > 1080 || bounds.outHeight / sample > 1920) {
+                        sample *= 2
+                    }
+                    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                    val bitmap = BitmapFactory.decodeFileDescriptor(
+                        pfd.fileDescriptor, null, options
+                    )
+                    if (bitmap != null) return bitmap
+                }
+            }
+        } catch (_: Exception) {
+            // Fall through to ImageDecoder below.
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                val source = ImageDecoder.createSource(context.contentResolver, uri)
+                return ImageDecoder.decodeBitmap(source)
+            } catch (_: Exception) {
+                // Not decodable either — the caller counts the failure.
+            }
+        }
+        return null
     }
 
     /**

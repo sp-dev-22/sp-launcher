@@ -9,8 +9,12 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Writes a backup JSON into the folder the user picked (Storage Access Framework), keeping the
+ * Writes a backup ZIP into the folder the user picked (Storage Access Framework), keeping the
  * last 7 daily files. Only the folder grant is needed - no storage permission.
+ *
+ * v1.35.1: the file is a ZIP now (see [WallpaperBackup]) — backup.json plus every wallpaper
+ * JPG — so a restore brings the pictures back too. Old plain-JSON backups in the folder are
+ * still cleaned up by the same 7-day rule, and still restore (the restore path accepts both).
  */
 object AutoBackup {
 
@@ -47,8 +51,11 @@ object AutoBackup {
             val keepFrom = System.currentTimeMillis() - KEEP_DAYS * 24L * 60 * 60 * 1000L
 
             for ((id, name) in children) {
-                if (!name.startsWith(PREFIX) || !name.endsWith(".json")) continue
-                val day = name.removePrefix(PREFIX).removeSuffix(".json")
+                if (!name.startsWith(PREFIX)) continue
+                // v1.35.1: ZIPs now, JSONs before — both expire the same way.
+                if (!name.endsWith(".json") && !name.endsWith(".zip")) continue
+                val day = name.removePrefix(PREFIX)
+                    .removeSuffix(".json").removeSuffix(".zip")
                 val isToday = day == today
                 val old = fmt.parse(day)?.time?.let { it < keepFrom } ?: false
                 if (isToday || old) {
@@ -64,11 +71,12 @@ object AutoBackup {
 
             val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootDocId)
             val docUri = DocumentsContract.createDocument(
-                resolver, parentUri, "application/json", "$PREFIX$today.json"
+                resolver, parentUri, "application/zip", "$PREFIX$today.zip"
             ) ?: return false
 
+            val bytes = WallpaperBackup.buildBackupZip(context, prefs) ?: return false
             resolver.openOutputStream(docUri, "wt")?.use { out ->
-                out.write(prefs.exportAllData().toByteArray())
+                out.write(bytes)
                 out.flush()
             } ?: return false
 
