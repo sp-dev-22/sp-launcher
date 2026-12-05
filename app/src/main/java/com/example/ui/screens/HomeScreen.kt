@@ -105,6 +105,11 @@ fun HomeScreen(
     showProgress: Boolean = true,
     showChecklist: Boolean = true,
     showPopupsRow: Boolean = true,
+    // v1.35.0: true when an image wallpaper is applied — Progress,
+    // Study Due, Alerts and Tasks widgets go transparent like Goals.
+    // Goals is already transparent; Clock (text only) and Favorites
+    // are unchanged.
+    hasImageWallpaper: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
@@ -162,6 +167,8 @@ fun HomeScreen(
                         onOpenAlerts = onOpenAlerts,
                         onOpenStudyManager = onOpenStudyManager,
                         onOpenStudyPopups = onOpenStudyPopups,
+                        isDarkTheme = isDarkTheme,
+                        hasImageWallpaper = hasImageWallpaper,
                         showChecklist = showChecklist,
                         showPopups = showPopupsRow,
                         modifier = Modifier.fillMaxWidth()
@@ -176,6 +183,7 @@ fun HomeScreen(
                         progress = studyProgress,
                         isDarkTheme = isDarkTheme,
                         onOpenStudyManager = onOpenStudyManager,
+                        hasImageWallpaper = hasImageWallpaper,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -200,6 +208,7 @@ fun HomeScreen(
                         items = alerts,
                         isDarkTheme = isDarkTheme,
                         onManage = onOpenAlerts,
+                        hasImageWallpaper = hasImageWallpaper,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(modifier = Modifier.height(8.dp))
@@ -213,6 +222,7 @@ fun HomeScreen(
                         onToggleTask = onToggleTask,
                         onAddTask = onAddTask,
                         onManageTasks = onOpenTasks,
+                        hasImageWallpaper = hasImageWallpaper,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(modifier = Modifier.height(14.dp))
@@ -268,7 +278,9 @@ fun HomeScreen(
                 onLaunchApp = onAppClick,
                 onEdit = onEditFavorites,
                 badgeCounts = badgeCounts,
-                expanded = favoritesExpanded
+                expanded = favoritesExpanded,
+                // v1.35.0: translucent bar when a wallpaper is applied.
+                hasImageWallpaper = hasImageWallpaper
             )
         }
 
