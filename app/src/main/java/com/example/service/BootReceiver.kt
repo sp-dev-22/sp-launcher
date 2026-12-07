@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.example.data.repository.LauncherPreferences
+import com.example.util.LowBatteryMode
 
 /** Re-arms Study Manager, Alert and Task reminders after a reboot or app update. */
 class BootReceiver : BroadcastReceiver() {
@@ -22,6 +23,11 @@ class BootReceiver : BroadcastReceiver() {
                 RechargeValidityWorker.enqueue(context)
                 // v1.34.1: the "Aaj ka Task" morning/evening nudges are gone,
                 // so there is nothing to re-arm here — only a running focus timer.
+                // v1.36.0 (§25): Low Battery Mode state + snapshot persist
+                // across reboot — re-evaluate against the trigger now and
+                // re-arm the time-window edge alarm.
+                LowBatteryMode.evaluate(context, prefs)
+                LowBatteryScheduler.reschedule(context, prefs)
                 val focusEnd = prefs.focusEndsAtMillis.value
                 if (prefs.focusTaskId.value != null && focusEnd > System.currentTimeMillis()) {
                     TodayReminderScheduler.scheduleFocusEnd(context, focusEnd)
