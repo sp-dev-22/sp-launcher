@@ -205,6 +205,12 @@
             android:name=".service.AutoBackupReceiver"
             android:exported="false" />
 
+        <!-- Low Battery Mode (v1.36.0): the time-window edge alarm.
+             Explicit intents only, so not exported. -->
+        <receiver
+            android:name=".service.LowBatteryReceiver"
+            android:exported="false" />
+
         <!-- Delivers the Study Popups (MCQ + flashcards) and their answers -->
         <receiver
             android:name=".service.StudyPopupReceiver"
