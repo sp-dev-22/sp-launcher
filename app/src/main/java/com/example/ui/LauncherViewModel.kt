@@ -25,6 +25,7 @@ import com.example.data.model.StudyClassRef
 import com.example.data.model.ExpenseState
 import com.example.data.model.RechargeMember
 import com.example.data.model.AppGroup
+import com.example.data.model.CustomTab
 import com.example.data.model.AppInfo
 import com.example.data.model.ContactEntry
 import com.example.data.model.DeviceFile
@@ -50,6 +51,7 @@ import com.example.data.model.StudyPopupSettings
 import com.example.service.AlertReminderScheduler
 import com.example.service.AutoBackupScheduler
 import com.example.service.BadgeListenerService
+import com.example.service.LowBatteryScheduler
 import com.example.service.RechargeValidityWorker
 import com.example.service.TaskReminderScheduler
 import com.example.service.TodayReminderScheduler
@@ -57,6 +59,8 @@ import com.example.service.isBadgeListenerEnabled
 import com.example.service.StudyPopupScheduler
 import com.example.service.StudyReminderScheduler
 import com.example.util.AppLock
+import com.example.util.LauncherExport
+import com.example.util.LowBatteryMode
 import com.example.util.ProgressCalc
 import com.example.util.AutoBackup
 import com.example.util.BackupSupport
@@ -91,6 +95,17 @@ sealed interface AppLockDialog {
     /** Unlock was asked from the drawer sheet or the App Lock screen — verify first. */
     data class VerifyToUnlock(val packageName: String) : AppLockDialog
 
+    /**
+     * A locked Launcher app was opened (v1.36.0, §23) — verify the PIN
+     * (or fingerprint), then open its screen. [key] is the Launcher-app
+     * key, [screen] its deep-link screen, [label] its Apps-tab name.
+     */
+    data class VerifyToOpenLauncherApp(
+        val key: String,
+        val screen: String,
+        val label: String
+    ) : AppLockDialog
+
     /** Change the PIN — current PIN first, then the new one twice. */
     data object ChangePin : AppLockDialog
 }
@@ -123,6 +138,90 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     // App Lock (v1.14.0): the locked apps, and whether a PIN exists yet.
     val lockedApps = preferences.lockedApps
+
+    // App Lock for the Launcher's own apps (v1.36.0, §23): locked keys,
+    // same PIN as above.
+    val lockedLauncherApps = preferences.lockedLauncherApps
+
+    // Custom Tabs in the app drawer (v1.36.0, §26).
+    val customTabs = preferences.customTabs
+    val customTabAssignments = preferences.customTabAssignments
+
+    fun addCustomTab(name: String): CustomTab? = preferences.addCustomTab(name)
+
+    fun renameCustomTab(id: String, name: String) = preferences.renameCustomTab(id, name)
+
+    fun deleteCustomTab(id: String) = preferences.deleteCustomTab(id)
+
+    /** Moves an app into a tab (null = out of every tab). One app, one tab. */
+    fun moveAppToCustomTab(packageName: String, tabId: String?) =
+        preferences.setAppCustomTab(packageName, tabId)
+
+    // Low Battery Mode (v1.36.0, §25): settings + live state. The engine
+    // is util/LowBatteryMode; the window-edge alarm is LowBatteryScheduler.
+    val lowBatteryAutoStart = preferences.lowBatteryAutoStart
+    val lowBatteryPercent = preferences.lowBatteryPercent
+    val lowBatteryStartMinutes = preferences.lowBatteryStartMinutes
+    val lowBatteryEndMinutes = preferences.lowBatteryEndMinutes
+    val lowBatteryActive = preferences.lowBatteryActive
+    val lowBatteryManual = preferences.lowBatteryManual
+
+    private val _showLowBattery = MutableStateFlow(false)
+    val showLowBattery: StateFlow<Boolean> = _showLowBattery.asStateFlow()
+
+    fun setShowLowBattery(show: Boolean) {
+        _showLowBattery.value = show
+        if (show) refreshLowBatteryMode()
+    }
+
+    /** Battery level/charging right now, for the Low Battery screen. */
+    fun lowBatteryStateNow(): LowBatteryMode.BatteryState =
+        LowBatteryMode.batteryState(getApplication())
+
+    fun setLowBatteryAutoStart(enabled: Boolean) {
+        // Switching auto start back on is a fresh opt-in: a previous
+        // manual-off suppression no longer applies.
+        if (enabled) preferences.setLowBatteryManualOff(false)
+        preferences.setLowBatteryAutoStart(enabled)
+        LowBatteryScheduler.reschedule(getApplication(), preferences)
+        refreshLowBatteryMode()
+    }
+
+    fun setLowBatteryPercent(percent: Int) {
+        preferences.setLowBatteryPercent(percent)
+        refreshLowBatteryMode()
+    }
+
+    fun setLowBatteryWindow(startMinutes: Int, endMinutes: Int) {
+        preferences.setLowBatteryWindow(startMinutes, endMinutes)
+        LowBatteryScheduler.reschedule(getApplication(), preferences)
+        refreshLowBatteryMode()
+    }
+
+    /** The Low Battery screen's manual turn on/off now control. */
+    fun setLowBatteryManual(on: Boolean) {
+        LowBatteryMode.setManual(getApplication(), preferences, on)
+    }
+
+    /**
+     * Re-checks the Low Battery trigger. Called on launcher resume, on
+     * every battery broadcast, and from the 60-second MainScreen tick —
+     * cheap and idempotent, no polling loop of its own.
+     */
+    fun refreshLowBatteryMode() {
+        LowBatteryMode.evaluate(getApplication(), preferences)
+    }
+
+    // Battery broadcasts while the launcher process lives: percentage
+    // crossing the trigger, and charging starting/stopping, are caught
+    // at once instead of at the next resume. ACTION_BATTERY_CHANGED is
+    // sticky and frequent, but evaluate() is a few comparisons and a
+    // no-op unless the mode actually flips.
+    private val lowBatteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            refreshLowBatteryMode()
+        }
+    }
     val hasAppLockPin: StateFlow<Boolean> = preferences.appLockPinHash
         .map { it.isNotEmpty() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), preferences.appLockPinHash.value.isNotEmpty())
@@ -153,6 +252,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         super.onCleared()
         try {
             getApplication<Application>().unregisterReceiver(powerSaveReceiver)
+        } catch (_: IllegalArgumentException) {
+            // Receiver was never registered — nothing to undo.
+        }
+        try {
+            getApplication<Application>().unregisterReceiver(lowBatteryReceiver)
         } catch (_: IllegalArgumentException) {
             // Receiver was never registered — nothing to undo.
         }
@@ -688,6 +792,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             powerSaveReceiver,
             IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
         )
+        // Low Battery Mode (v1.36.0): watch the battery while this process
+        // lives, evaluate once now (a reboot/restart lands here too, via
+        // the launcher coming up), and arm the time-window edge alarm.
+        val batteryFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_BATTERY_CHANGED)
+            addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
+        }
+        getApplication<Application>().registerReceiver(lowBatteryReceiver, batteryFilter)
+        refreshLowBatteryMode()
+        LowBatteryScheduler.reschedule(application, preferences)
     }
 
     private var lastAppsLoadMillis = 0L
@@ -702,6 +817,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         // the system Notification-access screen — re-read the grant every
         // resume, outside the app-list throttle below.
         refreshBadgeListenerState()
+        // Low Battery Mode (v1.36.0): every return to the launcher
+        // re-checks the trigger (battery / time / charging).
+        refreshLowBatteryMode()
         // Aaj ka Task (v1.19.4): the launcher can stay open across midnight, so
         // today's picks are re-checked on every resume.
         preferences.refreshTodayIfNeeded()
@@ -1111,8 +1229,38 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _showAddFavoritesScreen.value = show
     }
 
+    /**
+     * App Lock gate for the Launcher's own apps (v1.36.0, §23). Every
+     * way in — Apps tab, Favorites, Home widget tap, deep link, Search —
+     * ends at one of the setShow* setters below, so guarding them guards
+     * them all: a locked app asks for the PIN (or fingerprint) on EVERY
+     * open, and only a just-verified open slips through (the one-shot
+     * [verifiedLauncherScreen] flag, consumed by the setter it was
+     * verified for). Closing a screen is never gated.
+     */
+    private var verifiedLauncherScreen: String? = null
+
+    private fun guardLauncherOpen(screen: String, open: () -> Unit) {
+        if (verifiedLauncherScreen == screen) {
+            verifiedLauncherScreen = null
+            open()
+            return
+        }
+        val entry = LauncherApps.ALL.firstOrNull { it.screen == screen }
+        if (entry != null && entry.key in preferences.lockedLauncherApps.value) {
+            _appLockDialog.value = AppLockDialog.VerifyToOpenLauncherApp(
+                key = entry.key,
+                screen = entry.screen,
+                label = entry.label
+            )
+            return
+        }
+        open()
+    }
+
     fun setShowStudyManager(show: Boolean) {
-        _showStudyManager.value = show
+        if (show) guardLauncherOpen("study") { _showStudyManager.value = true }
+        else _showStudyManager.value = false
     }
 
     fun setShowBackupRestore(show: Boolean) {
@@ -1132,11 +1280,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setShowGoals(show: Boolean) {
-        _showGoals.value = show
+        if (show) guardLauncherOpen("goals") { _showGoals.value = true }
+        else _showGoals.value = false
     }
 
     fun setShowAlertsScreen(show: Boolean) {
-        _showAlertsScreen.value = show
+        if (show) guardLauncherOpen("alerts") { _showAlertsScreen.value = true }
+        else _showAlertsScreen.value = false
     }
 
     /**
@@ -1174,7 +1324,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setShowTasksScreen(show: Boolean) {
-        _showTasksScreen.value = show
+        // Checklist's screen key is "tasks" (see LauncherApps).
+        if (show) guardLauncherOpen("tasks") { _showTasksScreen.value = true }
+        else _showTasksScreen.value = false
     }
 
     fun setShowSupport(show: Boolean) {
@@ -1375,7 +1527,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setShowStudyPopups(show: Boolean) {
-        _showStudyPopups.value = show
+        if (show) guardLauncherOpen("popups") { _showStudyPopups.value = true }
+        else _showStudyPopups.value = false
     }
 
     // Smart App Launching (no usage limits any more — just launch, unless the app is locked)
@@ -1404,13 +1557,37 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     // App Lock (v1.14.0)
     // ---------------------------------------------------------------------
 
-    /** From the drawer long-press sheet: lock this app, asking for a PIN first if none exists. */
+    /**
+     * True when [packageName] (a real package, or a Launcher app's
+     * "sp-launcher:<key>" identity) is locked (v1.36.0, §23).
+     */
+    fun isAppLocked(packageName: String): Boolean {
+        val key = LauncherApps.keyFor(packageName)
+        return if (key != null) {
+            key in preferences.lockedLauncherApps.value
+        } else {
+            packageName in preferences.lockedApps.value
+        }
+    }
+
+    /** Locks/unlocks either kind of app — the one place that routes by identity. */
+    private fun setLockedIdentity(packageName: String, locked: Boolean) {
+        val key = LauncherApps.keyFor(packageName)
+        if (key != null) preferences.setLauncherAppLocked(key, locked)
+        else preferences.setAppLocked(packageName, locked)
+    }
+
+    /**
+     * From the drawer long-press sheet — or a Launcher app's ⋮ menu in
+     * Settings > Apps (v1.36.0) — lock this app, asking for a PIN first
+     * if none exists. One PIN locks every app, drawer and Launcher alike.
+     */
     fun requestLockApp(packageName: String) {
         if (preferences.appLockPinHash.value.isEmpty()) {
             _appLockDialog.value = AppLockDialog.SetupPin(packageName)
         } else {
-            preferences.setAppLocked(packageName, true)
-            offerUndo("App locked") { preferences.setAppLocked(packageName, false) }
+            setLockedIdentity(packageName, true)
+            offerUndo("App locked") { setLockedIdentity(packageName, false) }
         }
     }
 
@@ -1427,9 +1604,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun saveAppLockPinAndLock(pin: String, packageName: String) {
         if (!AppLock.isValidPin(pin)) return
         preferences.setAppLockPinHash(AppLock.hashPin(pin))
-        preferences.setAppLocked(packageName, true)
+        setLockedIdentity(packageName, true)
         _appLockDialog.value = null
-        offerUndo("App locked") { preferences.setAppLocked(packageName, false) }
+        offerUndo("App locked") { setLockedIdentity(packageName, false) }
     }
 
     /** True when the typed PIN matches the stored hash. */
@@ -1453,8 +1630,27 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 unlockAppAfterPin(d.packageName)
                 true
             }
+            is AppLockDialog.VerifyToOpenLauncherApp -> {
+                if (!verifyAppLockPin(pin)) return false
+                openLauncherAppAfterVerify(d)
+                true
+            }
             else -> false
         }
+    }
+
+    /**
+     * A locked Launcher app verified (PIN or fingerprint): open its
+     * screen once. The one-shot flag lets exactly this open through
+     * the guard; the next open asks again.
+     */
+    private fun openLauncherAppAfterVerify(dialog: AppLockDialog.VerifyToOpenLauncherApp) {
+        _appLockDialog.value = null
+        verifiedLauncherScreen = dialog.screen
+        openDeepLink(dialog.screen)
+        // If the screen did not consume the flag (unknown screen), do
+        // not leave a free pass lying around for a later open.
+        if (verifiedLauncherScreen == dialog.screen) verifiedLauncherScreen = null
     }
 
     /**
@@ -1472,15 +1668,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 unlockAppAfterPin(d.packageName)
                 true
             }
+            is AppLockDialog.VerifyToOpenLauncherApp -> {
+                openLauncherAppAfterVerify(d)
+                true
+            }
             else -> false
         }
     }
 
-    /** Unlocks after a verified PIN. */
+    /** Unlocks after a verified PIN (drawer app or Launcher app). */
     fun unlockAppAfterPin(packageName: String) {
-        preferences.setAppLocked(packageName, false)
+        setLockedIdentity(packageName, false)
         _appLockDialog.value = null
-        offerUndo("App unlocked") { preferences.setAppLocked(packageName, true) }
+        offerUndo("App unlocked") { setLockedIdentity(packageName, true) }
     }
 
     /** Changes the PIN after the current one was verified (hash only — the PIN is never stored). */
@@ -1490,6 +1690,28 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         preferences.setAppLockPinHash(AppLock.hashPin(newPin))
         _appLockDialog.value = null
         offerUndo("PIN changed") { preferences.setAppLockPinHash(oldHash) }
+    }
+
+    /**
+     * Export & Share payload for a Launcher app's ⋮ menu (v1.36.0, §24):
+     * Goals, Alerts, Checklist, Progress and QR Scanner (history) only.
+     * Study Manager / Expense / Recharge keep their internal export
+     * (upgraded in place), Study Popups and Focus have none — those keys
+     * return null here and show no ⋮ export items.
+     */
+    fun launcherExportPayload(
+        key: String,
+        format: LauncherExport.Format
+    ): LauncherExport.Payload? = when (key) {
+        "goals" -> LauncherExport.goals(preferences.goals.value, format)
+        "alerts" -> LauncherExport.alerts(preferences.alerts.value, format)
+        "checklist" -> LauncherExport.checklist(preferences.tasks.value, format)
+        "progress" -> LauncherExport.progress(weekProgress.value, format)
+        "qr_scanner" -> LauncherExport.qrHistory(
+            com.example.ui.screens.QrScanHistory.load(getApplication()),
+            format
+        )
+        else -> null
     }
 
     fun openAppInfo(packageName: String) {
@@ -1873,7 +2095,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val showQrScanner: StateFlow<Boolean> = _showQrScanner.asStateFlow()
 
     fun setShowQrScanner(show: Boolean) {
-        _showQrScanner.value = show
+        if (show) guardLauncherOpen("qr_scanner") { _showQrScanner.value = true }
+        else _showQrScanner.value = false
     }
 
     // v1.33.0: Settings > Wallpapers (CSS wallpapers).
@@ -1977,7 +2200,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val showProgress: StateFlow<Boolean> = _showProgress.asStateFlow()
 
     fun setShowProgress(show: Boolean) {
-        _showProgress.value = show
+        if (show) guardLauncherOpen("progress") { _showProgress.value = true }
+        else _showProgress.value = false
     }
 
     // v1.25.0: the Focus app.
@@ -1985,7 +2209,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val showFocus: StateFlow<Boolean> = _showFocus.asStateFlow()
 
     fun setShowFocus(show: Boolean) {
-        _showFocus.value = show
+        if (show) guardLauncherOpen("focus") { _showFocus.value = true }
+        else _showFocus.value = false
     }
 
     // v1.27.0: the two offline Launcher apps — Mobile Recharge Manager
@@ -1995,14 +2220,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val showRechargeManager: StateFlow<Boolean> = _showRechargeManager.asStateFlow()
 
     fun setShowRechargeManager(show: Boolean) {
-        _showRechargeManager.value = show
+        if (show) guardLauncherOpen("recharge") { _showRechargeManager.value = true }
+        else _showRechargeManager.value = false
     }
 
     private val _showExpenseManager = MutableStateFlow(false)
     val showExpenseManager: StateFlow<Boolean> = _showExpenseManager.asStateFlow()
 
     fun setShowExpenseManager(show: Boolean) {
-        _showExpenseManager.value = show
+        if (show) guardLauncherOpen("expense") { _showExpenseManager.value = true }
+        else _showExpenseManager.value = false
     }
 
     // v1.28.0: native Recharge / Expense data (same JSON the HTML apps
@@ -2194,6 +2421,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             rescheduleStudyReminders()
             rescheduleAlertReminders()
             StudyPopupScheduler.reschedule(getApplication<Application>(), preferences.popupSettings.value)
+            // v1.36.0: a restored Low Battery state/settings take effect
+            // at once (and the window-edge alarm follows the restore).
+            refreshLowBatteryMode()
+            LowBatteryScheduler.reschedule(getApplication(), preferences)
         }
         return ok
     }
@@ -2220,6 +2451,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             rescheduleStudyReminders()
             rescheduleAlertReminders()
             StudyPopupScheduler.reschedule(getApplication<Application>(), preferences.popupSettings.value)
+            refreshLowBatteryMode()
+            LowBatteryScheduler.reschedule(getApplication(), preferences)
         }
         return ok
     }

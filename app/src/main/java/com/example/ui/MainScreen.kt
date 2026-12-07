@@ -15,7 +15,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,6 +62,7 @@ import com.example.ui.screens.ExpenseScreen
 import com.example.ui.screens.FocusScreen
 import com.example.ui.screens.GoalsScreen
 import com.example.ui.screens.HiddenAppsScreen
+import com.example.ui.screens.LowBatteryScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.PracticeScreen
 import com.example.ui.screens.ProgressScreen
@@ -91,6 +98,9 @@ fun MainScreen(
             viewModel.refreshAutoTheme()
             viewModel.refreshAutoWallpaper()
             viewModel.refreshBadgeListenerState()
+            // Low Battery Mode (v1.36.0): the minute tick catches the
+            // time-window edges while the launcher stays open.
+            viewModel.refreshLowBatteryMode()
             delay(60_000L)
         }
     }
@@ -195,6 +205,20 @@ fun MainScreen(
 
     // App Lock (v1.14.0)
     val lockedApps by viewModel.lockedApps.collectAsState()
+    // v1.36.0 (§23/§25/§26): locked Launcher apps, Low Battery Mode,
+    // custom drawer tabs.
+    val lockedLauncherApps by viewModel.lockedLauncherApps.collectAsState()
+    val customTabs by viewModel.customTabs.collectAsState()
+    val customTabAssignments by viewModel.customTabAssignments.collectAsState()
+    val showLowBattery by viewModel.showLowBattery.collectAsState()
+    val lowBatteryAutoStart by viewModel.lowBatteryAutoStart.collectAsState()
+    val lowBatteryPercent by viewModel.lowBatteryPercent.collectAsState()
+    val lowBatteryStartMinutes by viewModel.lowBatteryStartMinutes.collectAsState()
+    val lowBatteryEndMinutes by viewModel.lowBatteryEndMinutes.collectAsState()
+    val lowBatteryActive by viewModel.lowBatteryActive.collectAsState()
+    val lowBatteryManual by viewModel.lowBatteryManual.collectAsState()
+    // "New tab…" from an app's long-press sheet: the app waiting for its tab.
+    var newTabForPackage by remember { mutableStateOf<String?>(null) }
     val appLockDialog by viewModel.appLockDialog.collectAsState()
     val showAppLock by viewModel.showAppLock.collectAsState()
 
@@ -224,7 +248,7 @@ fun MainScreen(
         showAlertsScreen || showTasksScreen || showSupport || showSearch ||
         showHiddenApps || showPractice || showAppLock || showAutoAnimations ||
         showQrScanner || showProgress || showFocus || showWallpapers ||
-        showRechargeManager || showExpenseManager ||
+        showRechargeManager || showExpenseManager || showLowBattery ||
         unlockedReward != null
 
     val currentTheme = LauncherTheme.fromKey(themeKey)
@@ -252,11 +276,12 @@ fun MainScreen(
             showGoals || showAlertsScreen || showTasksScreen || showSupport || showSearch ||
             showHiddenApps || showPractice || showAutoAnimations || showAppLock ||
             showQrScanner || showProgress || showFocus || showWallpapers ||
-            showRechargeManager || showExpenseManager ||
+            showRechargeManager || showExpenseManager || showLowBattery ||
             unlockedReward != null
     ) {
         when {
             unlockedReward != null -> viewModel.dismissReward()
+            showLowBattery -> viewModel.setShowLowBattery(false)
             showExpenseManager -> viewModel.setShowExpenseManager(false)
             showRechargeManager -> viewModel.setShowRechargeManager(false)
             showWallpapers -> viewModel.setShowWallpapers(false)
@@ -381,6 +406,23 @@ fun MainScreen(
                             onToggleShowTime = { viewModel.setShowTime(it) },
                             onToggleShowDate = { viewModel.setShowDate(it) },
                             onSetDateOpensSystem = { viewModel.setDateOpensSystem(it) },
+                            // v1.36.0 (§25): Low Battery Mode section.
+                            onOpenLowBattery = { viewModel.setShowLowBattery(true) },
+                            lowBatteryActive = lowBatteryActive,
+                            // v1.36.0 (§23): ⋮ menu Lock/Unlock, same PIN.
+                            lockedLauncherApps = lockedLauncherApps,
+                            onToggleLauncherAppLock = { key ->
+                                val identity = LauncherApps.packageFor(key)
+                                if (viewModel.isAppLocked(identity)) {
+                                    viewModel.requestUnlockApp(identity)
+                                } else {
+                                    viewModel.requestLockApp(identity)
+                                }
+                            },
+                            // v1.36.0 (§24): ⋮ menu Export & Share payloads.
+                            exportPayload = { key, format ->
+                                viewModel.launcherExportPayload(key, format)
+                            },
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -462,6 +504,14 @@ fun MainScreen(
                             isLoadingApps = isLoadingApps,
                             lockedApps = lockedApps,
                             badgeCounts = badgeCounts,
+                            // v1.36.0 (§26): custom tabs.
+                            customTabs = customTabs,
+                            customTabAssignments = customTabAssignments,
+                            onAddCustomTab = { name -> viewModel.addCustomTab(name) },
+                            onRenameCustomTab = { id, name ->
+                                viewModel.renameCustomTab(id, name)
+                            },
+                            onDeleteCustomTab = { id -> viewModel.deleteCustomTab(id) },
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -697,6 +747,26 @@ fun MainScreen(
                 )
             }
 
+            // v1.36.0 (§25): Settings > Low Battery Mode.
+            if (showLowBattery) {
+                val batteryNow = viewModel.lowBatteryStateNow()
+                LowBatteryScreen(
+                    autoStart = lowBatteryAutoStart,
+                    onToggleAutoStart = { viewModel.setLowBatteryAutoStart(it) },
+                    batteryPercent = lowBatteryPercent,
+                    onSetBatteryPercent = { viewModel.setLowBatteryPercent(it) },
+                    startMinutes = lowBatteryStartMinutes,
+                    endMinutes = lowBatteryEndMinutes,
+                    onSetWindow = { s, e -> viewModel.setLowBatteryWindow(s, e) },
+                    isActive = lowBatteryActive,
+                    isManual = lowBatteryManual,
+                    currentBatteryPercent = batteryNow.percent,
+                    isCharging = batteryNow.charging,
+                    onSetManual = { viewModel.setLowBatteryManual(it) },
+                    onBack = { viewModel.setShowLowBattery(false) }
+                )
+            }
+
             // v1.28.0: one-time WebView → native migration. Runs once, on
             // first launch after the update, through a hidden WebView that
             // reads the old localStorage keys; afterwards the flag is set
@@ -744,7 +814,61 @@ fun MainScreen(
                 if (isLocked) viewModel.requestUnlockApp(app.packageName)
                 else viewModel.requestLockApp(app.packageName)
             },
-            onShare = { viewModel.shareApp(app.packageName, app.label) }
+            onShare = { viewModel.shareApp(app.packageName, app.label) },
+            // v1.36.0 (§26): Move to tab (one app, one tab).
+            customTabs = customTabs,
+            currentTabId = customTabAssignments[app.packageName],
+            onMoveToTab = { tabId -> viewModel.moveAppToCustomTab(app.packageName, tabId) },
+            onNewTab = { newTabForPackage = app.packageName }
+        )
+    }
+
+    // v1.36.0 (§26): "New tab…" from the long-press sheet — name the
+    // tab, and the app that asked moves straight into it.
+    newTabForPackage?.let { packageName ->
+        var tabName by remember(packageName) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { newTabForPackage = null },
+            title = { Text("New tab") },
+            text = {
+                Column {
+                    Text(
+                        "Tab ka naam likho — ye app usi tab me chala jayega.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = tabName,
+                        onValueChange = { tabName = it.take(30) },
+                        label = { Text("Tab name") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("new_custom_tab_name_input")
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val tab = viewModel.addCustomTab(tabName)
+                        if (tab != null) {
+                            viewModel.moveAppToCustomTab(packageName, tab.id)
+                        } else {
+                            Toast.makeText(
+                                context,
+                                "Tab nahi bana — naam khaali hai ya 20 tabs ho gaye hain",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        newTabForPackage = null
+                    },
+                    enabled = tabName.isNotBlank(),
+                    modifier = Modifier.testTag("new_custom_tab_create_btn")
+                ) { Text("Create") }
+            },
+            dismissButton = {
+                TextButton(onClick = { newTabForPackage = null }) { Text("Cancel") }
+            }
         )
     }
 
@@ -752,12 +876,15 @@ fun MainScreen(
     appLockDialog?.let { dialog ->
         val appLabel = when (dialog) {
             is AppLockDialog.SetupPin ->
-                allApps.firstOrNull { it.packageName == dialog.packageName }?.label
+                LauncherApps.entryFor(dialog.packageName)?.label
+                    ?: allApps.firstOrNull { it.packageName == dialog.packageName }?.label
                     ?: dialog.packageName
             is AppLockDialog.VerifyToLaunch -> dialog.app.label
             is AppLockDialog.VerifyToUnlock ->
-                allApps.firstOrNull { it.packageName == dialog.packageName }?.label
+                LauncherApps.entryFor(dialog.packageName)?.label
+                    ?: allApps.firstOrNull { it.packageName == dialog.packageName }?.label
                     ?: dialog.packageName
+            is AppLockDialog.VerifyToOpenLauncherApp -> dialog.label
             AppLockDialog.ChangePin -> ""
         }
         val setupPackage = (dialog as? AppLockDialog.SetupPin)?.packageName
