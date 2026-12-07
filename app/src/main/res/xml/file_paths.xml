@@ -8,5 +8,7 @@
     <external-path name="external" path="." />
     <external-files-path name="external_files" path="." />
     <cache-path name="shared_apks" path="shared_apks/" />
+    <!-- v1.36.0: Export & Share stages text/json/pdf files here. -->
+    <cache-path name="exports" path="exports/" />
     <files-path name="downloaded_wallpapers" path="wallpapers/" />
 </paths>
