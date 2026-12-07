@@ -6,6 +6,7 @@ import com.example.data.model.AlertItem
 import com.example.data.model.FocusPreset
 import com.example.data.model.FocusSession
 import com.example.data.model.AppGroup
+import com.example.data.model.CustomTab
 import com.example.data.model.ExpenseState
 import com.example.data.model.RechargeMember
 import com.example.data.model.parseExpenseState
@@ -400,6 +401,64 @@ class LauncherPreferences private constructor(context: Context) {
     private val _lockedApps = MutableStateFlow(prefs.getStringSet(KEY_LOCKED_APPS, emptySet()) ?: emptySet())
     val lockedApps: StateFlow<Set<String>> = _lockedApps.asStateFlow()
 
+    // App Lock for the Launcher's own apps (v1.36.0, FUTURE_UPDATES §23):
+    // the locked Launcher-app keys ("goals", "expense", ...), same PIN as
+    // the drawer apps above. A separate set, so drawer pruning can never
+    // touch it and AppLockScreen can list the two kinds apart.
+    private val _lockedLauncherApps =
+        MutableStateFlow(prefs.getStringSet(KEY_LOCKED_LAUNCHER_APPS, emptySet()) ?: emptySet())
+    val lockedLauncherApps: StateFlow<Set<String>> = _lockedLauncherApps.asStateFlow()
+
+    // Custom Tabs in the app drawer (v1.36.0, FUTURE_UPDATES §26): the
+    // user's tabs (id + name, in order) and which tab each app sits in
+    // (package -> tab id; one app, one tab). "All Apps" is never stored —
+    // it exists only while some drawer app has no tab.
+    private val _customTabs = MutableStateFlow(loadCustomTabs())
+    val customTabs: StateFlow<List<CustomTab>> = _customTabs.asStateFlow()
+
+    private val _customTabAssignments = MutableStateFlow(loadCustomTabAssignments())
+    val customTabAssignments: StateFlow<Map<String, String>> =
+        _customTabAssignments.asStateFlow()
+
+    // Low Battery Mode (v1.36.0, FUTURE_UPDATES §25): auto-start on the
+    // user-set trigger (battery percentage OR time duration), the mode's
+    // live state, and the snapshot of everything it changed, so turning
+    // off restores the launcher exactly as it was. All of it persists,
+    // so a reboot or app restart keeps the mode correct.
+    private val _lowBatteryAutoStart =
+        MutableStateFlow(prefs.getBoolean(KEY_LOW_BATTERY_AUTO_START, true))
+    val lowBatteryAutoStart: StateFlow<Boolean> = _lowBatteryAutoStart.asStateFlow()
+
+    private val _lowBatteryPercent =
+        MutableStateFlow(prefs.getInt(KEY_LOW_BATTERY_PERCENT, 30))
+    val lowBatteryPercent: StateFlow<Int> = _lowBatteryPercent.asStateFlow()
+
+    private val _lowBatteryStartMinutes =
+        MutableStateFlow(prefs.getInt(KEY_LOW_BATTERY_START, 22 * 60))
+    val lowBatteryStartMinutes: StateFlow<Int> = _lowBatteryStartMinutes.asStateFlow()
+
+    private val _lowBatteryEndMinutes =
+        MutableStateFlow(prefs.getInt(KEY_LOW_BATTERY_END, 5 * 60))
+    val lowBatteryEndMinutes: StateFlow<Int> = _lowBatteryEndMinutes.asStateFlow()
+
+    private val _lowBatteryActive =
+        MutableStateFlow(prefs.getBoolean(KEY_LOW_BATTERY_ACTIVE, false))
+    val lowBatteryActive: StateFlow<Boolean> = _lowBatteryActive.asStateFlow()
+
+    /** True when the user turned the mode on by hand (auto checks leave it alone). */
+    private val _lowBatteryManual =
+        MutableStateFlow(prefs.getBoolean(KEY_LOW_BATTERY_MANUAL, false))
+    val lowBatteryManual: StateFlow<Boolean> = _lowBatteryManual.asStateFlow()
+
+    /**
+     * True after a manual turn-off while the trigger is still active:
+     * auto start stays suppressed until the trigger clears once, so the
+     * mode does not bounce straight back on at the next check.
+     */
+    private val _lowBatteryManualOff =
+        MutableStateFlow(prefs.getBoolean(KEY_LOW_BATTERY_MANUAL_OFF, false))
+    val lowBatteryManualOff: StateFlow<Boolean> = _lowBatteryManualOff.asStateFlow()
+
     // Theme animations (v1.14.0): lighter Diwali effects, OFF by default.
     // They show only while the Rainbow theme is active, on the Home screen only.
     // (The Winter effects left with the Winter theme in v1.15.0.)
@@ -725,6 +784,161 @@ class LauncherPreferences private constructor(context: Context) {
         if (locked) current.add(packageName) else current.remove(packageName)
         prefs.edit().putStringSet(KEY_LOCKED_APPS, current).apply()
         _lockedApps.value = current
+    }
+
+    /** Locks/unlocks one Launcher app by its key (v1.36.0, §23). */
+    fun setLauncherAppLocked(key: String, locked: Boolean) {
+        val current = _lockedLauncherApps.value.toMutableSet()
+        if (locked) current.add(key) else current.remove(key)
+        prefs.edit().putStringSet(KEY_LOCKED_LAUNCHER_APPS, current).apply()
+        _lockedLauncherApps.value = current
+    }
+
+    // ---- Custom Tabs (v1.36.0, §26) ----
+
+    private fun loadCustomTabs(): List<CustomTab> {
+        val raw = prefs.getString(KEY_CUSTOM_TABS, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id", "")
+                    val name = obj.optString("name", "")
+                    if (id.isNotBlank() && name.isNotBlank()) add(CustomTab(id, name))
+                }
+            }.take(CustomTab.MAX_TABS)
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun saveCustomTabs(tabs: List<CustomTab>) {
+        val arr = JSONArray()
+        for (tab in tabs) {
+            arr.put(JSONObject().apply {
+                put("id", tab.id)
+                put("name", tab.name)
+            })
+        }
+        prefs.edit().putString(KEY_CUSTOM_TABS, arr.toString()).apply()
+        _customTabs.value = tabs
+    }
+
+    private fun loadCustomTabAssignments(): Map<String, String> {
+        val raw = prefs.getString(KEY_CUSTOM_TAB_ASSIGNMENTS, null) ?: return emptyMap()
+        return try {
+            val obj = JSONObject(raw)
+            val map = mutableMapOf<String, String>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val pkg = keys.next()
+                val tabId = obj.optString(pkg, "")
+                // A Launcher app must never sit in a drawer tab.
+                if (tabId.isNotBlank() && !LauncherApps.isLauncherApp(pkg)) {
+                    map[pkg] = tabId
+                }
+            }
+            map
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    private fun saveCustomTabAssignments(assignments: Map<String, String>) {
+        val obj = JSONObject()
+        for ((pkg, tabId) in assignments) obj.put(pkg, tabId)
+        prefs.edit().putString(KEY_CUSTOM_TAB_ASSIGNMENTS, obj.toString()).apply()
+        _customTabAssignments.value = assignments
+    }
+
+    /**
+     * Creates a tab. Returns the new tab, or null when the name is blank
+     * or the 20-tab limit is already reached.
+     */
+    fun addCustomTab(name: String): CustomTab? {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty() || _customTabs.value.size >= CustomTab.MAX_TABS) return null
+        val tab = CustomTab(name = trimmed)
+        saveCustomTabs(_customTabs.value + tab)
+        return tab
+    }
+
+    fun renameCustomTab(id: String, name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        saveCustomTabs(
+            _customTabs.value.map { if (it.id == id) it.copy(name = trimmed) else it }
+        )
+    }
+
+    /** Deletes a tab; its apps go back to unassigned (the All Apps tab). */
+    fun deleteCustomTab(id: String) {
+        saveCustomTabs(_customTabs.value.filterNot { it.id == id })
+        val kept = _customTabAssignments.value.filterValues { it != id }
+        if (kept.size != _customTabAssignments.value.size) {
+            saveCustomTabAssignments(kept)
+        }
+    }
+
+    /**
+     * Moves [packageName] into tab [tabId] (null = out of every tab).
+     * One app, one tab: the old assignment is simply overwritten.
+     * Launcher apps are refused — they never appear in the drawer.
+     */
+    fun setAppCustomTab(packageName: String, tabId: String?) {
+        if (LauncherApps.isLauncherApp(packageName)) return
+        val next = _customTabAssignments.value.toMutableMap()
+        if (tabId == null) next.remove(packageName) else next[packageName] = tabId
+        saveCustomTabAssignments(next)
+    }
+
+    // ---- Low Battery Mode settings + state (v1.36.0, §25) ----
+    // The engine that applies/restores lives in util/LowBatteryMode;
+    // these are just the persisted settings, state and snapshot.
+
+    fun setLowBatteryAutoStart(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_LOW_BATTERY_AUTO_START, enabled).apply()
+        _lowBatteryAutoStart.value = enabled
+    }
+
+    fun setLowBatteryPercent(percent: Int) {
+        val clamped = percent.coerceIn(5, 95)
+        prefs.edit().putInt(KEY_LOW_BATTERY_PERCENT, clamped).apply()
+        _lowBatteryPercent.value = clamped
+    }
+
+    fun setLowBatteryWindow(startMinutes: Int, endMinutes: Int) {
+        prefs.edit()
+            .putInt(KEY_LOW_BATTERY_START, startMinutes)
+            .putInt(KEY_LOW_BATTERY_END, endMinutes)
+            .apply()
+        _lowBatteryStartMinutes.value = startMinutes
+        _lowBatteryEndMinutes.value = endMinutes
+    }
+
+    fun setLowBatteryState(active: Boolean, manual: Boolean) {
+        prefs.edit()
+            .putBoolean(KEY_LOW_BATTERY_ACTIVE, active)
+            .putBoolean(KEY_LOW_BATTERY_MANUAL, manual)
+            .apply()
+        _lowBatteryActive.value = active
+        _lowBatteryManual.value = manual
+    }
+
+    fun setLowBatteryManualOff(suppressed: Boolean) {
+        prefs.edit().putBoolean(KEY_LOW_BATTERY_MANUAL_OFF, suppressed).apply()
+        _lowBatteryManualOff.value = suppressed
+    }
+
+    /** The pre-mode snapshot JSON, or null when the mode is off. */
+    fun lowBatterySnapshot(): String? = prefs.getString(KEY_LOW_BATTERY_SNAPSHOT, null)
+
+    fun setLowBatterySnapshot(snapshot: String?) {
+        val editor = prefs.edit()
+        if (snapshot == null) editor.remove(KEY_LOW_BATTERY_SNAPSHOT)
+        else editor.putString(KEY_LOW_BATTERY_SNAPSHOT, snapshot)
+        editor.apply()
     }
 
     fun setDiwaliAnimations(enabled: Boolean) {
@@ -1264,6 +1478,16 @@ class LauncherPreferences private constructor(context: Context) {
         val keptFavorites =
             _favorites.value.filter { FavoriteSlots.isGroup(it) || LauncherApps.isLauncherApp(it) || it in installed }
         if (keptFavorites.size != _favorites.value.size) saveFavorites(keptFavorites)
+        // v1.36.0: an uninstalled app leaves its custom tab too, so a tab
+        // never counts (or holds) a ghost. Assignments pointing at a tab
+        // that no longer exists are dropped the same way.
+        val tabIds = _customTabs.value.map { it.id }.toSet()
+        val keptAssignments = _customTabAssignments.value.filter { (pkg, tabId) ->
+            pkg in installed && tabId in tabIds
+        }
+        if (keptAssignments.size != _customTabAssignments.value.size) {
+            saveCustomTabAssignments(keptAssignments)
+        }
     }
 
     /**
@@ -1291,6 +1515,10 @@ class LauncherPreferences private constructor(context: Context) {
         }
         if (groupsChanged) saveGroups(keptGroups)
         removeFavorite(packageName)
+        // v1.36.0: the removed app leaves its custom tab as well.
+        if (packageName in _customTabAssignments.value) {
+            saveCustomTabAssignments(_customTabAssignments.value - packageName)
+        }
     }
 
     // ---- Theme rotation ----
@@ -2545,6 +2773,19 @@ class LauncherPreferences private constructor(context: Context) {
         _vaultPin.value = prefs.getString(KEY_VAULT_PIN, "1234") ?: "1234"
         _appLockPinHash.value = prefs.getString(KEY_APP_LOCK_PIN_HASH, "") ?: ""
         _lockedApps.value = prefs.getStringSet(KEY_LOCKED_APPS, emptySet()) ?: emptySet()
+        // v1.36.0: locked Launcher apps, custom tabs and Low Battery Mode
+        // all travel in a backup like every other preference.
+        _lockedLauncherApps.value =
+            prefs.getStringSet(KEY_LOCKED_LAUNCHER_APPS, emptySet()) ?: emptySet()
+        _customTabs.value = loadCustomTabs()
+        _customTabAssignments.value = loadCustomTabAssignments()
+        _lowBatteryAutoStart.value = prefs.getBoolean(KEY_LOW_BATTERY_AUTO_START, true)
+        _lowBatteryPercent.value = prefs.getInt(KEY_LOW_BATTERY_PERCENT, 30)
+        _lowBatteryStartMinutes.value = prefs.getInt(KEY_LOW_BATTERY_START, 22 * 60)
+        _lowBatteryEndMinutes.value = prefs.getInt(KEY_LOW_BATTERY_END, 5 * 60)
+        _lowBatteryActive.value = prefs.getBoolean(KEY_LOW_BATTERY_ACTIVE, false)
+        _lowBatteryManual.value = prefs.getBoolean(KEY_LOW_BATTERY_MANUAL, false)
+        _lowBatteryManualOff.value = prefs.getBoolean(KEY_LOW_BATTERY_MANUAL_OFF, false)
         _diwaliAnimations.value = prefs.getBoolean(KEY_ANIMATIONS_DIWALI, false)
         _autoBackupEnabled.value = prefs.getBoolean(KEY_AUTO_BACKUP, false)
         _backupFolderUri.value = prefs.getString(KEY_BACKUP_URI, null)
@@ -2647,6 +2888,21 @@ class LauncherPreferences private constructor(context: Context) {
         private const val KEY_VAULT_PIN = "vault_pin"
         private const val KEY_APP_LOCK_PIN_HASH = "app_lock_pin_hash"
         private const val KEY_LOCKED_APPS = "locked_apps"
+        // v1.36.0: App Lock for the Launcher's own apps (locked keys),
+        // Custom Tabs in the drawer, and Low Battery Mode (settings,
+        // live state and the restore snapshot). All ride in backups via
+        // exportAllData, and reloadAll re-reads them after a restore.
+        private const val KEY_LOCKED_LAUNCHER_APPS = "locked_launcher_apps_v136"
+        private const val KEY_CUSTOM_TABS = "custom_tabs_v136"
+        private const val KEY_CUSTOM_TAB_ASSIGNMENTS = "custom_tab_assignments_v136"
+        private const val KEY_LOW_BATTERY_AUTO_START = "low_battery_auto_start_v136"
+        private const val KEY_LOW_BATTERY_PERCENT = "low_battery_percent_v136"
+        private const val KEY_LOW_BATTERY_START = "low_battery_start_minutes_v136"
+        private const val KEY_LOW_BATTERY_END = "low_battery_end_minutes_v136"
+        private const val KEY_LOW_BATTERY_ACTIVE = "low_battery_active_v136"
+        private const val KEY_LOW_BATTERY_MANUAL = "low_battery_manual_v136"
+        private const val KEY_LOW_BATTERY_SNAPSHOT = "low_battery_snapshot_v136"
+        private const val KEY_LOW_BATTERY_MANUAL_OFF = "low_battery_manual_off_v136"
         private const val KEY_ANIMATIONS_DIWALI = "animations_diwali"
         private const val KEY_DATE_OPENS_SYSTEM = "date_opens_system"
         private const val KEY_AUTO_BACKUP = "auto_backup"
