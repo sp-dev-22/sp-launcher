@@ -1,7 +1,11 @@
 package com.example.ui.screens
 
+import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,27 +17,62 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AppInfo
+import com.example.data.model.CustomTab
 import com.example.ui.components.AppDrawerItem
 import com.example.ui.components.LoadingIndicator
 
+/** The synthetic id of the unassigned-apps tab (never stored). */
+private const val ALL_APPS_TAB_ID = "__all_apps__"
+
+/**
+ * The app drawer (right page): a 4-column grid over the search entry.
+ *
+ * Custom Tabs (v1.36.0, FUTURE_UPDATES §26): the user creates tabs with
+ * their own names (up to 20) and moves apps into them from the
+ * long-press sheet — one app, one tab. The tab names sit in a
+ * left-right swipeable strip (LazyRow) above the grid; long-press a
+ * tab name to rename or delete it, tap "+" for a new one. The first
+ * tab is created from the long-press sheet ("New tab…"), so with no
+ * custom tabs the drawer looks exactly as before.
+ *
+ * "All Apps" exists ONLY while at least one drawer app has no custom
+ * tab, and holds exactly those unassigned apps. Once every app sits
+ * in a custom tab, All Apps disappears. Hidden apps never reach this
+ * screen (drawerApps already excludes them), locked apps and badges
+ * behave inside tabs exactly as outside, and search is untouched.
+ * Launcher apps never appear here, so they are never in a tab.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DrawerScreen(
     apps: List<AppInfo>,
@@ -44,13 +83,105 @@ fun DrawerScreen(
     isLoadingApps: Boolean = false,
     lockedApps: Set<String> = emptySet(),
     badgeCounts: Map<String, Int> = emptyMap(),
+    customTabs: List<CustomTab> = emptyList(),
+    customTabAssignments: Map<String, String> = emptyMap(),
+    onAddCustomTab: (String) -> CustomTab? = { null },
+    onRenameCustomTab: (String, String) -> Unit = { _, _ -> },
+    onDeleteCustomTab: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    var selectedTabId by remember { mutableStateOf<String?>(null) }
+    var showCreateTab by remember { mutableStateOf(false) }
+    var editTab by remember { mutableStateOf<CustomTab?>(null) }
+
+    val tabIds = remember(customTabs) { customTabs.map { it.id }.toSet() }
+    // Apps with no (live) custom tab — the All Apps tab's contents.
+    val unassignedApps = remember(apps, customTabAssignments, tabIds) {
+        apps.filter { customTabAssignments[it.packageName] !in tabIds }
+    }
+    val showAllAppsTab = customTabs.isNotEmpty() && unassignedApps.isNotEmpty()
+    // The tab actually shown: the picked one when it still exists, else
+    // All Apps while it exists, else the first custom tab.
+    val effectiveTabId = when {
+        selectedTabId != null && selectedTabId in tabIds -> selectedTabId
+        showAllAppsTab -> ALL_APPS_TAB_ID
+        customTabs.isNotEmpty() -> customTabs.first().id
+        else -> ALL_APPS_TAB_ID
+    }
+    val visibleApps = remember(apps, customTabAssignments, effectiveTabId, unassignedApps) {
+        when {
+            customTabs.isEmpty() -> apps
+            effectiveTabId == ALL_APPS_TAB_ID -> unassignedApps
+            else -> apps.filter { customTabAssignments[it.packageName] == effectiveTabId }
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .testTag("drawer_screen")
     ) {
+        // Custom tab names — left-right swipeable (v1.36.0, §26).
+        if (customTabs.isNotEmpty()) {
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .testTag("drawer_custom_tabs"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (showAllAppsTab) {
+                    item(key = ALL_APPS_TAB_ID) {
+                        TabChip(
+                            label = "All Apps",
+                            selected = effectiveTabId == ALL_APPS_TAB_ID,
+                            testTag = "drawer_tab_all_apps",
+                            onClick = { selectedTabId = ALL_APPS_TAB_ID },
+                            onLongClick = null
+                        )
+                    }
+                }
+                items(customTabs, key = { it.id }) { tab ->
+                    TabChip(
+                        label = tab.name,
+                        selected = effectiveTabId == tab.id,
+                        testTag = "drawer_tab_${tab.id}",
+                        onClick = { selectedTabId = tab.id },
+                        onLongClick = { editTab = tab }
+                    )
+                }
+                if (customTabs.size < CustomTab.MAX_TABS) {
+                    item(key = "__new_tab__") {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .clickable { showCreateTab = true }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .testTag("drawer_tab_new")
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = "New tab",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "New tab",
+                                    fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // App Grid (4 columns)
         Box(
             modifier = Modifier
@@ -64,13 +195,17 @@ fun DrawerScreen(
                 ) {
                     LoadingIndicator()
                 }
-            } else if (apps.isEmpty()) {
+            } else if (visibleApps.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "No apps installed",
+                        text = if (customTabs.isEmpty()) {
+                            "No apps installed"
+                        } else {
+                            "No apps in this tab yet.\nLong-press an app to move it here."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f)
                     )
@@ -81,7 +216,7 @@ fun DrawerScreen(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(apps, key = { it.packageName }) { app ->
+                    items(visibleApps, key = { it.packageName }) { app ->
                         AppDrawerItem(
                             app = app,
                             isDarkTheme = isDarkTheme,
@@ -131,4 +266,146 @@ fun DrawerScreen(
             }
         }
     }
+
+    // Create a tab (the "+" chip; the first tab comes from the
+    // long-press sheet's "New tab…" in MainScreen).
+    if (showCreateTab) {
+        TabNameDialog(
+            title = "New tab",
+            initialName = "",
+            confirmLabel = "Create",
+            onDismiss = { showCreateTab = false },
+            onConfirm = { name ->
+                showCreateTab = false
+                val created = onAddCustomTab(name)
+                if (created != null) {
+                    selectedTabId = created.id
+                } else {
+                    Toast.makeText(
+                        context,
+                        "Tab nahi bana — naam khaali hai ya ${CustomTab.MAX_TABS} tabs ho gaye hain",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        )
+    }
+
+    // Rename / delete a tab (long-press its name).
+    editTab?.let { tab ->
+        var confirmDelete by remember(tab.id) { mutableStateOf(false) }
+        if (confirmDelete) {
+            AlertDialog(
+                onDismissRequest = { confirmDelete = false },
+                title = { Text("Delete tab \"${tab.name}\"?", fontWeight = FontWeight.Bold) },
+                text = {
+                    Text("Is tab ke apps All Apps me wapas chale jayenge. Apps delete nahi honge.")
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        onDeleteCustomTab(tab.id)
+                        if (selectedTabId == tab.id) selectedTabId = null
+                        confirmDelete = false
+                        editTab = null
+                    }) {
+                        Text("Delete", color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
+                }
+            )
+        } else {
+            TabNameDialog(
+                title = "Rename tab",
+                initialName = tab.name,
+                confirmLabel = "Save",
+                onDismiss = { editTab = null },
+                onConfirm = { name ->
+                    onRenameCustomTab(tab.id, name)
+                    editTab = null
+                },
+                onDelete = { confirmDelete = true }
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun TabChip(
+    label: String,
+    selected: Boolean,
+    testTag: String,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)?
+) {
+    val bg = if (selected) MaterialTheme.colorScheme.primary
+    else MaterialTheme.colorScheme.surfaceVariant
+    val fg = if (selected) MaterialTheme.colorScheme.onPrimary
+    else MaterialTheme.colorScheme.onSurfaceVariant
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(bg)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .testTag(testTag)
+    ) {
+        Text(
+            text = label,
+            fontSize = 13.sp,
+            color = fg,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+        )
+    }
+}
+
+/** Name entry for creating/renaming a custom tab. */
+@Composable
+private fun TabNameDialog(
+    title: String,
+    initialName: String,
+    confirmLabel: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+    onDelete: (() -> Unit)? = null
+) {
+    var name by remember(initialName) { mutableStateOf(initialName) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title, fontWeight = FontWeight.Bold) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(30) },
+                    label = { Text("Tab name") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("custom_tab_name_input")
+                )
+                if (onDelete != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    TextButton(
+                        onClick = onDelete,
+                        modifier = Modifier.testTag("custom_tab_delete_btn")
+                    ) {
+                        Text("Delete tab", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { if (name.isNotBlank()) onConfirm(name.trim()) },
+                enabled = name.isNotBlank(),
+                modifier = Modifier.testTag("custom_tab_confirm_btn")
+            ) { Text(confirmLabel) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }

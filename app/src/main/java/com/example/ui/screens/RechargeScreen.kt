@@ -59,6 +59,7 @@ import com.example.data.model.syncRechargeDates
 import com.example.data.model.todayIso
 import com.example.data.model.usedFraction
 import com.example.util.FileIo
+import com.example.util.LauncherExport
 import java.util.Calendar
 
 /**
@@ -94,6 +95,26 @@ fun RechargeScreen(
         if (uri != null) {
             FileIo.writeText(context, uri, rechargeMembersToJson(members))
             toast("Backup save ho gaya")
+        }
+    }
+    // v1.36.0 (§24): Text + PDF join the internal JSON export, plus Share.
+    val textExport = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        if (uri != null) {
+            FileIo.writeText(context, uri, buildRechargeText(members))
+            toast("Recharge list save ho gayi")
+        }
+    }
+    val pdfExport = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri ->
+        if (uri != null) {
+            FileIo.writeBytes(
+                context, uri,
+                LauncherExport.textToPdf(buildRechargeText(members))
+            )
+            toast("Recharge list save ho gayi")
         }
     }
     val jsonImport = rememberLauncherForActivityResult(
@@ -273,6 +294,30 @@ fun RechargeScreen(
                     modifier = Modifier.weight(1f)
                 ) { Text("Import") }
             }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { textExport.launch("family_recharge_list.txt") },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Export (Text)") }
+                OutlinedButton(
+                    onClick = { pdfExport.launch("family_recharge_list.pdf") },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Export (PDF)") }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = {
+                    val ok = LauncherExport.shareText(
+                        context,
+                        "family_recharge_list.txt",
+                        buildRechargeText(members),
+                        "Recharge list share karein"
+                    )
+                    if (!ok) toast("Share nahi ho paya")
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Share recharge list") }
             Text(
                 text = "Data सिर्फ़ तुम्हारे phone में रहता है • SP Family Tools",
                 fontSize = 11.sp,
@@ -694,4 +739,37 @@ private fun showDatePicker(context: Context, initialIso: String?, onPicked: (Str
         },
         c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)
     ).show()
+}
+
+/** Plain-text recharge list (v1.36.0, §24) — the Text/PDF/Share export. */
+private fun buildRechargeText(members: List<RechargeMember>): String {
+    val sb = StringBuilder()
+    sb.append("SP Launcher — Mobile Recharge Manager\n")
+    sb.append("Total monthly estimate: ₹")
+        .append(members.sumOf { it.monthlyEstimate() }).append(" / month\n\n")
+    if (members.isEmpty()) sb.append("No members yet.\n")
+    for (member in members) {
+        sb.append("- ").append(member.name).append("\n")
+        sb.append("  Plan: ₹").append(member.amount)
+            .append(" · ").append(member.validityDays).append(" days")
+            .append(" · ₹").append(member.monthlyEstimate()).append("/month\n")
+        sb.append("  Start: ").append(prettyIsoDate(member.start))
+            .append("  End: ").append(prettyIsoDate(member.end))
+        val left = member.daysLeft()
+        if (left != null) sb.append("  (").append(left).append(" days left)")
+        sb.append("\n")
+        if (member.note.isNotBlank()) {
+            sb.append("  Note: ").append(member.note).append("\n")
+        }
+        if (member.history.isNotEmpty()) {
+            sb.append("  History:\n")
+            for (entry in member.history) {
+                sb.append("    ").append(prettyIsoDate(entry.start))
+                    .append(" to ").append(prettyIsoDate(entry.end))
+                    .append(" · ₹").append(entry.amount)
+                    .append(" · ").append(entry.validityDays).append(" days\n")
+            }
+        }
+    }
+    return sb.toString()
 }

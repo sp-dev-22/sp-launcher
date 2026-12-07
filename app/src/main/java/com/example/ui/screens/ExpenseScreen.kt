@@ -87,6 +87,7 @@ import com.example.data.model.totalMoney
 import com.example.data.model.uid
 import com.example.data.model.walletBalance
 import com.example.util.FileIo
+import com.example.util.LauncherExport
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -1057,6 +1058,18 @@ private fun ExpenseSummaryTab(
             Toast.makeText(context, "Summary downloaded", Toast.LENGTH_SHORT).show()
         }
     }
+    // v1.36.0 (§24): PDF joins the internal summary export, plus Share.
+    val pdfExport = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri ->
+        if (uri != null) {
+            FileIo.writeBytes(
+                context, uri,
+                LauncherExport.textToPdf(buildSummaryText(state, month))
+            )
+            Toast.makeText(context, "Summary downloaded", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -1201,6 +1214,26 @@ private fun ExpenseSummaryTab(
             onClick = { txtExport.launch("expense-tracker-summary-$month.txt") },
             modifier = Modifier.fillMaxWidth()
         ) { Text("Export summary (.txt)") }
+        Spacer(modifier = Modifier.height(9.dp))
+        OutlinedButton(
+            onClick = { pdfExport.launch("expense-tracker-summary-$month.pdf") },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Export summary (.pdf)") }
+        Spacer(modifier = Modifier.height(9.dp))
+        OutlinedButton(
+            onClick = {
+                val ok = LauncherExport.shareText(
+                    context,
+                    "expense-tracker-summary-$month.txt",
+                    buildSummaryText(state, month),
+                    "Expense summary share karein"
+                )
+                if (!ok) {
+                    Toast.makeText(context, "Share nahi ho paya", Toast.LENGTH_SHORT).show()
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Share summary") }
         Spacer(modifier = Modifier.height(16.dp))
     }
 }
@@ -2010,6 +2043,20 @@ private fun ExpenseSettingsSheet(
                 onClick = { jsonExport.launch("expense-tracker-backup.json") },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Backup — download (JSON)") }
+            Spacer(modifier = Modifier.height(9.dp))
+            // v1.36.0 (§24): share the backup JSON too.
+            OutlinedButton(
+                onClick = {
+                    val ok = LauncherExport.shareJson(
+                        context,
+                        "expense-tracker-backup.json",
+                        state.toJson().toString(2),
+                        "Expense backup share karein"
+                    )
+                    if (!ok) onToast("Share nahi ho paya")
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Backup — share (JSON)") }
             Spacer(modifier = Modifier.height(9.dp))
             OutlinedButton(
                 onClick = { jsonImport.launch(arrayOf("application/json")) },

@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.LauncherApps
 import com.example.ui.LauncherViewModel
 import com.example.ui.components.RealAppIcon
 
@@ -46,8 +47,13 @@ fun AppLockScreen(
 ) {
     val apps by viewModel.installedApps.collectAsState()
     val locked by viewModel.lockedApps.collectAsState()
+    val lockedLauncherKeys by viewModel.lockedLauncherApps.collectAsState()
     val hasPin by viewModel.hasAppLockPin.collectAsState()
     val lockedInfos = remember(apps, locked) { apps.filter { it.packageName in locked } }
+    // v1.36.0 (§23): locked Launcher apps, listed apart from drawer apps.
+    val lockedLauncherInfos = remember(lockedLauncherKeys) {
+        LauncherApps.ALL.filter { it.key in lockedLauncherKeys }
+    }
 
     Column(
         modifier = Modifier
@@ -78,8 +84,10 @@ fun AppLockScreen(
         }
 
         Text(
-            text = "Locked apps ask for your PIN every time they are opened. " +
-                "To lock an app, long-press it in the drawer and tap \"Lock app\".",
+            text = "Locked apps ask for your PIN (or fingerprint) every time they " +
+                "are opened. To lock an app, long-press it in the drawer and tap " +
+                "\"Lock app\". Launcher apps lock from their ⋮ menu in " +
+                "Settings > Apps — the same PIN covers both.",
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
             modifier = Modifier.padding(horizontal = 18.dp)
@@ -87,7 +95,7 @@ fun AppLockScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        if (lockedInfos.isEmpty()) {
+        if (lockedInfos.isEmpty() && lockedLauncherInfos.isEmpty()) {
             Text(
                 text = if (hasPin) {
                     "No locked apps yet."
@@ -102,6 +110,37 @@ fun AppLockScreen(
         }
 
         LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+            // v1.36.0 (§23): the Launcher's own locked apps first.
+            items(lockedLauncherInfos, key = { "launcher_" + it.key }) { entry ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 10.dp)
+                        .testTag("locked_launcher_app_${entry.key}"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = entry.label,
+                            fontSize = 15.sp,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = "Launcher app",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f)
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            viewModel.requestUnlockApp(LauncherApps.packageFor(entry.key))
+                        },
+                        modifier = Modifier.testTag("unlock_launcher_${entry.key}")
+                    ) {
+                        Text("Unlock")
+                    }
+                }
+            }
             items(lockedInfos, key = { it.packageName }) { app ->
                 Row(
                     modifier = Modifier

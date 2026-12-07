@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Favorite
@@ -55,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -62,6 +68,8 @@ import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.data.model.FavoriteSlots
 import com.example.data.model.LauncherApps
+import com.example.util.FileIo
+import com.example.util.LauncherExport
 
 /**
  * Settings, in two tabs (v1.15.0, rule tightened in v1.24.0): "Settings"
@@ -141,6 +149,19 @@ fun SettingsScreen(
     onToggleShowTime: (Boolean) -> Unit = {},
     onToggleShowDate: (Boolean) -> Unit = {},
     onSetDateOpensSystem: (Boolean) -> Unit = {},
+    // v1.36.0 (§25): Settings > Low Battery Mode — its own section,
+    // separate from Automatics.
+    onOpenLowBattery: () -> Unit = {},
+    lowBatteryActive: Boolean = false,
+    // v1.36.0 (§23): App Lock for the Launcher's Apps — locked keys and
+    // the ⋮ menu Lock/Unlock action (same PIN as drawer apps).
+    lockedLauncherApps: Set<String> = emptySet(),
+    onToggleLauncherAppLock: (String) -> Unit = {},
+    // v1.36.0 (§24): Export & Share from the ⋮ menu (Goals, Alerts,
+    // Checklist, Progress, QR Scanner only — see EXPORTABLE_KEYS).
+    // Builds the payload; this screen owns the SAF/share launchers.
+    exportPayload: (String, LauncherExport.Format) -> LauncherExport.Payload? =
+        { _, _ -> null },
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
@@ -150,9 +171,78 @@ fun SettingsScreen(
     // its Apps-tab row), and whether its Add just hit a full favorites bar.
     var launcherActionsKey by remember { mutableStateOf<String?>(null) }
     var launcherAddFailed by remember { mutableStateOf(false) }
+    // v1.36.0 (§24): which format list the ⋮ dialog is showing.
+    var launcherExportMode by remember { mutableStateOf<String?>(null) }
     fun openLauncherActions(key: String) {
         launcherActionsKey = key
         launcherAddFailed = false
+        launcherExportMode = null
+    }
+
+    // v1.36.0 (§24): Export writes through SAF CreateDocument, one
+    // launcher per format (the MIME type is fixed per contract); the
+    // payload is built when the format is tapped and written here.
+    val context = LocalContext.current
+    var pendingExport by remember { mutableStateOf<LauncherExport.Payload?>(null) }
+    val textExport = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        val payload = pendingExport
+        pendingExport = null
+        if (uri != null && payload != null) {
+            val ok = FileIo.writeBytes(context, uri, payload.bytes)
+            Toast.makeText(
+                context,
+                if (ok) "Export save ho gaya" else "Export fail ho gaya",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+    val jsonExport = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val payload = pendingExport
+        pendingExport = null
+        if (uri != null && payload != null) {
+            val ok = FileIo.writeBytes(context, uri, payload.bytes)
+            Toast.makeText(
+                context,
+                if (ok) "Export save ho gaya" else "Export fail ho gaya",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+    val pdfExport = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri ->
+        val payload = pendingExport
+        pendingExport = null
+        if (uri != null && payload != null) {
+            val ok = FileIo.writeBytes(context, uri, payload.bytes)
+            Toast.makeText(
+                context,
+                if (ok) "Export save ho gaya" else "Export fail ho gaya",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    fun startExport(key: String, format: LauncherExport.Format) {
+        val payload = exportPayload(key, format) ?: return
+        pendingExport = payload
+        when (format) {
+            LauncherExport.Format.TEXT -> textExport.launch(payload.fileName)
+            LauncherExport.Format.JSON -> jsonExport.launch(payload.fileName)
+            LauncherExport.Format.PDF -> pdfExport.launch(payload.fileName)
+        }
+    }
+
+    fun startShare(key: String, label: String, format: LauncherExport.Format) {
+        val payload = exportPayload(key, format) ?: return
+        val ok = LauncherExport.share(context, payload, "$label share karein")
+        if (!ok) {
+            Toast.makeText(context, "Share nahi ho paya", Toast.LENGTH_SHORT).show()
+        }
     }
 
     Column(
@@ -264,6 +354,29 @@ fun SettingsScreen(
                     },
                     onClick = onOpenAutoAnimations,
                     testTag = "settings_auto_animations"
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Low Battery Mode (v1.36.0, §25): its own section,
+                // separate from Automatics — auto start on the set
+                // battery percentage / time duration, manual on/off.
+                SettingsItemRow(
+                    title = "Low Battery Mode",
+                    subtitle = if (lowBatteryActive)
+                        "ON — wallpaper off, Night Mode, Default Theme"
+                    else
+                        "Battery % ya time par auto start — wallpaper, theme, animations band",
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.BatteryChargingFull,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    },
+                    onClick = onOpenLowBattery,
+                    testTag = "settings_low_battery"
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -698,7 +811,11 @@ fun SettingsScreen(
             onDismissRequest = { launcherActionsKey = null },
             title = { Text(label) },
             text = {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                ) {
                     if (launcherAddFailed) {
                         Text(
                             "Favorites bar is full (${FavoriteSlots.MAX_SLOTS} slots). Remove one first, then add $label.",
@@ -719,6 +836,86 @@ fun SettingsScreen(
                                 text = if (widgetVisible) "Hide Widget" else "Show Widget",
                                 modifier = Modifier.fillMaxWidth()
                             )
+                        }
+                    }
+                    // v1.36.0 (§23): App Lock for this Launcher app —
+                    // same PIN as drawer apps, fingerprint too. Locking
+                    // the first app sets the PIN; unlocking asks for it.
+                    TextButton(
+                        onClick = {
+                            onToggleLauncherAppLock(key)
+                            launcherActionsKey = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                            .testTag("launcher_action_lock_$key")
+                    ) {
+                        Text(
+                            text = if (key in lockedLauncherApps) "Unlock app" else "Lock app",
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    // v1.36.0 (§24): Export & Share — only for the apps
+                    // with no internal export of their own.
+                    if (key in EXPORTABLE_KEYS) {
+                        TextButton(
+                            onClick = {
+                                launcherExportMode =
+                                    if (launcherExportMode == "export") null else "export"
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                                .testTag("launcher_action_export_$key")
+                        ) {
+                            Text(text = "Export…", modifier = Modifier.fillMaxWidth())
+                        }
+                        if (launcherExportMode == "export") {
+                            for (format in LauncherExport.Format.entries) {
+                                TextButton(
+                                    onClick = {
+                                        startExport(key, format)
+                                        launcherActionsKey = null
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                        .padding(start = 16.dp)
+                                        .testTag(
+                                            "launcher_export_${key}_${format.name.lowercase()}"
+                                        )
+                                ) {
+                                    Text(
+                                        text = "Export as ${format.label}",
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+                        TextButton(
+                            onClick = {
+                                launcherExportMode =
+                                    if (launcherExportMode == "share") null else "share"
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                                .testTag("launcher_action_share_$key")
+                        ) {
+                            Text(text = "Share…", modifier = Modifier.fillMaxWidth())
+                        }
+                        if (launcherExportMode == "share") {
+                            for (format in LauncherExport.Format.entries) {
+                                TextButton(
+                                    onClick = {
+                                        startShare(key, label, format)
+                                        launcherActionsKey = null
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                        .padding(start = 16.dp)
+                                        .testTag(
+                                            "launcher_share_${key}_${format.name.lowercase()}"
+                                        )
+                                ) {
+                                    Text(
+                                        text = "Share as ${format.label}",
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
                         }
                     }
                     if (entry?.supportsFavorite == true) {
@@ -889,3 +1086,12 @@ private fun ClockDateOptionRow(
         }
     }
 }
+
+/**
+ * The Launcher apps with Export & Share in their ⋮ menu (v1.36.0, §24).
+ * Study Manager, Expense Manager and Mobile Recharge Manager already
+ * had an internal export, so they get no ⋮ export — theirs was upgraded
+ * in place (Share; PDF + Share; Text + PDF + Share). Study Popups and
+ * Focus have no export at all.
+ */
+private val EXPORTABLE_KEYS = setOf("goals", "alerts", "checklist", "progress", "qr_scanner")

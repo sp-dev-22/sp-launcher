@@ -74,6 +74,7 @@ import com.example.ui.LauncherViewModel
 import com.example.ui.components.ExactAlarmHint
 import com.example.ui.components.rememberDragStep
 import com.example.util.FileIo
+import com.example.util.LauncherExport
 import com.example.util.StudyExport
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -199,6 +200,46 @@ fun StudyManagerScreen(
                     DropdownMenuItem(
                         text = { Text("Export as PDF") },
                         onClick = { exportMenu = false; pdfExport.launch("sp-launcher-study.pdf") }
+                    )
+                    // v1.36.0 (§24): Share joins the internal export —
+                    // Study Manager gets no ⋮-menu export, this one is
+                    // upgraded instead.
+                    DropdownMenuItem(
+                        text = { Text("Share as Text") },
+                        onClick = {
+                            exportMenu = false
+                            LauncherExport.shareText(
+                                context, "sp-launcher-study.txt",
+                                StudyExport.toPlainText(courses),
+                                "Study Manager share karein"
+                            )
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Share as JSON") },
+                        onClick = {
+                            exportMenu = false
+                            LauncherExport.shareJson(
+                                context, "sp-launcher-study.json",
+                                StudyExport.toJson(courses),
+                                "Study Manager share karein"
+                            )
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Share as PDF") },
+                        onClick = {
+                            exportMenu = false
+                            LauncherExport.share(
+                                context,
+                                LauncherExport.Payload(
+                                    "sp-launcher-study.pdf",
+                                    "application/pdf",
+                                    StudyExport.toPdf(courses)
+                                ),
+                                "Study Manager share karein"
+                            )
+                        }
                     )
                 }
             }
