@@ -88,7 +88,13 @@ your phone.
   launcher icon of each installed app (cached, with a colored initial as fallback).
 - **App Drawer** — search, launch, and long-press actions (add to Favorites, app info,
   uninstall). A loading indicator shows while the app list loads, so a first open never
-  looks like an empty phone.
+  looks like an empty phone. Long-press an app to see its own shortcuts too — the sheet
+  scrolls (max 75% of the screen), so apps like WhatsApp show every shortcut.
+- **Custom Tabs** — make up to 20 drawer tabs with your own names and move apps into
+  them (long-press an app > Move to tab). Tab names swipe left-right; long-press a tab
+  name to rename or delete it. One app sits in only one tab, and the **All Apps** tab
+  exists only while some app has no custom tab — once every app is in a tab, it
+  disappears.
 - **SP Assistant** — one search over everything: apps, contacts (with Call / SMS /
   WhatsApp buttons right on the result, and the same buttons for a bare phone number
   typed with or without country code), files, tasks, notes, study classes and cards —
@@ -124,7 +130,9 @@ your phone.
   from JSON files and organized into decks you can switch on or off. Never shown on the
   lock screen.
 - **App Lock** — lock any app behind a 4–6 digit PIN: long-press it in the drawer and
-  tap "Lock app". A locked app asks for the PIN every time it opens, and unlocking
+  tap "Lock app". The Launcher's own 10 apps lock the same way from their ⋮ menu in
+  Settings > Apps — one PIN for both, fingerprint too. A locked app asks for the PIN
+  every time it opens (Apps tab, Favorites, Home widget, deep link), and unlocking
   it or changing the PIN needs the current PIN first. The PIN is stored only as a
   secure hash, never in plain text. Locked apps are managed from the search screen's
   menu (**Locked Apps**). Fully offline.
@@ -138,7 +146,18 @@ your phone.
 - **Apps tab** — Settings > Apps holds exactly ten apps, in this order: Study Manager,
   Study Popups, Goals, Alerts, Checklist, Progress, Focus,
   Mobile Recharge Manager, Expense Manager, QR Scanner.
-  (v1.33.0: Ai Auto Reply and Ai Chats are gone.)
+  (v1.33.0: Ai Auto Reply and Ai Chats are gone.) Each app's ⋮ menu holds its widget
+  toggle, Favorites, App Lock, and — for Goals, Alerts, Checklist, Progress and
+  QR Scanner — **Export & Share** as Text, JSON or PDF. Study Manager (Share),
+  Expense Manager (PDF + Share) and Mobile Recharge Manager (Text + PDF + Share)
+  upgraded their internal export instead; Study Popups and Focus have no export.
+- **Low Battery Mode** — Settings > Low Battery Mode, its own section separate from
+  Automatics. Auto-starts on your set trigger — battery percentage or time duration,
+  whichever comes first (default 30% / 10:00 PM to 5:00 AM) — with an Auto Start
+  on/off toggle and a manual turn on/off. While on: no wallpaper, Night Mode, Default
+  Theme, Rainbow/Diwali animations off, Automatics off, with a notification. When it
+  ends (battery recovered, window over, charging, or manual off) everything is
+  restored exactly as it was, again with a notification. Survives reboot.
 - **Themes** — eight themes, each a full colour system: Dark, Lite and Lighter shades,
   deeper than before, with a matching wallpaper and text colour that change with the
   theme, across the whole launcher.
@@ -199,6 +218,26 @@ Each file is JSON — either a plain list, or an object with a `cards` list:
 
 `front` is required. Give `back` for the answer, or `options` + `correct` (1-based) for an
 MCQ and the back is filled in as `Answer: 1) Jupiter`. `q`/`a` are accepted as aliases.
+
+## What's new in 1.36.0
+
+- **App shortcuts scroll now:** long-press an app like WhatsApp and every shortcut is
+  reachable — the popup scrolls and never grows past 75% of the screen.
+- **App Lock for the Launcher's own apps:** lock any of the 10 Launcher apps from its
+  ⋮ menu in Settings > Apps — the same PIN as drawer apps, fingerprint too, asked on
+  every open (Apps tab, Favorites, Home widget, deep link).
+- **Export & Share in the ⋮ menu:** Goals, Alerts, Checklist, Progress and QR Scanner
+  history export and share as Text, JSON or PDF. Study Manager gained Share, Expense
+  Manager gained PDF + Share, Mobile Recharge Manager gained Text + PDF + Share
+  inside the app. Study Popups and Focus have no export.
+- **Low Battery Mode (Settings > Low Battery Mode):** auto-starts on your set battery
+  percentage or time duration (default 30% / 10:00 PM to 5:00 AM), or turn it on by
+  hand — wallpaper off, Night Mode, Default Theme, Rainbow/Diwali animations off,
+  Automatics off, with a notification. When it ends, everything comes back exactly
+  as it was.
+- **Custom Tabs in the app drawer:** up to 20 tabs with your own names, move apps into
+  them (long-press > Move to tab), tab names swipe left-right, one app in only one
+  tab, and All Apps stays only while some app has no tab.
 
 ## What's new in 1.35.1
 
