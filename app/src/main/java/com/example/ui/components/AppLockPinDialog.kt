@@ -83,6 +83,12 @@ fun AppLockPinDialog(
             "Unlocking needs the current App Lock PIN.",
             "Unlock"
         )
+        is AppLockDialog.VerifyToOpenLauncherApp -> Triple(
+            "Enter PIN to open $appLabel",
+            "This Launcher app is locked. Enter your App Lock PIN or use " +
+                "your fingerprint to open it.",
+            "Unlock"
+        )
         AppLockDialog.ChangePin -> Triple(
             "Change PIN",
             "Enter the current PIN, then the new one twice. The new PIN must be 4-6 digits.",
@@ -114,7 +120,8 @@ fun AppLockPinDialog(
                         )
                     }
                     is AppLockDialog.VerifyToLaunch,
-                    is AppLockDialog.VerifyToUnlock -> {
+                    is AppLockDialog.VerifyToUnlock,
+                    is AppLockDialog.VerifyToOpenLauncherApp -> {
                         PinField(
                             value = first,
                             onValueChange = { first = it },
@@ -164,7 +171,8 @@ fun AppLockPinDialog(
                                 onSuccess = {
                                     when (dialog) {
                                         is AppLockDialog.VerifyToLaunch,
-                                        is AppLockDialog.VerifyToUnlock -> {
+                                        is AppLockDialog.VerifyToUnlock,
+                                        is AppLockDialog.VerifyToOpenLauncherApp -> {
                                             if (!onSubmitBiometric()) {
                                                 error = "Could not unlock — try again."
                                             }
@@ -198,7 +206,8 @@ fun AppLockPinDialog(
                             }
                         }
                         is AppLockDialog.VerifyToLaunch,
-                        is AppLockDialog.VerifyToUnlock -> {
+                        is AppLockDialog.VerifyToUnlock,
+                        is AppLockDialog.VerifyToOpenLauncherApp -> {
                             if (onSubmitVerify(first)) {
                                 null
                             } else {

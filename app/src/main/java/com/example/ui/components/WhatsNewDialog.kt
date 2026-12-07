@@ -42,7 +42,7 @@ fun WhatsNewDialog(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                WHAT_S_NEW_1_35_1.forEach { line ->
+                WHAT_S_NEW_1_36_0.forEach { line ->
                     Text("- $line", fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -65,6 +65,14 @@ fun WhatsNewDialog(
         }
     )
 }
+
+private val WHAT_S_NEW_1_36_0 = listOf(
+    "App shortcuts scroll now: long-press an app like WhatsApp and every shortcut is reachable — the popup scrolls and never grows past 75% of the screen",
+    "App Lock for the Launcher's own apps: lock any of the 10 Launcher apps from its ⋮ menu in Settings > Apps — the same PIN as drawer apps, fingerprint too, asked on every open",
+    "Export & Share in the ⋮ menu: Goals, Alerts, Checklist, Progress and QR Scanner history export and share as Text, JSON or PDF. Study Manager gained Share, Expense Manager gained PDF + Share, and Mobile Recharge Manager gained Text + PDF + Share inside the app",
+    "Low Battery Mode (Settings > Low Battery Mode): auto-starts on your set battery percentage or time duration (default 30% / 10:00 PM to 5:00 AM), or turn it on by hand — wallpaper off, Night Mode, Default Theme, Rainbow/Diwali animations off, Automatics off, with a notification. When it ends, everything comes back exactly as it was",
+    "Custom Tabs in the app drawer: make up to 20 tabs with your own names and move apps into them (long-press an app, Move to tab) — tab names swipe left-right, one app sits in only one tab, and the All Apps tab stays only while some app has no tab"
+)
 
 private val WHAT_S_NEW_1_19_2 = listOf(
     "Launcher aur simple ho gaya hai."
