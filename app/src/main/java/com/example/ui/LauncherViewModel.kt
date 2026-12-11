@@ -72,6 +72,8 @@ import com.example.ui.theme.WallpaperThemeColors
 import com.example.util.GoalProgress
 import com.example.util.ShareApp
 import com.example.util.TimeTablePlanner
+import com.example.util.SystemAlerts
+import com.example.util.SystemWidgets
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
