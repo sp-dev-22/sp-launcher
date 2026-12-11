@@ -18,7 +18,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -30,26 +29,28 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.theme.LauncherTheme
-import com.example.ui.theme.shadesFor
+import com.example.ui.theme.NEUTRAL_SHADES
+import com.example.ui.theme.ThemeShades
 
 /**
- * The palette picker only.
- *
- * Night mode and the auto schedules live on their own screen
- * (Settings > Automatics), because this sheet ran out of room.
+ * The Themes sheet (v1.37.0, §30): fixed themes are gone, so there is
+ * no palette to pick — the three colour roles (Dark, Lite, Lighter)
+ * come from the current wallpaper and change with it. This sheet
+ * shows those live roles and holds Night Mode. The schedules live on
+ * their own screen (Settings > Automatics).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ThemesSheet(
-    currentTheme: LauncherTheme,
+    wallpaperShades: ThemeShades?,
+    hasWallpaper: Boolean,
     isDarkTheme: Boolean,
-    onSelectTheme: (LauncherTheme) -> Unit,
     onToggleNightMode: (Boolean) -> Unit,
     onOpenAutoAnimations: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val shades = wallpaperShades ?: NEUTRAL_SHADES
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -83,53 +84,54 @@ fun ThemesSheet(
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
 
-            LauncherTheme.entries.forEach { theme ->
+            // The live colour roles, read from the current wallpaper.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp, horizontal = 4.dp)
+                    .testTag("theme_wallpaper_colours"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onSelectTheme(theme) }
-                        .padding(vertical = 6.dp, horizontal = 4.dp)
-                        .testTag("theme_option_${theme.key}"),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // v1.33.0: the theme's three shades — Dark, Lite, Lighter —
-                    // as three small dots, so the whole colour system is visible
-                    // before picking it.
-                    val shades = shadesFor(theme)
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(16.dp)
-                                .clip(CircleShape)
-                                .background(shades.dark)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(16.dp)
-                                .clip(CircleShape)
-                                .background(shades.lite)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(16.dp)
-                                .clip(CircleShape)
-                                .background(shades.lighter)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(14.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .background(shades.dark)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .background(shades.lite)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .background(shades.lighter)
+                    )
+                }
+                Spacer(modifier = Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = theme.label,
+                        text = "Wallpaper Colours",
                         style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.weight(1f),
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    RadioButton(
-                        selected = theme == currentTheme,
-                        onClick = { onSelectTheme(theme) }
+                    Text(
+                        text = if (hasWallpaper) {
+                            "Dark, Lite and Lighter follow your wallpaper — " +
+                                "change the wallpaper and the colours change with it"
+                        } else {
+                            "No wallpaper applied, so colours are neutral — " +
+                                "apply one in Settings > Wallpapers"
+                        },
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                     )
                 }
             }
@@ -153,7 +155,7 @@ fun ThemesSheet(
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "Auto night mode and auto theme change",
+                        text = "Auto night mode and auto wallpaper change",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                     )

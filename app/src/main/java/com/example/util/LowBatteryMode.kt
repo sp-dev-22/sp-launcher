@@ -28,8 +28,8 @@ import java.util.Calendar
  * hand there). Charging always ends an auto-started mode.
  *
  * On ON it snapshots the current wallpaper selection, Day/Night mode,
- * theme, Rainbow/Diwali animations and every Automatics setting, then
- * applies: no wallpaper, Night Mode, Default Theme, animations Off,
+ * Diwali animations and every Automatics setting, then
+ * applies: no wallpaper (neutral colours), Night Mode, animations Off,
  * Automatics Off — and shows a notification. On OFF it restores the
  * snapshot exactly as it was and shows a notification again.
  *
@@ -139,33 +139,28 @@ object LowBatteryMode {
         val snapshot = JSONObject().apply {
             put("wallpaper", prefs.imageWallpaperSelection.value)
             put("nightMode", prefs.isNightMode.value)
-            put("theme", prefs.themeKey.value)
             put("diwaliAnimations", prefs.diwaliAnimations.value)
             put("autoNight", prefs.autoNightMode.value)
-            put("autoTheme", prefs.autoThemeMode.value)
             put("autoWallpaper", prefs.autoWallpaperMode.value)
             // Rotation clocks too, so a restored Automatics schedule
             // does not step immediately just because time passed.
-            put("autoThemeLast", prefs.lastAutoThemeMillis())
             put("autoWallpaperLast", prefs.lastAutoWallpaperMillis())
         }
         prefs.setLowBatterySnapshot(snapshot.toString())
         prefs.setLowBatteryState(active = true, manual = manual)
 
-        // No wallpaper, Night Mode, Default Theme, animations Off,
-        // Automatics Off (auto night / auto theme / auto wallpaper).
+        // No wallpaper (neutral colours), Night Mode, animations Off,
+        // Automatics Off (auto night / auto wallpaper).
         prefs.setImageWallpaperSelection("")
         prefs.setNightMode(true)
-        prefs.setTheme("default")
         prefs.setDiwaliAnimations(false)
         prefs.setAutoNightMode(false)
-        prefs.setAutoThemeMode("off")
         prefs.setAutoWallpaperMode("off")
 
         notify(
             context,
             "Low Battery Mode is ON",
-            "Wallpaper off, Night Mode on, Default Theme, animations and " +
+            "Wallpaper off, Night Mode on, animations and " +
                 "Automatics off. Everything comes back when the mode ends."
         )
     }
@@ -179,12 +174,9 @@ object LowBatteryMode {
                 val snapshot = JSONObject(raw)
                 prefs.setImageWallpaperSelection(snapshot.optString("wallpaper", ""))
                 prefs.setNightMode(snapshot.optBoolean("nightMode", false))
-                prefs.setTheme(snapshot.optString("theme", "default"))
                 prefs.setDiwaliAnimations(snapshot.optBoolean("diwaliAnimations", false))
                 prefs.setAutoNightMode(snapshot.optBoolean("autoNight", false))
-                prefs.setAutoThemeMode(snapshot.optString("autoTheme", "off"))
                 prefs.setAutoWallpaperMode(snapshot.optString("autoWallpaper", "off"))
-                prefs.setLastAutoThemeMillis(snapshot.optLong("autoThemeLast", 0L))
                 prefs.setLastAutoWallpaperMillis(snapshot.optLong("autoWallpaperLast", 0L))
             } catch (_: Exception) {
                 // A damaged snapshot must never crash the launcher; the
@@ -194,7 +186,7 @@ object LowBatteryMode {
         notify(
             context,
             "Low Battery Mode is OFF",
-            "Everything is back as it was — wallpaper, theme, mode, " +
+            "Everything is back as it was — wallpaper, colours, mode, " +
                 "animations and Automatics restored."
         )
     }

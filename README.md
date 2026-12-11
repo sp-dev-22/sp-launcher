@@ -41,7 +41,7 @@ your phone.
 
 | Automatics | Themes |
 | --- | --- |
-| ![Automatics screen with auto night mode, theme and wallpaper change](docs/screenshots/automatics.jpg) | ![Themes picker with Night Mode](docs/screenshots/themes.jpg) |
+| ![Automatics screen with auto night mode and wallpaper change](docs/screenshots/automatics.jpg) | ![Themes sheet with wallpaper colours and Night Mode](docs/screenshots/themes.jpg) |
 
 | QR Scanner | Search |
 | --- | --- |
@@ -154,13 +154,15 @@ your phone.
 - **Low Battery Mode** — Settings > Low Battery Mode, its own section separate from
   Automatics. Auto-starts on your set trigger — battery percentage or time duration,
   whichever comes first (default 30% / 10:00 PM to 5:00 AM) — with an Auto Start
-  on/off toggle and a manual turn on/off. While on: no wallpaper, Night Mode, Default
-  Theme, Rainbow/Diwali animations off, Automatics off, with a notification. When it
+  on/off toggle and a manual turn on/off. While on: no wallpaper (neutral colours),
+  Night Mode, Diwali animations off, Automatics off, with a notification. When it
   ends (battery recovered, window over, charging, or manual off) everything is
   restored exactly as it was, again with a notification. Survives reboot.
-- **Themes** — eight themes, each a full colour system: Dark, Lite and Lighter shades,
-  deeper than before, with a matching wallpaper and text colour that change with the
-  theme, across the whole launcher.
+- **Wallpaper colours, no fixed themes** — the launcher's three colour roles (Dark,
+  Lite, Lighter) are read from your current wallpaper, so the whole launcher —
+  backgrounds, cards, buttons, text — re-colours itself whenever the wallpaper
+  changes, by hand or Auto Change. No wallpaper means neutral colours. Day and
+  Night Mode both derive from the same three roles.
 - **Image Wallpapers** — 100 Full HD wallpapers (Settings > Wallpapers):
   nature, tech & AI, daily life, beauty & festivals, friendship and Hindi
   motivation quotes. Download any of them from the launcher's own gallery
@@ -218,6 +220,20 @@ Each file is JSON — either a plain list, or an object with a `cards` list:
 
 `front` is required. Give `back` for the answer, or `options` + `correct` (1-based) for an
 MCQ and the back is filled in as `Answer: 1) Jupiter`. `q`/`a` are accepted as aliases.
+
+## What's new in 1.37.0
+
+- **Fixed themes are gone:** launcher colours now come from your wallpaper — Dark,
+  Lite and Lighter are read from the current wallpaper, so change the wallpaper
+  (by hand or Auto Change) and the whole launcher re-colours itself. No wallpaper
+  means neutral colours.
+- **Colour roles run everything:** backgrounds, cards, buttons and text all derive
+  from Dark / Lite / Lighter, in Day and Night Mode both.
+- **Old backups settle in safely:** a backup from a fixed-theme version restores
+  without crashing — its old theme setting is skipped and its wallpaper becomes
+  the colours.
+- **Auto Change Theme is gone** with the fixed themes; Auto Change Wallpaper does
+  that job now, colours included. Diwali animations stay, theme-free.
 
 ## What's new in 1.36.0
 

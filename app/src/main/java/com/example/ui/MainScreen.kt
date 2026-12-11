@@ -40,7 +40,6 @@ import com.example.data.model.ImageWallpaperSource
 import com.example.data.model.ImageWallpapers
 import com.example.data.model.LauncherApps
 import com.example.service.openBadgeListenerSettings
-import com.example.ui.anim.RainbowBackground
 import com.example.ui.components.AppActionBottomSheet
 import com.example.ui.components.AppLockPinDialog
 import com.example.ui.components.FavoritesScreen
@@ -76,8 +75,6 @@ import com.example.ui.screens.SupportScreen
 import com.example.ui.screens.TasksScreen
 import com.example.ui.screens.RewardScreen
 import com.example.ui.screens.TimeTableScreen
-import com.example.ui.theme.LauncherTheme
-import com.example.ui.theme.isRainbowTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
@@ -91,11 +88,10 @@ fun MainScreen(
     val coroutineScope = rememberCoroutineScope()
     val undoMessage by viewModel.undoMessage.collectAsState()
 
-    // Keep auto night mode and the per-hour / per-day theme rotation in step with the clock.
+    // Keep auto night mode and the per-hour / per-day wallpaper rotation in step with the clock.
     LaunchedEffect(Unit) {
         while (true) {
             viewModel.refreshAutoNightMode()
-            viewModel.refreshAutoTheme()
             viewModel.refreshAutoWallpaper()
             viewModel.refreshBadgeListenerState()
             // Low Battery Mode (v1.36.0): the minute tick catches the
@@ -126,9 +122,8 @@ fun MainScreen(
     val alerts by viewModel.alerts.collectAsState()
     val tasks by viewModel.tasks.collectAsState()
 
-    // Themes
-    val themeKey by viewModel.themeKey.collectAsState()
-    val autoThemeMode by viewModel.autoThemeMode.collectAsState()
+    // v1.37.0 (§30): no fixed themes — colours follow the wallpaper.
+    val wallpaperShades by viewModel.wallpaperThemeShades.collectAsState()
     val autoWallpaperMode by viewModel.autoWallpaperMode.collectAsState()
     val showAutoAnimations by viewModel.showAutoAnimations.collectAsState()
     val showStudyDue by viewModel.showStudyDue.collectAsState()
@@ -199,7 +194,7 @@ fun MainScreen(
     val nightStart by viewModel.nightStartMinutes.collectAsState()
     val nightEnd by viewModel.nightEndMinutes.collectAsState()
 
-    // Theme animations (v1.14.0): lighter Diwali effects, OFF by default.
+    // Animations (v1.14.0): lighter Diwali effects, OFF by default.
     val diwaliAnimationsEnabled by viewModel.diwaliAnimationsEnabled.collectAsState()
     val powerSaveMode by viewModel.isPowerSaveMode.collectAsState()
 
@@ -251,12 +246,9 @@ fun MainScreen(
         showRechargeManager || showExpenseManager || showLowBattery ||
         unlockedReward != null
 
-    val currentTheme = LauncherTheme.fromKey(themeKey)
-    val rainbow = isRainbowTheme(currentTheme)
-
     // v1.34.0: the image wallpaper — light AND dark mode both (Android
-    // jaisa: photo wallpaper hamesha dikhta hai). It wins over the
-    // rainbow wash. (v1.34.1: CSS wallpapers are gone.)
+    // jaisa: photo wallpaper hamesha dikhta hai). Since v1.37.0 its
+    // colours are also the theme. (v1.34.1: CSS wallpapers are gone.)
     val imageWallpaper = ImageWallpapers.resolve(imageWallpaperSelection)
 
     // v1.35.0: wallpaper behind the Favorites bar and the status bar too —
@@ -264,10 +256,11 @@ fun MainScreen(
     // No wallpaper: everything stays solid, exactly as before.
     val hasImageWallpaper = imageWallpaper !is ImageWallpaperSource.None
 
-    // An animation shows only on the Home page, only with its own theme active, only
-    // when its toggle is on, and never while Battery Saver is on.
+    // An animation shows only on the Home page, only when its toggle
+    // is on, and never while Battery Saver is on. (Theme-free since
+    // v1.37.0 — fixed themes are gone.)
     val onHomePage = pagerState.currentPage == 1
-    val showDiwaliAnimations = onHomePage && rainbow && diwaliAnimationsEnabled && !powerSaveMode
+    val showDiwaliAnimations = onHomePage && diwaliAnimationsEnabled && !powerSaveMode
 
     // Back handling: when not on Center Home page (page 1), pressing Back scrolls back to Home page
     BackHandler(
@@ -330,20 +323,17 @@ fun MainScreen(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
         ) {
-            // v1.34.0: the image wallpaper sits behind everything — it wins
-            // over the rainbow wash, and shows in light mode too. (v1.35.0:
-            // it is drawn here now, outside the padded Box, so it also
-            // reaches behind the status bar; only the rainbow wash used
-            // to share this spot with it.)
-            // Rainbow theme: a soft rainbow wash behind everything.
+            // v1.34.0: the image wallpaper sits behind everything and
+            // shows in light mode too. (v1.35.0: it is drawn here now,
+            // outside the padded Box, so it also reaches behind the
+            // status bar. v1.37.0: no fixed themes, no rainbow wash —
+            // no wallpaper means the neutral theme background.)
             if (hasImageWallpaper) {
                 ImageWallpaperBackground(
                     source = imageWallpaper,
                     isDarkTheme = isDarkTheme,
                     downloadedDir = DownloadedWallpapers.dir(context)
                 )
-            } else if (rainbow) {
-                RainbowBackground(dark = isDarkTheme)
             }
 
             Box(
@@ -902,13 +892,14 @@ fun MainScreen(
         )
     }
 
-    // Themes Sheet: palettes and night mode only. The schedules live on their own
+    // Themes Sheet: wallpaper colours and night mode only (fixed
+    // themes gone, v1.37.0). The schedules live on their own
     // screen (Settings > Automatics).
     if (showThemesSheet) {
         ThemesSheet(
-            currentTheme = currentTheme,
+            wallpaperShades = wallpaperShades,
+            hasWallpaper = hasImageWallpaper,
             isDarkTheme = isDarkTheme,
-            onSelectTheme = { viewModel.setTheme(it.key) },
             onToggleNightMode = { viewModel.setNightMode(it) },
             onOpenAutoAnimations = {
                 viewModel.setShowThemesSheet(false)
@@ -928,16 +919,14 @@ fun MainScreen(
         )
     }
 
-    // Automatics (auto night mode, auto theme change, theme animations)
+    // Automatics (auto night mode, auto wallpaper change, animations)
     if (showAutoAnimations) {
         AutoAnimationsScreen(
             autoNightEnabled = autoNight,
             nightStartMinutes = nightStart,
             nightEndMinutes = nightEnd,
-            autoThemeMode = autoThemeMode,
             onToggleAutoNight = { viewModel.setAutoNightMode(it) },
             onSetNightWindow = { s, e -> viewModel.setNightWindow(s, e) },
-            onSetAutoThemeMode = { viewModel.setAutoThemeMode(it) },
             autoWallpaperMode = autoWallpaperMode,
             onSetAutoWallpaperMode = { viewModel.setAutoWallpaperMode(it) },
             diwaliAnimationsEnabled = diwaliAnimationsEnabled,

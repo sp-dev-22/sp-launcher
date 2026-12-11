@@ -6,7 +6,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -30,38 +29,14 @@ private val GOLD = Color(0xFFFFC107)
 private val PALE_GOLD = Color(0xFFFFF59D)
 
 /**
- * A soft, static rainbow wash used behind the app when the Rainbow theme is on.
- *
- * This draws once and never moves.
- */
-@Composable
-fun RainbowBackground(modifier: Modifier = Modifier, dark: Boolean = false) {
-    val top = if (dark) Color(0xFF1A0F14) else Color(0xFFFFF8E1)
-    val bottom = if (dark) Color(0xFF12061A) else Color(0xFFFFEFF6)
-    val brush = Brush.verticalGradient(
-        listOf(
-            top,
-            Color(0x33FF5252),
-            Color(0x33FFC107),
-            Color(0x3300E5FF),
-            Color(0x3369F0AE),
-            bottom
-        )
-    )
-    Canvas(modifier = modifier.fillMaxSize()) {
-        drawRect(brush = brush)
-    }
-}
-
-/**
  * The lighter Diwali animation layer (v1.14.0).
  *
  * The v1.11.3/v1.11.4 effects are back — Lamps, Firecrackers, Rangoli, Rockets and
  * Twinkling Stars — but cut down: roughly half the particles of the old engine, one
  * shared 30fps clock instead of a per-frame loop, and only five effects (no Chakri,
  * no Sky Lanterns, no Petals). The layer is mounted only on the Home screen, only
- * while the Rainbow theme is active, only when its toggle is on, and never while
- * Battery Saver is on — all of that is decided by the caller, not here. The canvas
+ * when its toggle is on, and never while Battery Saver is on — all of
+ * that is decided by the caller, not here (theme-free since v1.37.0). The canvas
  * takes no pointer input, so it never blocks a tap.
  */
 @Composable

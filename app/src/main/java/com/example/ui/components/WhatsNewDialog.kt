@@ -42,7 +42,7 @@ fun WhatsNewDialog(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                WHAT_S_NEW_1_36_0.forEach { line ->
+                WHAT_S_NEW_1_37_0.forEach { line ->
                     Text("- $line", fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -65,6 +65,13 @@ fun WhatsNewDialog(
         }
     )
 }
+
+private val WHAT_S_NEW_1_37_0 = listOf(
+    "Fixed themes are gone: the launcher colours now come from your wallpaper — Dark, Lite and Lighter are read from the current wallpaper, so change the wallpaper (by hand or Auto Change) and the whole launcher re-colours itself. No wallpaper means neutral colours",
+    "The three colour roles now truly run the whole launcher: backgrounds, cards, buttons and text all derive from Dark / Lite / Lighter, in Day and Night Mode both — no more colours that belong to no theme",
+    "Old backups settle in safely: a backup from a fixed-theme version restores without crashing — its old theme setting is skipped and its wallpaper becomes the colours",
+    "Auto Change Theme is gone with the fixed themes; Auto Change Wallpaper does that job now, colours included. Diwali animations stay, now independent of any theme, and Low Battery Mode restores your wallpaper colours when it ends"
+)
 
 private val WHAT_S_NEW_1_36_0 = listOf(
     "App shortcuts scroll now: long-press an app like WhatsApp and every shortcut is reachable — the popup scrolls and never grows past 75% of the screen",

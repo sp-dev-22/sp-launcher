@@ -67,6 +67,8 @@ import com.example.util.BackupSupport
 import com.example.util.CardFileParser
 import com.example.util.DownloadedWallpapers
 import com.example.util.WallpaperBackup
+import com.example.ui.theme.ThemeShades
+import com.example.ui.theme.WallpaperThemeColors
 import com.example.util.GoalProgress
 import com.example.util.ShareApp
 import com.example.util.TimeTablePlanner
@@ -128,10 +130,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val isNightMode = preferences.isNightMode
     val favorites = preferences.favorites
     val groups = preferences.groups
-    val autoThemeMode = preferences.autoThemeMode
-
-    // Theme animations (v1.14.0): lighter Diwali effects, OFF by default.
-    // (The Winter effects left with the Winter theme in v1.15.0.)
+    // Animations (v1.14.0): lighter Diwali effects, OFF by default.
+    // Home only; theme-free since v1.37.0 (fixed themes gone).
     val diwaliAnimationsEnabled = preferences.diwaliAnimations
 
     fun setDiwaliAnimationsEnabled(enabled: Boolean) = preferences.setDiwaliAnimations(enabled)
@@ -385,8 +385,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val showAlerts = preferences.showAlerts
     val showTasks = preferences.showTasks
     val showStudyDue = preferences.showStudyDue
-    val themeKey = preferences.themeKey
-
     // v1.33.0: the cleanup note (what the upgrade removed — shown in the
     // What's New popup).
     val cleanupNote = preferences.cleanupNote
@@ -394,6 +392,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     // v1.34.0: image wallpapers (Settings > Wallpapers) — the only
     // wallpaper system since v1.34.1 (CSS wallpapers are gone).
     val imageWallpaperSelection = preferences.imageWallpaperSelection
+
+    // v1.37.0 (§30): the three colour roles read from the current
+    // wallpaper — fixed themes are gone, these ARE the theme. Null
+    // while no wallpaper is applied (neutral colours). Recomputed on
+    // IO whenever the selection changes: manual apply, Auto Change,
+    // Low Battery off/restore and backup restore all flow through the
+    // selection, so one collector in init covers every path.
+    private val _wallpaperThemeShades = MutableStateFlow<ThemeShades?>(null)
+    val wallpaperThemeShades: StateFlow<ThemeShades?> = _wallpaperThemeShades.asStateFlow()
 
     /**
      * Picks an image wallpaper ("" = none, "downloaded:<filename>" or
@@ -772,6 +779,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 }
             }
         }
+        // v1.37.0 (§30): keep the wallpaper colour roles in step with
+        // the applied wallpaper, whatever changed it.
+        viewModelScope.launch {
+            preferences.imageWallpaperSelection.collect { selection ->
+                _wallpaperThemeShades.value = withContext(Dispatchers.IO) {
+                    WallpaperThemeColors.shadesForSelection(getApplication(), selection)
+                }
+            }
+        }
         // Re-arm any pending Alerts and Study Manager reminders on launch.
         rescheduleAlertReminders()
         rescheduleStudyReminders()
@@ -944,10 +960,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         preferences.setShowStudyDue(enabled)
     }
 
-    fun setTheme(key: String) {
-        preferences.setTheme(key)
-    }
-
     /** True when the favourites bar still has a free slot. */
     fun canAddFavorite(): Boolean = preferences.canAddFavorite()
 
@@ -1025,57 +1037,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun setGroupPackages(groupId: String, packages: List<String>) =
         preferences.setGroupPackages(groupId, packages)
 
-    // ---- Theme rotation ----
-
-    fun setAutoThemeMode(mode: String) {
-        preferences.setAutoThemeMode(mode)
-        // Switching rotation on steps to the next palette straight away, so the change is
-        // visible at once — the old clock-based pick landed on the same theme every time
-        // it was switched on at the same time of day.
-        if (mode != "off") advanceAutoTheme()
-    }
-
-    /**
-     * Steps the palette forward once an hour or once a day, depending on the chosen mode.
-     * Does nothing when rotation is off. Every palette takes part, Rainbow included
-     * (v1.14.0 — Rainbow used to be left out; Winter merged into Ocean in v1.15.0).
-     *
-     * The step is measured from the last actual change, not read off the clock: the
-     * pre-v1.11.5 version picked palette[hour % size] / palette[day-of-year % size], so
-     * switching the feature on at the same time of day always set the same theme.
-     */
-    fun refreshAutoTheme() {
-        val mode = preferences.autoThemeMode.value
-        if (mode == "off") return
-        val intervalMillis = if (mode == "hour") 3_600_000L else 86_400_000L
-        val last = preferences.lastAutoThemeMillis()
-        if (last == 0L) {
-            preferences.setLastAutoThemeMillis(System.currentTimeMillis())
-            return
-        }
-        if (System.currentTimeMillis() - last >= intervalMillis) advanceAutoTheme()
-    }
-
-        /** Moves to the palette entry after the current theme, and stamps the change. */
-    private fun advanceAutoTheme() {
-        val palette = ROTATING_THEMES
-        val index = palette.indexOf(preferences.themeKey.value)
-        // A theme outside the rotation restarts from the top (no theme is outside it now,
-        // but the guard stays so a future palette cannot stall the rotation).
-        val next = palette[(index + 1) % palette.size]
-        preferences.setTheme(next)
-        preferences.setLastAutoThemeMillis(System.currentTimeMillis())
-    }
-
-    // ---- Wallpaper rotation (v1.34.1) — mirrors the theme rotation above,
-    // but on its own clock (user chose "Alag se"). Default off. ----
+    // ---- Wallpaper rotation (v1.34.1) — on its own clock
+    // (user chose "Alag se"). Default off. Each step also re-colours
+    // the launcher from the new wallpaper (v1.37.0, §30). ----
 
     val autoWallpaperMode = preferences.autoWallpaperMode
 
     fun setAutoWallpaperMode(mode: String) {
         preferences.setAutoWallpaperMode(mode)
         // Switching rotation on steps to the next wallpaper straight away, so the change is
-        // visible at once — same reason as the theme rotation.
+        // visible at once.
         if (mode != "off") advanceAutoWallpaper()
     }
 
@@ -1088,7 +1059,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
      * is a safe no-op: the current wallpaper is left alone, never a missing file.
      *
      * The step is measured from the last actual change, not read off the clock — same
-     * as refreshAutoTheme.
+     * as the old theme rotation did.
      */
     fun refreshAutoWallpaper() {
         val mode = preferences.autoWallpaperMode.value
@@ -1112,7 +1083,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         if (pool.size <= 1) return
         val index = pool.indexOf(preferences.imageWallpaperSelection.value)
         // A selection outside the pool (none, or a gallery pick) restarts from the top —
-        // same guard as the theme rotation, so a manual pick cannot stall the rotation.
+        // same guard as before, so a manual pick cannot stall the rotation.
         val next = pool[(index + 1) % pool.size]
         preferences.setImageWallpaperSelection(next)
         preferences.setLastAutoWallpaperMillis(System.currentTimeMillis())
@@ -2477,14 +2448,5 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             "focus" to "com.example.FocusAlias"
         )
 
-        /**
-         * The palettes auto-rotation walks through, in order. Every palette takes part:
-         * Rainbow joined in v1.14.0 (it used to be left out as a hand-picked choice),
-         * and Winter left again in v1.15.0 (merged into Ocean).
-         */
-        private val ROTATING_THEMES = listOf(
-            "default", "pink", "green", "saffron", "seattle", "ocean", "lavender",
-            "diwali"
-        )
     }
 }

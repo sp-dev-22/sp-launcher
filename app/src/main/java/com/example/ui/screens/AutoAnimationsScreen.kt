@@ -49,10 +49,8 @@ fun AutoAnimationsScreen(
     autoNightEnabled: Boolean,
     nightStartMinutes: Int,
     nightEndMinutes: Int,
-    autoThemeMode: String,
     onToggleAutoNight: (Boolean) -> Unit,
     onSetNightWindow: (Int, Int) -> Unit,
-    onSetAutoThemeMode: (String) -> Unit,
     autoWallpaperMode: String,
     onSetAutoWallpaperMode: (String) -> Unit,
     diwaliAnimationsEnabled: Boolean = false,
@@ -111,26 +109,9 @@ fun AutoAnimationsScreen(
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
 
-            // ---- Auto theme change ----
-            SectionTitle("AUTO CHANGE THEME")
-
-            Text(
-                text = "Steps through every palette one at a time, Rainbow included.",
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OptionChip("Off", autoThemeMode == "off") { onSetAutoThemeMode("off") }
-                OptionChip("Every 1 hour", autoThemeMode == "hour") { onSetAutoThemeMode("hour") }
-                OptionChip("Every 1 day", autoThemeMode == "day") { onSetAutoThemeMode("day") }
-            }
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
-
             // ---- Auto wallpaper change (v1.34.1) ----
-            // Same Off / hour / day choice as the theme, but on its own clock
-            // (user chose "Alag se"). Steps through the website downloads
+            // Off / hour / day on its own clock (user chose "Alag se").
+            // Steps through the website downloads
             // saved in the launcher, in order — gallery picks never rotate
             // (FINAL pool decision, 2026-12-04 15:55 IST). v1.34.2: the
             // bundled pre-sets are gone, so they are out of the pool too;
@@ -152,12 +133,12 @@ fun AutoAnimationsScreen(
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
 
-            // ---- Theme animations (v1.14.0, lighter, OFF by default) ----
-            SectionTitle("THEME ANIMATIONS")
+            // ---- Animations (v1.14.0, lighter, OFF by default; theme-free since v1.37.0) ----
+            SectionTitle("ANIMATIONS")
 
             Text(
-                text = "Light effects on the Home screen only, and only while their own theme " +
-                    "is active. They pause automatically when Battery Saver is on.",
+                text = "Light effects on the Home screen only. They pause " +
+                    "automatically when Battery Saver is on.",
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
             )
@@ -165,7 +146,7 @@ fun AutoAnimationsScreen(
 
             SwitchRow(
                 title = "Diwali animations",
-                subtitle = "Lamps, rockets and stars — only with the Rainbow theme",
+                subtitle = "Lamps, rockets and stars on the Home screen",
                 checked = diwaliAnimationsEnabled,
                 onCheckedChange = onToggleDiwaliAnimations,
                 testTag = "diwali_animations_switch"

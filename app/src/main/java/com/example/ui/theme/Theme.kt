@@ -6,370 +6,213 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 
 /**
- * One theme's three shades (v1.33.0): Dark is the deep base (backgrounds),
- * Lite the mid shade (surfaces/containers) and Lighter the accent shade
- * (primary/highlights). Changing the theme changes the colours and the
- * text colour together, across the whole launcher (Home, drawer, Apps
- * tab, Settings, cards, Favorites).
+ * The launcher's three colour roles (v1.33.0, made real in v1.37.0):
+ * Dark is the deep base (backgrounds), Lite the mid shade
+ * (surfaces/containers) and Lighter the accent shade
+ * (primary/highlights).
+ *
+ * v1.37.0 (§30): fixed themes are GONE. There is no palette to pick —
+ * the three roles are read from the current wallpaper's colours (see
+ * WallpaperThemeColors), so the whole launcher re-colours itself
+ * whenever the wallpaper changes, by hand or Auto Change, and never
+ * sits on one fixed palette long enough to bore. With no wallpaper
+ * applied the roles are [NEUTRAL_SHADES]. [colorSchemeFromShades]
+ * derives the whole light and dark Material scheme from these three
+ * roles — every role Material asks for — so the picker dots, the
+ * screens and the text colours always agree, instead of the old
+ * fixed themes whose hand-written schemes only roughly matched their
+ * shades and let unset roles fall back to baseline purple.
  */
 data class ThemeShades(val dark: Color, val lite: Color, val lighter: Color)
 
-/** The selectable colour palettes offered under Settings > Themes. */
-enum class LauncherTheme(
-    val key: String,
-    val label: String,
-    /** The theme's three shades — Dark, Lite, Lighter (deeper than before). */
-    val shades: ThemeShades
-) {
-    DEFAULT(
-        "default", "Default",
-        ThemeShades(Color(0xFF0B0B0D), Color(0xFF232327), Color(0xFF3A3A41))
-    ),
-    PINK(
-        "pink", "Pink",
-        ThemeShades(Color(0xFF140A10), Color(0xFF4A1529), Color(0xFFF48FB1))
-    ),
-    GREEN(
-        "green", "Green",
-        ThemeShades(Color(0xFF0A100C), Color(0xFF14301B), Color(0xFF81C784))
-    ),
-    SAFFRON(
-        "saffron", "Orange",
-        ThemeShades(Color(0xFF140D04), Color(0xFF5A3400), Color(0xFFFFB74D))
-    ),
-    SEATTLE(
-        "seattle", "Grey",
-        ThemeShades(Color(0xFF0A0E10), Color(0xFF22333C), Color(0xFFB0BEC5))
-    ),
-    OCEAN(
-        "ocean", "Ocean",
-        ThemeShades(Color(0xFF060D11), Color(0xFF0A3D55), Color(0xFF4FC3F7))
-    ),
-    LAVENDER(
-        "lavender", "Lavender",
-        ThemeShades(Color(0xFF0E0A14), Color(0xFF3D2560), Color(0xFFC3A9E8))
-    ),
+/** The roles with no wallpaper applied — plain neutral, never broken. */
+val NEUTRAL_SHADES = ThemeShades(Color(0xFF0B0B0D), Color(0xFF232327), Color(0xFF3A3A41))
 
-    /** The rainbow palette. Its stored key stays "diwali" from the Diwali edition, so
-     *  existing installs keep the theme they had saved. */
-    RAINBOW(
-        "diwali", "Rainbow",
-        ThemeShades(Color(0xFF120A0F), Color(0xFF5C1A3D), Color(0xFFFF80AB))
-    );
+/**
+ * Derives a complete light or dark [ColorScheme] from the three roles.
+ * Every role Material asks for is set from Dark / Lite / Lighter (with
+ * hue-shifted siblings for secondary/tertiary), so nothing falls back
+ * to a baseline colour that belongs to no theme. Lightness is
+ * normalised per role — a too-dark Lighter (Default's grey) is lifted
+ * for dark-mode primary instead of disappearing into the background,
+ * and darkened for light-mode primary so white text stays readable.
+ */
+fun colorSchemeFromShades(shades: ThemeShades?, dark: Boolean): ColorScheme {
+    val shades = shades ?: NEUTRAL_SHADES
+    val hue = shades.lighter.hslHue()
+    val sat = shades.lighter.hslSaturation()
+    // A near-grey accent (Default, a grey wallpaper) stays grey; a real
+    // colour keeps enough saturation to read as that colour everywhere.
+    val accentSat = if (sat < 0.08f) sat else max(sat, 0.45f)
 
-    companion object {
-        /**
-         * Resolves a stored theme key. The Winter palette (v1.14.0) was merged into
-         * Ocean in v1.15.0 — the two looked all but identical — so a saved "winter"
-         * key becomes Ocean rather than falling back to Default.
-         */
-        fun fromKey(key: String?): LauncherTheme {
-            if (key == "winter") return OCEAN
-            return entries.firstOrNull { it.key == key } ?: DEFAULT
-        }
+    fun tone(lightness: Float, saturation: Float = accentSat, hueShift: Float = 0f): Color =
+        hslColor(hue + hueShift, saturation, lightness)
+
+    return if (dark) {
+        val background = shades.dark.withLightnessAtMost(0.09f)
+        val lite = shades.lite.withLightnessIn(0.15f, 0.30f)
+        val primary = tone(max(shades.lighter.hslLightness(), 0.68f))
+        darkColorScheme(
+            primary = primary,
+            onPrimary = background,
+            primaryContainer = lite,
+            onPrimaryContainer = tone(0.88f, accentSat * 0.7f),
+            inversePrimary = tone(0.38f),
+            secondary = tone(0.72f, accentSat * 0.75f, hueShift = 40f),
+            onSecondary = background,
+            secondaryContainer = tone(0.22f, accentSat * 0.6f, hueShift = 40f),
+            onSecondaryContainer = tone(0.88f, accentSat * 0.6f, hueShift = 40f),
+            tertiary = tone(0.72f, accentSat * 0.75f, hueShift = -40f),
+            onTertiary = background,
+            tertiaryContainer = tone(0.22f, accentSat * 0.6f, hueShift = -40f),
+            onTertiaryContainer = tone(0.88f, accentSat * 0.6f, hueShift = -40f),
+            background = background,
+            onBackground = tone(0.90f, accentSat * 0.35f),
+            surface = blend(background, lite, 0.35f),
+            onSurface = tone(0.90f, accentSat * 0.35f),
+            surfaceVariant = lite,
+            onSurfaceVariant = tone(0.78f, accentSat * 0.4f),
+            surfaceTint = primary,
+            inverseSurface = tone(0.88f, accentSat * 0.4f),
+            inverseOnSurface = background,
+            error = Color(0xFFFFB4AB),
+            onError = Color(0xFF690005),
+            errorContainer = Color(0xFF93000A),
+            onErrorContainer = Color(0xFFFFDAD6),
+            outline = blend(lite, primary, 0.35f),
+            outlineVariant = blend(background, lite, 0.6f),
+            scrim = Color.Black,
+            surfaceBright = blend(lite, primary, 0.18f),
+            surfaceDim = background,
+            surfaceContainerLowest = background,
+            surfaceContainerLow = blend(background, lite, 0.25f),
+            surfaceContainer = blend(background, lite, 0.45f),
+            surfaceContainerHigh = blend(background, lite, 0.65f),
+            surfaceContainerHighest = lite
+        )
+    } else {
+        val primary = tone(0.36f)
+        val onSurface = tone(0.12f, accentSat * 0.5f)
+        lightColorScheme(
+            primary = primary,
+            onPrimary = Color.White,
+            primaryContainer = tone(0.88f, accentSat * 0.75f),
+            onPrimaryContainer = tone(0.18f),
+            inversePrimary = tone(0.72f),
+            secondary = tone(0.40f, accentSat * 0.8f, hueShift = 40f),
+            onSecondary = Color.White,
+            secondaryContainer = tone(0.90f, accentSat * 0.65f, hueShift = 40f),
+            onSecondaryContainer = tone(0.18f, accentSat * 0.8f, hueShift = 40f),
+            tertiary = tone(0.40f, accentSat * 0.8f, hueShift = -40f),
+            onTertiary = Color.White,
+            tertiaryContainer = tone(0.90f, accentSat * 0.65f, hueShift = -40f),
+            onTertiaryContainer = tone(0.18f, accentSat * 0.8f, hueShift = -40f),
+            background = tone(0.96f, accentSat * 0.45f),
+            onBackground = onSurface,
+            surface = tone(0.99f, accentSat * 0.3f),
+            onSurface = onSurface,
+            surfaceVariant = tone(0.90f, accentSat * 0.6f),
+            onSurfaceVariant = tone(0.32f, accentSat * 0.45f),
+            surfaceTint = primary,
+            inverseSurface = tone(0.16f, accentSat * 0.5f),
+            inverseOnSurface = tone(0.94f, accentSat * 0.4f),
+            error = Color(0xFFBA1A1A),
+            onError = Color.White,
+            errorContainer = Color(0xFFFFDAD6),
+            onErrorContainer = Color(0xFF410002),
+            outline = tone(0.68f, accentSat * 0.45f),
+            outlineVariant = tone(0.84f, accentSat * 0.5f),
+            scrim = Color.Black,
+            surfaceBright = tone(0.99f, accentSat * 0.3f),
+            surfaceDim = tone(0.90f, accentSat * 0.5f),
+            surfaceContainerLowest = Color.White,
+            surfaceContainerLow = tone(0.97f, accentSat * 0.4f),
+            surfaceContainer = tone(0.95f, accentSat * 0.45f),
+            surfaceContainerHigh = tone(0.92f, accentSat * 0.5f),
+            surfaceContainerHighest = tone(0.90f, accentSat * 0.55f)
+        )
     }
 }
-
-private val DefaultLight = lightColorScheme(
-    primary = Color(0xFF1E1E1E),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFEAE0D8),
-    onPrimaryContainer = Color(0xFF1C1B1F),
-    background = Color(0xFFF5EFEB),
-    onBackground = Color(0xFF1A1A1A),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF1A1A1A),
-    surfaceVariant = Color(0xFFEDE3DC),
-    onSurfaceVariant = Color(0xFF49454E),
-    outline = Color(0xFFD8D2CC),
-    error = Color(0xFFBA1A1A),
-    onError = Color.White
-)
-
-private val DefaultDark = darkColorScheme(
-    primary = Color(0xFFE4E1E6),
-    onPrimary = Color(0xFF1B1B1F),
-    primaryContainer = Color(0xFF3A3A41),
-    onPrimaryContainer = Color(0xFFE4E1E6),
-    background = Color(0xFF0B0B0D),
-    onBackground = Color(0xFFEAEAEA),
-    surface = Color(0xFF17171B),
-    onSurface = Color(0xFFEAEAEA),
-    surfaceVariant = Color(0xFF232327),
-    onSurfaceVariant = Color(0xFFC7C5D0),
-    outline = Color(0xFF2E2E33),
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005)
-)
-
-private val PinkLight = lightColorScheme(
-    primary = Color(0xFFC2185B),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFF8D3DE),
-    onPrimaryContainer = Color(0xFF3E001D),
-    background = Color(0xFFFDEEF3),
-    onBackground = Color(0xFF2A1A20),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF2A1A20),
-    surfaceVariant = Color(0xFFF8D3DE),
-    onSurfaceVariant = Color(0xFF5A3B45),
-    outline = Color(0xFFDFB6C3),
-    error = Color(0xFFBA1A1A),
-    onError = Color.White
-)
-
-private val PinkDark = darkColorScheme(
-    primary = Color(0xFFF48FB1),
-    onPrimary = Color(0xFF4A0026),
-    primaryContainer = Color(0xFF4A1529),
-    onPrimaryContainer = Color(0xFFFFD9E2),
-    background = Color(0xFF140A10),
-    onBackground = Color(0xFFF0DDE4),
-    surface = Color(0xFF1D0D13),
-    onSurface = Color(0xFFF0DDE4),
-    surfaceVariant = Color(0xFF3A1424),
-    onSurfaceVariant = Color(0xFFD8BEC6),
-    outline = Color(0xFF3D2830),
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005)
-)
-
-private val GreenLight = lightColorScheme(
-    primary = Color(0xFF2E7D32),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFD2E6D3),
-    onPrimaryContainer = Color(0xFF0A2E10),
-    background = Color(0xFFECF3EC),
-    onBackground = Color(0xFF1A241B),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF1A241B),
-    surfaceVariant = Color(0xFFD2E6D3),
-    onSurfaceVariant = Color(0xFF3F4A40),
-    outline = Color(0xFFB7CDB8),
-    error = Color(0xFFBA1A1A),
-    onError = Color.White
-)
-
-private val GreenDark = darkColorScheme(
-    primary = Color(0xFF81C784),
-    onPrimary = Color(0xFF0A3810),
-    primaryContainer = Color(0xFF1C4A22),
-    onPrimaryContainer = Color(0xFFA5D6A7),
-    background = Color(0xFF0A100C),
-    onBackground = Color(0xFFDCE8DD),
-    surface = Color(0xFF0F1A11),
-    onSurface = Color(0xFFDCE8DD),
-    surfaceVariant = Color(0xFF14301B),
-    onSurfaceVariant = Color(0xFFC0CCC1),
-    outline = Color(0xFF2E3B30),
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005)
-)
-
-private val SaffronLight = lightColorScheme(
-    primary = Color(0xFFE65100),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFFADFB8),
-    onPrimaryContainer = Color(0xFF3D1A00),
-    background = Color(0xFFFDF1E2),
-    onBackground = Color(0xFF2A1E12),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF2A1E12),
-    surfaceVariant = Color(0xFFFADFB8),
-    onSurfaceVariant = Color(0xFF5A4433),
-    outline = Color(0xFFDCC5A8),
-    error = Color(0xFFBA1A1A),
-    onError = Color.White
-)
-
-private val SaffronDark = darkColorScheme(
-    primary = Color(0xFFFFB74D),
-    onPrimary = Color(0xFF4A2800),
-    primaryContainer = Color(0xFF5A3400),
-    onPrimaryContainer = Color(0xFFFFDDB3),
-    background = Color(0xFF140D04),
-    onBackground = Color(0xFFF0E2D0),
-    surface = Color(0xFF1D1309),
-    onSurface = Color(0xFFF0E2D0),
-    surfaceVariant = Color(0xFF3D2A10),
-    onSurfaceVariant = Color(0xFFD6C4AE),
-    outline = Color(0xFF3A2E1E),
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005)
-)
-
-private val SeattleLight = lightColorScheme(
-    primary = Color(0xFF37474F),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFD3DCE1),
-    onPrimaryContainer = Color(0xFF12191D),
-    background = Color(0xFFE9EEF1),
-    onBackground = Color(0xFF191C1E),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF191C1E),
-    surfaceVariant = Color(0xFFD3DCE1),
-    onSurfaceVariant = Color(0xFF40484C),
-    outline = Color(0xFFBCC7CD),
-    error = Color(0xFFBA1A1A),
-    onError = Color.White
-)
-
-private val SeattleDark = darkColorScheme(
-    primary = Color(0xFFB0BEC5),
-    onPrimary = Color(0xFF1B2A32),
-    primaryContainer = Color(0xFF2A3F47),
-    onPrimaryContainer = Color(0xFFCCD9E0),
-    background = Color(0xFF0A0E10),
-    onBackground = Color(0xFFDEE3E6),
-    surface = Color(0xFF12181B),
-    onSurface = Color(0xFFDEE3E6),
-    surfaceVariant = Color(0xFF22333C),
-    onSurfaceVariant = Color(0xFFBEC7CC),
-    outline = Color(0xFF2E383D),
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005)
-)
-
-private val OceanLight = lightColorScheme(
-    primary = Color(0xFF0277BD),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFCDE4F0),
-    onPrimaryContainer = Color(0xFF00263A),
-    background = Color(0xFFE8F2F8),
-    onBackground = Color(0xFF12222B),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF12222B),
-    surfaceVariant = Color(0xFFCDE4F0),
-    onSurfaceVariant = Color(0xFF3A4A52),
-    outline = Color(0xFFB3CBD8),
-    error = Color(0xFFBA1A1A),
-    onError = Color.White
-)
-
-private val OceanDark = darkColorScheme(
-    primary = Color(0xFF4FC3F7),
-    onPrimary = Color(0xFF00344E),
-    primaryContainer = Color(0xFF0A3D55),
-    onPrimaryContainer = Color(0xFFB3E5FC),
-    background = Color(0xFF060D11),
-    onBackground = Color(0xFFD6E6EE),
-    surface = Color(0xFF0A161C),
-    onSurface = Color(0xFFD6E6EE),
-    surfaceVariant = Color(0xFF0E2A38),
-    onSurfaceVariant = Color(0xFFB8CAD3),
-    outline = Color(0xFF24363F),
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005)
-)
-
-private val LavenderLight = lightColorScheme(
-    primary = Color(0xFF6A4C93),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFDFD2EE),
-    onPrimaryContainer = Color(0xFF22103A),
-    background = Color(0xFFF1EBF8),
-    onBackground = Color(0xFF1E1826),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF1E1826),
-    surfaceVariant = Color(0xFFDFD2EE),
-    onSurfaceVariant = Color(0xFF4A4256),
-    outline = Color(0xFFC6B8DC),
-    error = Color(0xFFBA1A1A),
-    onError = Color.White
-)
-
-private val LavenderDark = darkColorScheme(
-    primary = Color(0xFFC3A9E8),
-    onPrimary = Color(0xFF33195A),
-    primaryContainer = Color(0xFF3D2560),
-    onPrimaryContainer = Color(0xFFEADDFF),
-    background = Color(0xFF0E0A14),
-    onBackground = Color(0xFFE8DEF2),
-    surface = Color(0xFF16101E),
-    onSurface = Color(0xFFE8DEF2),
-    surfaceVariant = Color(0xFF2A1E3D),
-    onSurfaceVariant = Color(0xFFCFC3DC),
-    outline = Color(0xFF352D42),
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005)
-)
-
-private val RainbowLight = lightColorScheme(
-    primary = Color(0xFFD81B60),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFFFD18A),
-    onPrimaryContainer = Color(0xFF4A2500),
-    secondary = Color(0xFF7B1FA2),
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFF3E5F5),
-    onSecondaryContainer = Color(0xFF31103D),
-    tertiary = Color(0xFF00796B),
-    onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFB2DFDB),
-    onTertiaryContainer = Color(0xFF00251F),
-    background = Color(0xFFFDEFC9),
-    onBackground = Color(0xFF2A1A10),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF2A1A10),
-    surfaceVariant = Color(0xFFFFE9BE),
-    onSurfaceVariant = Color(0xFF5C4632),
-    outline = Color(0xFFF5B85C),
-    error = Color(0xFFBA1A1A),
-    onError = Color.White
-)
-
-private val RainbowDark = darkColorScheme(
-    primary = Color(0xFFFF80AB),
-    onPrimary = Color(0xFF4A0026),
-    primaryContainer = Color(0xFF5C1A3D),
-    onPrimaryContainer = Color(0xFFFFD9E4),
-    secondary = Color(0xFFE1BEE7),
-    onSecondary = Color(0xFF3A1245),
-    secondaryContainer = Color(0xFF4A2058),
-    onSecondaryContainer = Color(0xFFF3E5F5),
-    tertiary = Color(0xFF80CBC4),
-    onTertiary = Color(0xFF00332C),
-    tertiaryContainer = Color(0xFF00504A),
-    onTertiaryContainer = Color(0xFFB2DFDB),
-    background = Color(0xFF120A0F),
-    onBackground = Color(0xFFFFE9D6),
-    surface = Color(0xFF1A0E14),
-    onSurface = Color(0xFFFFE9D6),
-    surfaceVariant = Color(0xFF2E1622),
-    onSurfaceVariant = Color(0xFFE6C9B8),
-    outline = Color(0xFF4A3325),
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005)
-)
-
-/** True for the Rainbow theme, which paints a rainbow wash behind the app. */
-fun isRainbowTheme(theme: LauncherTheme): Boolean = theme == LauncherTheme.RAINBOW
-
-fun colorSchemeFor(theme: LauncherTheme, dark: Boolean): ColorScheme = when (theme) {
-    LauncherTheme.DEFAULT -> if (dark) DefaultDark else DefaultLight
-    LauncherTheme.PINK -> if (dark) PinkDark else PinkLight
-    LauncherTheme.GREEN -> if (dark) GreenDark else GreenLight
-    LauncherTheme.SAFFRON -> if (dark) SaffronDark else SaffronLight
-    LauncherTheme.SEATTLE -> if (dark) SeattleDark else SeattleLight
-    LauncherTheme.OCEAN -> if (dark) OceanDark else OceanLight
-    LauncherTheme.LAVENDER -> if (dark) LavenderDark else LavenderLight
-    LauncherTheme.RAINBOW -> if (dark) RainbowDark else RainbowLight
-}
-
-/** The three shades of [theme] — Dark, Lite, Lighter — for the Themes picker. */
-fun shadesFor(theme: LauncherTheme): ThemeShades = theme.shades
 
 @Composable
 fun FocusLauncherTheme(
     darkTheme: Boolean,
-    theme: LauncherTheme = LauncherTheme.DEFAULT,
+    wallpaperShades: ThemeShades? = null,
     content: @Composable () -> Unit
 ) {
     MaterialTheme(
-        colorScheme = colorSchemeFor(theme, darkTheme),
+        colorScheme = colorSchemeFromShades(wallpaperShades, darkTheme),
         typography = Typography,
         content = content
     )
 }
+
+// ---- Colour maths (shared with WallpaperThemeColors) ----
+
+/** Hue in degrees, 0..360. Grey colours report 0. */
+internal fun Color.hslHue(): Float = hsl()[0]
+
+/** Saturation 0..1. */
+internal fun Color.hslSaturation(): Float = hsl()[1]
+
+/** Lightness 0..1. */
+internal fun Color.hslLightness(): Float = hsl()[2]
+
+internal fun Color.hsl(): FloatArray {
+    val r = red; val g = green; val b = blue
+    val maxC = max(r, max(g, b))
+    val minC = min(r, min(g, b))
+    val lightness = (maxC + minC) / 2f
+    val delta = maxC - minC
+    if (delta < 0.0001f) return floatArrayOf(0f, 0f, lightness)
+    val saturation = if (lightness > 0.5f) delta / (2f - maxC - minC) else delta / (maxC + minC)
+    val hue = when (maxC) {
+        r -> 60f * (((g - b) / delta) % 6f)
+        g -> 60f * ((b - r) / delta + 2f)
+        else -> 60f * ((r - g) / delta + 4f)
+    }
+    return floatArrayOf(if (hue < 0f) hue + 360f else hue, saturation, lightness)
+}
+
+/** A colour from HSL — hue wraps, saturation/lightness clamp to 0..1. */
+internal fun hslColor(hue: Float, saturation: Float, lightness: Float): Color {
+    val h = ((hue % 360f) + 360f) % 360f
+    val s = saturation.coerceIn(0f, 1f)
+    val l = lightness.coerceIn(0f, 1f)
+    val c = (1f - abs(2f * l - 1f)) * s
+    val x = c * (1f - abs((h / 60f) % 2f - 1f))
+    val m = l - c / 2f
+    val (r, g, b) = when {
+        h < 60f -> Triple(c, x, 0f)
+        h < 120f -> Triple(x, c, 0f)
+        h < 180f -> Triple(0f, c, x)
+        h < 240f -> Triple(0f, x, c)
+        h < 300f -> Triple(x, 0f, c)
+        else -> Triple(c, 0f, x)
+    }
+    return Color(r + m, g + m, b + m)
+}
+
+/** This colour with its lightness capped — hue and saturation kept. */
+internal fun Color.withLightnessAtMost(maxLightness: Float): Color {
+    val (h, s, l) = hsl()
+    return if (l <= maxLightness) this else hslColor(h, s, maxLightness)
+}
+
+/** This colour with its lightness pulled into [minLightness]..[maxLightness]. */
+internal fun Color.withLightnessIn(minLightness: Float, maxLightness: Float): Color {
+    val (h, s, l) = hsl()
+    return hslColor(h, s, l.coerceIn(minLightness, maxLightness))
+}
+
+/** Linear blend: fraction 0 = [a], 1 = [b]. */
+internal fun blend(a: Color, b: Color, fraction: Float): Color = Color(
+    red = a.red + (b.red - a.red) * fraction,
+    green = a.green + (b.green - a.green) * fraction,
+    blue = a.blue + (b.blue - a.blue) * fraction
+)

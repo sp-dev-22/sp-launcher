@@ -303,10 +303,10 @@ fun SettingsScreen(
             if (selectedTab == 0) {
                 // ---- Settings tab: the launcher's own settings ----
 
-                // Themes (Default, Pink, Green, Orange, Grey, Ocean, Lavender, Rainbow) + Night Mode
+                // Themes: wallpaper colours + Night Mode (fixed themes gone, v1.37.0)
                 SettingsItemRow(
                     title = "Themes",
-                    subtitle = "Default, Pink, Green, Orange, Grey, Ocean, Lavender, Rainbow & Night Mode",
+                    subtitle = "Colours from your wallpaper & Night Mode",
                     icon = {
                         Icon(
                             imageVector = Icons.Default.Palette,
@@ -321,11 +321,11 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Wallpapers (v1.34.0 images): image wallpaper — kisi bhi
-                // theme ke saath, gallery se bhi chuno.
+                // Wallpapers (v1.34.0 images): image wallpaper — launcher
+                // colours follow it (v1.37.0), gallery se bhi chuno.
                 SettingsItemRow(
                     title = "Wallpapers",
-                    subtitle = "Image wallpaper — theme se alag, gallery se bhi chuno",
+                    subtitle = "Image wallpaper — launcher colours follow it, gallery se bhi chuno",
                     icon = {
                         Icon(
                             imageVector = Icons.Default.Image,
@@ -343,7 +343,7 @@ fun SettingsScreen(
                 // Automatics: the schedules (moved off the Themes sheet)
                 SettingsItemRow(
                     title = "Automatics",
-                    subtitle = "Auto night mode and auto theme change",
+                    subtitle = "Auto night mode and auto wallpaper change",
                     icon = {
                         Icon(
                             imageVector = Icons.Default.Timer,
@@ -364,9 +364,9 @@ fun SettingsScreen(
                 SettingsItemRow(
                     title = "Low Battery Mode",
                     subtitle = if (lowBatteryActive)
-                        "ON — wallpaper off, Night Mode, Default Theme"
+                        "ON — wallpaper off, Night Mode, neutral colours"
                     else
-                        "Battery % ya time par auto start — wallpaper, theme, animations band",
+                        "Battery % ya time par auto start — wallpaper, animations band",
                     icon = {
                         Icon(
                             imageVector = Icons.Default.BatteryChargingFull,

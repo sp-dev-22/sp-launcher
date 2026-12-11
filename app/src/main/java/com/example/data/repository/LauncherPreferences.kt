@@ -62,6 +62,7 @@ class LauncherPreferences private constructor(context: Context) {
         applyMigrationV133()
         applyMigrationV134()
         applyMigrationV1342()
+        applyMigrationV137()
     }
 
     /**
@@ -283,6 +284,23 @@ class LauncherPreferences private constructor(context: Context) {
         editor.putBoolean(KEY_MIGRATION_V1342, true).apply()
     }
 
+
+    /**
+     * v1.37.0 one-time migration (§30): fixed themes are gone — the
+     * colour roles now come from the current wallpaper. Drops the
+     * stored theme key and the auto-theme-rotation settings.
+     * Runs in [init] and again (forced) after a backup
+     * restore, same pattern as V134. Live data is never touched.
+     */
+    private fun applyMigrationV137(force: Boolean = false) {
+        if (!force && prefs.getBoolean(KEY_MIGRATION_V137, false)) return
+        val editor = prefs.edit()
+        for (key in listOf(KEY_THEME, KEY_AUTO_THEME, KEY_AUTO_THEME_LAST)) {
+            if (prefs.contains(key)) editor.remove(key)
+        }
+        editor.putBoolean(KEY_MIGRATION_V137, true).apply()
+    }
+
     /** Drops every stored "sms" bot row (profiles, states, claims) and
      * re-keys its memory rows to the unified bot. v1.33.0: the bot keys are
      * gone (see REMOVED_FEATURE_KEYS), so this uses the raw key strings —
@@ -459,9 +477,8 @@ class LauncherPreferences private constructor(context: Context) {
         MutableStateFlow(prefs.getBoolean(KEY_LOW_BATTERY_MANUAL_OFF, false))
     val lowBatteryManualOff: StateFlow<Boolean> = _lowBatteryManualOff.asStateFlow()
 
-    // Theme animations (v1.14.0): lighter Diwali effects, OFF by default.
-    // They show only while the Rainbow theme is active, on the Home screen only.
-    // (The Winter effects left with the Winter theme in v1.15.0.)
+    // Animations (v1.14.0): lighter Diwali effects, OFF by default.
+    // Home screen only; theme-free since v1.37.0 (fixed themes gone).
     private val _diwaliAnimations = MutableStateFlow(prefs.getBoolean(KEY_ANIMATIONS_DIWALI, false))
     val diwaliAnimations: StateFlow<Boolean> = _diwaliAnimations.asStateFlow()
 
@@ -474,12 +491,6 @@ class LauncherPreferences private constructor(context: Context) {
 
     private val _lastBackupMillis = MutableStateFlow(prefs.getLong(KEY_LAST_BACKUP, 0L))
     val lastBackupMillis: StateFlow<Long> = _lastBackupMillis.asStateFlow()
-
-    // Selected colour theme key (see LauncherTheme): default / pink / green / saffron /
-    // seattle / ocean / lavender / diwali (Rainbow). A saved "winter" key still resolves
-    // to Ocean (see LauncherTheme.fromKey) — Winter was merged into Ocean in v1.15.0.
-    private val _themeKey = MutableStateFlow(prefs.getString(KEY_THEME, "default") ?: "default")
-    val themeKey: StateFlow<String> = _themeKey.asStateFlow()
 
     // ---- Image wallpapers (v1.34.0): the selection — "" = no image,
     // "downloaded:<filename>" = a website wallpaper saved in the
@@ -591,13 +602,10 @@ class LauncherPreferences private constructor(context: Context) {
     private val _groups = MutableStateFlow(loadGroups())
     val groups: StateFlow<List<AppGroup>> = _groups.asStateFlow()
 
-    // Theme rotation: off / hour / day
-    private val _autoThemeMode = MutableStateFlow(prefs.getString(KEY_AUTO_THEME, "off") ?: "off")
-    val autoThemeMode: StateFlow<String> = _autoThemeMode.asStateFlow()
-
-    // Wallpaper rotation (v1.34.1): off / hour / day — independent of the
-    // theme rotation (user chose "Alag se"). Default off, so existing users
-    // never get their wallpaper changed on its own.
+    // Wallpaper rotation (v1.34.1): off / hour / day, on its own clock
+    // (user chose "Alag se"). Default off, so existing users
+    // never get their wallpaper changed on its own. Since v1.37.0 each
+    // step also re-colours the launcher from the new wallpaper.
     private val _autoWallpaperMode =
         MutableStateFlow(prefs.getString(KEY_AUTO_WALLPAPER_MODE, "off") ?: "off")
     val autoWallpaperMode: StateFlow<String> = _autoWallpaperMode.asStateFlow()
@@ -1298,11 +1306,6 @@ class LauncherPreferences private constructor(context: Context) {
         }
     }
 
-    fun setTheme(key: String) {
-        prefs.edit().putString(KEY_THEME, key).apply()
-        _themeKey.value = key
-    }
-
     // ---- Image wallpapers (v1.34.0) ----
 
     fun setImageWallpaperSelection(selection: String) {
@@ -1521,21 +1524,7 @@ class LauncherPreferences private constructor(context: Context) {
         }
     }
 
-    // ---- Theme rotation ----
-
-    fun setAutoThemeMode(mode: String) {
-        prefs.edit().putString(KEY_AUTO_THEME, mode).apply()
-        _autoThemeMode.value = mode
-    }
-
-    /** When the auto rotation last stepped to a new theme (epoch millis); 0 means never. */
-    fun lastAutoThemeMillis(): Long = prefs.getLong(KEY_AUTO_THEME_LAST, 0L)
-
-    fun setLastAutoThemeMillis(value: Long) {
-        prefs.edit().putLong(KEY_AUTO_THEME_LAST, value).apply()
-    }
-
-    // ---- Wallpaper rotation (v1.34.1) — mirrors the theme rotation above ----
+    // ---- Wallpaper rotation (v1.34.1) ----
 
     fun setAutoWallpaperMode(mode: String) {
         prefs.edit().putString(KEY_AUTO_WALLPAPER_MODE, mode).apply()
@@ -2727,6 +2716,14 @@ class LauncherPreferences private constructor(context: Context) {
                 // v1.33.0: removed-feature keys (bot/AI/notification texts/
                 // banners/countdowns/suggestion) are never restored.
                 if (key in REMOVED_FEATURE_KEYS) continue
+                // v1.37.0 (§30): fixed themes are gone. An old backup's
+                // theme key / auto-theme settings are skipped, never
+                // restored — the backup's wallpaper (restored below)
+                // simply becomes the colours, so an old backup settles
+                // in instead of crashing or reviving a dead palette.
+                if (key == KEY_THEME || key == KEY_AUTO_THEME ||
+                    key == KEY_AUTO_THEME_LAST
+                ) continue
                 when (val value = data.get(key)) {
                     is Boolean -> editor.putBoolean(key, value)
                     is Int -> editor.putInt(key, value)
@@ -2756,6 +2753,9 @@ class LauncherPreferences private constructor(context: Context) {
             // v1.34.2: a restore re-inserts a "preset:<id>" wallpaper
             // selection too — clear it to None (the pre-sets are gone).
             applyMigrationV1342(force = true)
+            // v1.37.0: fixed-theme keys from an old backup were skipped
+            // above; this also purges any that slipped in another way.
+            applyMigrationV137(force = true)
             reloadAll()
             true
         } catch (_: Exception) {
@@ -2793,7 +2793,6 @@ class LauncherPreferences private constructor(context: Context) {
         _favorites.value = loadFavorites()
         _favoritesExpanded.value = prefs.getBoolean(KEY_FAVORITES_EXPANDED, false)
         _groups.value = loadGroups()
-        _autoThemeMode.value = prefs.getString(KEY_AUTO_THEME, "off") ?: "off"
         _showTime.value = prefs.getBoolean(KEY_SHOW_TIME, true)
         _searchContacts.value = prefs.getBoolean(KEY_SEARCH_CONTACTS, true)
         _searchFiles.value = prefs.getBoolean(KEY_SEARCH_FILES, true)
@@ -2811,7 +2810,6 @@ class LauncherPreferences private constructor(context: Context) {
         _goals.value = loadGoals()
         _clearedCalendarEvents.value =
             prefs.getStringSet(KEY_CLEARED_CALENDAR, emptySet()) ?: emptySet()
-        _themeKey.value = prefs.getString(KEY_THEME, "default") ?: "default"
         _alerts.value = loadAlerts()
         _tasks.value = loadTasks()
         // Aaj ka Task (v1.19.4) travels in a backup like everything else.
@@ -2971,6 +2969,8 @@ class LauncherPreferences private constructor(context: Context) {
         // The CSS keys themselves are gone — they live only in
         // REMOVED_FEATURE_KEYS below, as raw strings.
         private const val KEY_MIGRATION_V134 = "migration_applied_v134"
+        // v1.37.0: fixed themes removal guard (see applyMigrationV137).
+        private const val KEY_MIGRATION_V137 = "migration_applied_v137"
         // v1.34.2: bundled pre-set wallpapers removal guard (see
         // applyMigrationV1342) — a stored "preset:<id>" selection is
         // cleared to None on upgrade.

@@ -52,8 +52,8 @@ import kotlin.math.roundToInt
  * Auto Start on/off toggle, the battery percentage and time duration
  * the user sets as the trigger, the mode's current status, and a
  * manual turn on/off now control. When the mode turns on, the
- * wallpaper goes off, Day Mode switches to Night Mode, bright themes
- * switch to the Default Theme, Rainbow/Diwali animations turn off and
+ * wallpaper goes off (colours fall back to neutral), Day Mode switches
+ * to Night Mode, Diwali animations turn off and
  * Automatics turn off; when it turns off, everything is restored
  * exactly as it was. Both changes show a notification.
  */
@@ -104,8 +104,8 @@ fun LowBatteryScreen(
 
         Column(modifier = Modifier.padding(horizontal = 20.dp)) {
             Text(
-                text = "When it turns on: no wallpaper, Night Mode, Default Theme, " +
-                    "Rainbow/Diwali animations off and Automatics off. When it turns " +
+                text = "When it turns on: no wallpaper (neutral colours), Night Mode, " +
+                    "Diwali animations off and Automatics off. When it turns " +
                     "off, everything comes back exactly as it was. You get a " +
                     "notification both times.",
                 fontSize = 12.sp,

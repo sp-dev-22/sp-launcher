@@ -18,7 +18,6 @@ import androidx.compose.runtime.getValue
 import com.example.ui.LauncherViewModel
 import com.example.ui.MainScreen
 import com.example.ui.theme.FocusLauncherTheme
-import com.example.ui.theme.LauncherTheme
 
 open class MainActivity : ComponentActivity() {
 
@@ -55,9 +54,11 @@ open class MainActivity : ComponentActivity() {
 
         setContent {
             val isDarkTheme by viewModel.isNightMode.collectAsState()
-            val themeKey by viewModel.themeKey.collectAsState()
+            // v1.37.0 (§30): no fixed themes — the colour roles come
+            // from the current wallpaper (null = neutral, no wallpaper).
+            val wallpaperShades by viewModel.wallpaperThemeShades.collectAsState()
 
-            FocusLauncherTheme(darkTheme = isDarkTheme, theme = LauncherTheme.fromKey(themeKey)) {
+            FocusLauncherTheme(darkTheme = isDarkTheme, wallpaperShades = wallpaperShades) {
                 MainScreen(
                     viewModel = viewModel,
                     onSetDefaultLauncher = { requestDefaultLauncher() }
