@@ -21,6 +21,12 @@ android {
     versionName = "1.38.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    // v1.38.0: ML Kit QR scanning ships native libs for 4 ABIs; phones
+    // only need ARM. Dropping x86/x86_64 keeps the APK ~20 MB smaller.
+    ndk {
+      abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+    }
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
