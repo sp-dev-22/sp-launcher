@@ -42,6 +42,7 @@ fun SearchSettingsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .scrollablePopupContent(SHEET_MAX_HEIGHT_FRACTION)
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 30.dp)
         ) {

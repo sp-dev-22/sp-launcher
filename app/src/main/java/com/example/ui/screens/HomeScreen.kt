@@ -19,11 +19,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.ui.viewinterop.AndroidView
+import com.example.util.SystemWidgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -112,6 +116,9 @@ fun HomeScreen(
     // translucent always and the search bar solid always. Clock is text
     // only; Favorites goes translucent with a wallpaper too.
     hasImageWallpaper: Boolean = false,
+    // v1.38.0 (§21): added system widgets, rendered under the clock.
+    systemWidgets: List<SystemWidgets.Added> = emptyList(),
+    onRemoveSystemWidget: (SystemWidgets.Added) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
@@ -154,6 +161,17 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+
+                // System widgets (v1.38.0, §21 light): hosted Android
+                // widgets under the clock, each with a small remove
+                // button. Stale ids render nothing (pruned in picker).
+                systemWidgets.forEach { widget ->
+                    Spacer(modifier = Modifier.height(8.dp))
+                    SystemWidgetCard(
+                        widget = widget,
+                        onRemove = { onRemoveSystemWidget(widget) }
+                    )
+                }
 
                 // Progress Bars (v1.22.0): today, the 3 days before and the 3
                 // days after — Tasks, Study Tasks, Alerts, Checklist and Study
@@ -361,6 +379,54 @@ private fun HomeSearchBar(
                     modifier = Modifier.size(22.dp)
                 )
             }
+        }
+    }
+}
+
+
+/** One hosted system widget on Home (v1.38.0, §21). */
+@Composable
+private fun SystemWidgetCard(
+    widget: SystemWidgets.Added,
+    onRemove: () -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val info = remember(widget.id) {
+        try {
+            SystemWidgets.manager(context).getAppWidgetInfo(widget.id)
+        } catch (_: Exception) {
+            null
+        }
+    } ?: return
+    val heightDp = info.minHeight.coerceIn(80, 300)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .height(heightDp.dp)
+            .testTag("system_widget_home_${widget.id}")
+    ) {
+        AndroidView(
+            factory = { ctx ->
+                SystemWidgets.host(ctx).createView(ctx, widget.id, info).apply {
+                    setAppWidget(widget.id, info)
+                }
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+        IconButton(
+            onClick = onRemove,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .size(28.dp)
+                .testTag("system_widget_remove_${widget.id}")
+        ) {
+            Icon(
+                Icons.Default.Close,
+                contentDescription = "Remove widget",
+                tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+                modifier = Modifier.size(16.dp)
+            )
         }
     }
 }

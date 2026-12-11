@@ -136,7 +136,7 @@ private fun FocusProgressSection(
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = "$totalMinutes min · 7 din",
+                    text = "$totalMinutes min · 7 days",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary
@@ -145,7 +145,7 @@ private fun FocusProgressSection(
             Spacer(modifier = Modifier.height(8.dp))
             if (weekSessions.isEmpty()) {
                 Text(
-                    text = "Is hafte koi focus session nahi hai. Focus app se shuru karo.",
+                    text = "No focus sessions this week. Start one from the Focus app.",
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f)
                 )
@@ -163,7 +163,7 @@ private fun FocusProgressSection(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (day.offset == 0) "Aaj" else day.label,
+                            text = if (day.offset == 0) "Today" else day.label,
                             fontSize = 13.sp,
                             modifier = Modifier.weight(1f)
                         )
@@ -205,7 +205,7 @@ private fun FocusProgressSection(
             }
             Spacer(modifier = Modifier.height(8.dp))
             androidx.compose.material3.TextButton(onClick = onOpenFocus) {
-                Text("Focus app kholo", fontSize = 13.sp)
+                Text("Open Focus app", fontSize = 13.sp)
             }
         }
     }

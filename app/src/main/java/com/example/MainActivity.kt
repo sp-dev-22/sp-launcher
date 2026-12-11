@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import com.example.ui.LauncherViewModel
 import com.example.ui.MainScreen
 import com.example.ui.theme.FocusLauncherTheme
+import com.example.util.SystemWidgets
 
 open class MainActivity : ComponentActivity() {
 
@@ -65,6 +66,23 @@ open class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // v1.38.0 (§21): system widgets update while the launcher is up.
+        try {
+            SystemWidgets.host(this).startListening()
+        } catch (_: Exception) {
+        }
+    }
+
+    override fun onStop() {
+        try {
+            SystemWidgets.host(this).stopListening()
+        } catch (_: Exception) {
+        }
+        super.onStop()
     }
 
     override fun onResume() {

@@ -38,13 +38,13 @@ object TodayReminderScheduler {
             if (manager.getNotificationChannel(CHANNEL_ID) == null) {
                 val channel = NotificationChannel(
                     CHANNEL_ID,
-                    "Aaj ki Checklist",
+                    "Today's Checklist",
                 // v1.28.0: the daily checklist nudges channel.
                 // v1.34.1: the nudges are gone; the channel now only carries
                 // the focus-timer-done notification.
                     NotificationManager.IMPORTANCE_DEFAULT
                 ).apply {
-                    description = "Focus timer khatam hone ki notification"
+                    description = "Focus timer finished notification"
                     setShowBadge(false)
                 }
                 manager.createNotificationChannel(channel)

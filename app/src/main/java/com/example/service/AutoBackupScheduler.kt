@@ -39,7 +39,7 @@ object AutoBackupScheduler {
                     "Backup",
                     NotificationManager.IMPORTANCE_DEFAULT
                 ).apply {
-                    description = "Auto backup fail hone par batata hai"
+                    description = "Tells you when an auto backup fails"
                     setShowBadge(false)
                 }
                 manager.createNotificationChannel(channel)

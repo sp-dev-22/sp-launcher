@@ -153,13 +153,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun deleteCustomTab(id: String) = preferences.deleteCustomTab(id)
 
+    /** Moves a tab one place left (-1) or right (+1) in the strip (§27). */
+    fun moveCustomTab(id: String, direction: Int) =
+        preferences.moveCustomTab(id, direction)
+
     /** Moves an app into a tab (null = out of every tab). One app, one tab. */
     fun moveAppToCustomTab(packageName: String, tabId: String?) =
         preferences.setAppCustomTab(packageName, tabId)
 
     // Low Battery Mode (v1.36.0, §25): settings + live state. The engine
     // is util/LowBatteryMode; the window-edge alarm is LowBatteryScheduler.
-    val lowBatteryAutoStart = preferences.lowBatteryAutoStart
+    val lowBatteryBatteryTrigger = preferences.lowBatteryBatteryTrigger
+    val lowBatteryTimerTrigger = preferences.lowBatteryTimerTrigger
+    val systemAlertsEnabled = preferences.systemAlertsEnabled
     val lowBatteryPercent = preferences.lowBatteryPercent
     val lowBatteryStartMinutes = preferences.lowBatteryStartMinutes
     val lowBatteryEndMinutes = preferences.lowBatteryEndMinutes
@@ -178,13 +184,64 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun lowBatteryStateNow(): LowBatteryMode.BatteryState =
         LowBatteryMode.batteryState(getApplication())
 
-    fun setLowBatteryAutoStart(enabled: Boolean) {
-        // Switching auto start back on is a fresh opt-in: a previous
-        // manual-off suppression no longer applies.
+    fun setLowBatteryBatteryTrigger(enabled: Boolean) {
         if (enabled) preferences.setLowBatteryManualOff(false)
-        preferences.setLowBatteryAutoStart(enabled)
+        preferences.setLowBatteryBatteryTrigger(enabled)
+        refreshLowBatteryMode()
+    }
+
+    fun setLowBatteryTimerTrigger(enabled: Boolean) {
+        if (enabled) preferences.setLowBatteryManualOff(false)
+        preferences.setLowBatteryTimerTrigger(enabled)
         LowBatteryScheduler.reschedule(getApplication(), preferences)
         refreshLowBatteryMode()
+    }
+
+    fun setSystemAlertsEnabled(enabled: Boolean) {
+        preferences.setSystemAlertsEnabled(enabled)
+    }
+
+    // v1.38.0 (§21): added system widgets (light: add/remove, no resize).
+    private val _showSystemWidgets = MutableStateFlow(false)
+    val showSystemWidgets: StateFlow<Boolean> = _showSystemWidgets.asStateFlow()
+
+    fun setShowSystemWidgets(show: Boolean) {
+        _showSystemWidgets.value = show
+        if (show) pruneStaleSystemWidgets()
+    }
+
+    val systemWidgets: StateFlow<List<SystemWidgets.Added>> =
+        preferences.systemWidgetsJson
+            .map { SystemWidgets.parse(it) }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    fun addSystemWidget(widget: SystemWidgets.Added) {
+        val current = SystemWidgets.parse(preferences.systemWidgetsJson.value)
+        if (current.none { it.id == widget.id }) {
+            preferences.setSystemWidgetsJson(
+                SystemWidgets.serialize(current + widget)
+            )
+        }
+    }
+
+    fun removeSystemWidget(widget: SystemWidgets.Added) {
+        try {
+            SystemWidgets.host(getApplication()).deleteAppWidgetId(widget.id)
+        } catch (_: Exception) {
+        }
+        val current = SystemWidgets.parse(preferences.systemWidgetsJson.value)
+        preferences.setSystemWidgetsJson(
+            SystemWidgets.serialize(current.filter { it.id != widget.id })
+        )
+    }
+
+    /** Drops widget ids that are no longer bound (e.g. after restore). */
+    fun pruneStaleSystemWidgets() {
+        val current = SystemWidgets.parse(preferences.systemWidgetsJson.value)
+        val alive = current.filter { SystemWidgets.isAlive(getApplication(), it) }
+        if (alive.size != current.size) {
+            preferences.setSystemWidgetsJson(SystemWidgets.serialize(alive))
+        }
     }
 
     fun setLowBatteryPercent(percent: Int) {
@@ -439,8 +496,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 preferences.addDownloadedWallpaper(file.name)
                 onResult(true)
             } else {
+                SystemAlerts.wallpaperDownloadFailed(
+                    getApplication(), preferences, wallpaper.name
+                )
                 onResult(false)
             }
+        }
+    }
+
+    /** Manual GitHub update check (Settings, §33). Result on main thread. */
+    fun checkForUpdates(onResult: (String) -> Unit) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                SystemAlerts.checkForUpdate(getApplication(), preferences, force = true)
+            }
+            onResult(result ?: "Could not check for updates. Try again later.")
         }
     }
 
@@ -787,6 +857,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     WallpaperThemeColors.shadesForSelection(getApplication(), selection)
                 }
             }
+        }
+        // v1.38.0 (§33): System Alerts launch checks (backup folder,
+        // low storage, daily GitHub update check) on IO.
+        viewModelScope.launch(Dispatchers.IO) {
+            SystemAlerts.checkOnLaunch(getApplication(), preferences)
         }
         // Re-arm any pending Alerts and Study Manager reminders on launch.
         rescheduleAlertReminders()
@@ -2377,6 +2452,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             "focus" -> setShowFocus(true)
             "recharge" -> setShowRechargeManager(true)
             "expense" -> setShowExpenseManager(true)
+            "backup" -> setShowBackupRestore(true)
+            "wallpapers" -> setShowWallpapers(true)
+            "low_battery" -> setShowLowBattery(true)
         }
     }
 
@@ -2396,6 +2474,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             // at once (and the window-edge alarm follows the restore).
             refreshLowBatteryMode()
             LowBatteryScheduler.reschedule(getApplication(), preferences)
+            // v1.38.0 (§33): a restored auto-backup-on with no folder
+            // alerts at once (cooldown still applies).
+            viewModelScope.launch(Dispatchers.IO) {
+                SystemAlerts.checkOnLaunch(getApplication(), preferences)
+            }
         }
         return ok
     }

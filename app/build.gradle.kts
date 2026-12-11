@@ -17,8 +17,8 @@ android {
     applicationId = "com.SomdattPrajapat.SpLauncher"
     minSdk = 24
     targetSdk = 37
-    versionCode = 58
-    versionName = "1.37.0"
+    versionCode = 59
+    versionName = "1.38.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -89,6 +89,9 @@ dependencies {
   implementation(libs.kotlinx.coroutines.core)
   // v1.29.0: QR Scanner — Google's code scanner, no CAMERA permission needed.
   implementation(libs.play.services.code.scanner)
+  // §8b: QR gallery scan — bundled ML Kit barcode model (in the APK, so it
+  // works offline with no Play Services model download).
+  implementation(libs.mlkit.barcode.scanning)
   // v1.30.0: Recharge validity notifications — daily WorkManager check.
   implementation(libs.androidx.work.runtime.ktx)
   // v1.34.0: image wallpapers — Coil loads bundled drawables + gallery

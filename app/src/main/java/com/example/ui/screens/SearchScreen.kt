@@ -73,6 +73,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.components.scrollablePopupContent
 import com.example.data.model.ContactEntry
 import com.example.data.model.DeviceFile
 import com.example.ui.LauncherViewModel
@@ -584,7 +585,7 @@ private fun VaultPinDialog(
         onDismissRequest = onDismiss,
         title = { Text("Hidden Apps", fontWeight = FontWeight.Bold) },
         text = {
-            Column {
+            Column(modifier = Modifier.scrollablePopupContent()) {
                 Text("Enter the four-digit PIN.", fontSize = 12.sp)
                 Spacer(modifier = Modifier.height(10.dp))
                 OutlinedTextField(

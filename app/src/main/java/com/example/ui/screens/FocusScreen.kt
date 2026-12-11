@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,6 +45,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.components.scrollablePopupContent
 import com.example.data.model.ActiveFocusSession
 import com.example.data.model.FocusPreset
 import com.example.data.model.FocusSession
@@ -146,12 +148,12 @@ fun FocusScreen(
                 onClick = { showAddPreset = true },
                 enabled = active == null,
                 modifier = Modifier.testTag("focus_add_preset_btn")
-            ) { Text("Naya preset banao") }
+            ) { Text("Create a new preset") }
 
             Spacer(modifier = Modifier.height(16.dp))
 
             Text(
-                text = "KISI STUDY TASK PAR FOCUS",
+                text = "FOCUS ON A STUDY TASK",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
             )
@@ -161,17 +163,17 @@ fun FocusScreen(
                     onClick = { showPickTask = true },
                     enabled = active == null,
                     modifier = Modifier.testTag("focus_pick_task_btn")
-                ) { Text("Study Manager se chuno") }
+                ) { Text("Choose from Study Manager") }
                 Button(
                     onClick = { showNewTask = true },
                     enabled = active == null,
                     modifier = Modifier.testTag("focus_new_task_btn")
-                ) { Text("Naya study task") }
+                ) { Text("New study task") }
             }
             if (active != null) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Pehle chal raha session roko, phir naya shuru karo.",
+                    text = "Stop the running session first, then start a new one.",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
                 )
@@ -180,14 +182,14 @@ fun FocusScreen(
             Spacer(modifier = Modifier.height(20.dp))
 
             Text(
-                text = "PICHHLE SESSIONS",
+                text = "PREVIOUS SESSIONS",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
             )
             Spacer(modifier = Modifier.height(8.dp))
             if (sessions.isEmpty()) {
                 Text(
-                    text = "Abhi koi focus session nahi hai. Preset se shuru karo.",
+                    text = "No focus session yet. Start one from a preset.",
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
                 )
@@ -316,8 +318,8 @@ private fun ActiveFocusCard(
                 color = MaterialTheme.colorScheme.primary
             )
             Text(
-                text = if (paused) "Ruka hua — ${session.totalMinutes} min ka session"
-                else "${session.totalMinutes} min ka session chal raha hai",
+                text = if (paused) "Paused — ${session.totalMinutes} min session"
+                else "${session.totalMinutes} min session in progress",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
             )
@@ -415,7 +417,7 @@ private fun SessionRow(session: FocusSession, onDelete: () -> Unit) {
                 Text(
                     text = "${session.durationMinutes} min" +
                         (if (where.isNotBlank()) " · $where" else "") +
-                        (if (session.completed) " · poora hua" else " · beech me ruka") +
+                        (if (session.completed) " · completed" else " · stopped midway") +
                         " · ${DateText.stamp(session.startedAtMillis)}",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
@@ -440,14 +442,14 @@ private fun PresetDialog(
     var topic by remember { mutableStateOf(preset?.topic ?: "") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (preset == null) "Naya preset" else "Preset badlo", fontWeight = FontWeight.Bold) },
+        title = { Text(if (preset == null) "New preset" else "Edit preset", fontWeight = FontWeight.Bold) },
         text = {
-            Column {
+            Column(modifier = Modifier.scrollablePopupContent()) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Naam") },
-                    placeholder = { Text("Jaise: Maths Focus") },
+                    label = { Text("Name") },
+                    placeholder = { Text("e.g. Maths Focus") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -504,9 +506,9 @@ private fun PickStudyTaskDialog(
     }.take(30)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Study task chuno", fontWeight = FontWeight.Bold) },
+        title = { Text("Choose a study task", fontWeight = FontWeight.Bold) },
         text = {
-            Column {
+            Column(modifier = Modifier.scrollablePopupContent()) {
                 OutlinedTextField(
                     value = minutes,
                     onValueChange = { minutes = it.filter { c -> c.isDigit() }.take(3) },
@@ -518,14 +520,14 @@ private fun PickStudyTaskDialog(
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    label = { Text("Dhoondho (subject / topic)") },
+                    label = { Text("Search (subject / topic)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 if (shown.isEmpty()) {
                     Text(
-                        text = "Koi pending study task nahi hai.",
+                        text = "There are no pending study tasks.",
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                     )
@@ -533,8 +535,8 @@ private fun PickStudyTaskDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(max = 260.dp)
                             .verticalScroll(rememberScrollState())
-                            .height(260.dp)
                     ) {
                         shown.forEach { ref ->
                             Row(
@@ -555,7 +557,7 @@ private fun PickStudyTaskDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Band karo") }
+            TextButton(onClick = onDismiss) { Text("Close") }
         }
     )
 }
@@ -570,11 +572,11 @@ private fun NewStudyTaskDialog(
     var minutes by remember { mutableStateOf("25") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Naya study task + focus", fontWeight = FontWeight.Bold) },
+        title = { Text("New study task + focus", fontWeight = FontWeight.Bold) },
         text = {
-            Column {
+            Column(modifier = Modifier.scrollablePopupContent()) {
                 Text(
-                    text = "Ye task Study Manager me bhi ban jayega (course \"Focus\"), aur session ke minutes usi par judenge.",
+                    text = "This task will also be created in Study Manager (course \"Focus\"), and the session minutes will be added to it.",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                 )
@@ -583,7 +585,7 @@ private fun NewStudyTaskDialog(
                     value = subject,
                     onValueChange = { subject = it },
                     label = { Text("Subject") },
-                    placeholder = { Text("Jaise: Maths") },
+                    placeholder = { Text("e.g. Maths") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -592,7 +594,7 @@ private fun NewStudyTaskDialog(
                     value = topic,
                     onValueChange = { topic = it },
                     label = { Text("Topic") },
-                    placeholder = { Text("Jaise: Algebra") },
+                    placeholder = { Text("e.g. Algebra") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -617,7 +619,7 @@ private fun NewStudyTaskDialog(
                         )
                     }
                 }
-            ) { Text("Shuru karo") }
+            ) { Text("Start") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }

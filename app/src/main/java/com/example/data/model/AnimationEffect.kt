@@ -10,7 +10,7 @@ enum class AnimationEffect(val key: String, val label: String) {
     LAMP("lamp", "Lamps"),
     FIRECRACKERS("firecrackers", "Firecrackers"),
     RANGOLI("rangoli", "Rangoli"),
-    CHAKRI("chakri", "Chakri"),
+    CHAKRI("chakri", "Ground spinner"),
     SKY_LANTERNS("sky_lanterns", "Sky lanterns"),
     PETALS("petals", "Flower petals"),
     ROCKETS("rockets", "Rockets"),

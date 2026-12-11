@@ -100,7 +100,7 @@ fun AppLockPinDialog(
         onDismissRequest = onDismiss,
         title = { Text(title, fontWeight = FontWeight.Bold) },
         text = {
-            Column {
+            Column(modifier = Modifier.scrollablePopupContent()) {
                 Text(body, fontSize = 12.sp)
                 Spacer(modifier = Modifier.height(10.dp))
                 when (dialog) {

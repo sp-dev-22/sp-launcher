@@ -39,11 +39,11 @@ class CountdownsTest {
 
     @Test
     fun label_readsNaturally() {
-        assertEquals("Aaj hai", Countdowns.label(0))
-        assertEquals("Kal", Countdowns.label(1))
-        assertEquals("12 din baaki", Countdowns.label(12))
-        assertEquals("Kal beet gaya", Countdowns.label(-1))
-        assertEquals("3 din pehle beet gaya", Countdowns.label(-3))
+        assertEquals("Today", Countdowns.label(0))
+        assertEquals("Tomorrow", Countdowns.label(1))
+        assertEquals("12 days left", Countdowns.label(12))
+        assertEquals("Yesterday", Countdowns.label(-1))
+        assertEquals("3 days ago", Countdowns.label(-3))
     }
 
     @Test

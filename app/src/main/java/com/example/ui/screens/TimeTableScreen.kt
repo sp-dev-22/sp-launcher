@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.components.scrollablePopupContent
 import com.example.data.model.SubjectPlanSettings
 import com.example.data.model.TimeTableEntry
 import com.example.ui.LauncherViewModel
@@ -245,7 +246,7 @@ fun TimeTableScreen(
         AlertDialog(
             onDismissRequest = { viewModel.dismissTimeTableAlert() },
             title = { Text("Time table not generated", fontWeight = FontWeight.Bold) },
-            text = { Text(alertMessage) },
+            text = { Text(alertMessage, modifier = Modifier.scrollablePopupContent()) },
             confirmButton = {
                 TextButton(onClick = { viewModel.dismissTimeTableAlert() }) { Text("OK") }
             }

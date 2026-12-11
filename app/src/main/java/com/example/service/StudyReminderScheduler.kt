@@ -121,7 +121,7 @@ object StudyReminderScheduler {
                     schedule(
                         context, "${topicBase}_alert", t,
                         "Study reminder: ${topic.name}",
-                        "Topic \"${topic.name}\" (${course.name} > ${ref.subject.name}) — ise pura karna hai.",
+                        "Topic \"${topic.name}\" (${course.name} > ${ref.subject.name}) — time to complete it.",
                         TYPE_ALERT, topic.id, LEVEL_TOPIC
                     )
                 }
@@ -129,7 +129,7 @@ object StudyReminderScheduler {
                     schedule(
                         context, "${topicBase}_deadline", t,
                         "Deadline missed: ${topic.name}",
-                        "Aap itne aalsi ho gaye ho 😜 — \"${topic.name}\" ka deadline nikal gaya!",
+                        "You have been putting it off 😜 — the deadline for \"${topic.name}\" has passed!",
                         TYPE_DEADLINE, topic.id, LEVEL_TOPIC
                     )
                 }
@@ -142,7 +142,7 @@ object StudyReminderScheduler {
                     schedule(
                         context, "${classBase}_alert", t,
                         "Study reminder: ${clazz.name}",
-                        "\"${clazz.name}\" ko complete karna hai (${course.name} > ${ref.subject.name} > ${topic.name}).",
+                        "\"${clazz.name}\" needs to be completed (${course.name} > ${ref.subject.name} > ${topic.name}).",
                         TYPE_ALERT, clazz.id, LEVEL_CLASS
                     )
                 }
@@ -150,7 +150,7 @@ object StudyReminderScheduler {
                     schedule(
                         context, "${classBase}_deadline", t,
                         "Deadline missed: ${clazz.name}",
-                        "Aap itne aalsi ho gaye ho 😜 — \"${clazz.name}\" ka deadline nikal gaya!",
+                        "You have been putting it off 😜 — the deadline for \"${clazz.name}\" has passed!",
                         TYPE_DEADLINE, clazz.id, LEVEL_CLASS
                     )
                 }

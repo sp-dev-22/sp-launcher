@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.components.scrollablePopupContent
 import com.example.data.model.AlertItem
 import com.example.data.model.RepeatRule
 import com.example.ui.components.ChoiceChip
@@ -481,7 +482,7 @@ private fun AlertEditDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit Alert", fontWeight = FontWeight.Bold) },
         text = {
-            Column {
+            Column(modifier = Modifier.scrollablePopupContent()) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },

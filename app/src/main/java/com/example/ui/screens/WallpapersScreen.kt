@@ -139,7 +139,7 @@ fun WallpapersScreen(
             // works until the app process dies.
         }
         viewModel.setImageWallpaperSelection(ImageWallpapers.gallerySelection(uri.toString()))
-        toast("Gallery wallpaper lag gaya")
+        toast("Gallery wallpaper applied")
     }
     val pickImageLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -168,13 +168,13 @@ fun WallpapersScreen(
     // so a slow import looked like the picker did nothing at all.
     fun onGalleryPickedMultiple(uris: List<Uri>) {
         if (uris.isEmpty()) return
-        toast("Photos mil gayi — import ho raha hai…")
+        toast("Photos received — importing…")
         viewModel.importGalleryPhotos(uris) { added, failed ->
             toast(
                 when {
-                    added > 0 && failed == 0 -> "$added photos add ho gayi — Downloaded me dekhiye"
-                    added > 0 -> "$added photos add ho gayi, $failed fail hui"
-                    else -> "Photos add nahi hui — dobara try karein"
+                    added > 0 && failed == 0 -> "$added photos added — see them in Downloaded"
+                    added > 0 -> "$added photos added, $failed failed"
+                    else -> "Photos could not be added — please try again"
                 }
             )
         }
@@ -222,7 +222,7 @@ fun WallpapersScreen(
             }
 
             Text(
-                text = "Image wallpaper — light aur dark mode dono me dikhta hai.",
+                text = "Image wallpaper — shows in both light and dark mode.",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
             )
@@ -230,9 +230,10 @@ fun WallpapersScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             // ---- Wallpapers online (v1.34.1) ----
-            // The GitHub Pages gallery — all 100 wallpapers, full quality. Opens
+            // The GitHub Pages gallery — all 200 wallpapers, full quality. Opens
             // in the browser (same pattern as SupportScreen's Website link);
-            // the in-app download list below saves them into the launcher.
+            // the in-app download list below holds the best 50 of them (§29)
+            // and saves them into the launcher.
             Text(
                 text = "Wallpapers online",
                 fontSize = 13.sp,
@@ -275,13 +276,13 @@ fun WallpapersScreen(
                     Spacer(modifier = Modifier.size(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Website gallery kholein",
+                            text = "Open the website gallery",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "sp-dev-22.github.io/wallpapers — full quality me dekhein",
+                            text = "sp-dev-22.github.io/wallpapers — view in full quality",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                         )
@@ -290,7 +291,7 @@ fun WallpapersScreen(
             }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Website se wallpaper download karke launcher me save kar sakte hain — neeche list se.",
+                text = "You can download wallpapers from the website and save them in the launcher — from the list below.",
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
             )
@@ -320,7 +321,7 @@ fun WallpapersScreen(
                     row.forEach { tile ->
                         when (tile) {
                             ImageTile.Gallery -> ImageActionTile(
-                                label = "Gallery se chuno",
+                                label = "Choose from gallery",
                                 imageModel = (imageSource as? ImageWallpaperSource.Gallery)?.uri,
                                 selected = imageSource is ImageWallpaperSource.Gallery,
                                 onClick = { launchGalleryPicker() },
@@ -328,7 +329,7 @@ fun WallpapersScreen(
                                 testTag = "wallpaper_image_gallery"
                             )
                             ImageTile.MultiGallery -> ImageActionTile(
-                                label = "Gallery se kayi chuno",
+                                label = "Choose several from gallery",
                                 imageModel = null,
                                 selected = false,
                                 onClick = { launchMultiGalleryPicker() },
@@ -336,7 +337,7 @@ fun WallpapersScreen(
                                 testTag = "wallpaper_image_gallery_multi"
                             )
                             ImageTile.None -> ImageActionTile(
-                                label = "Koi nahi",
+                                label = "None",
                                 imageModel = null,
                                 selected = imageSource is ImageWallpaperSource.None,
                                 onClick = { viewModel.setImageWallpaperSelection("") },
@@ -359,7 +360,7 @@ fun WallpapersScreen(
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Photos import ho rahi hain…",
+                    text = "Importing photos…",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
                 )
@@ -393,9 +394,12 @@ fun WallpapersScreen(
                     row.forEach { filename ->
                         val isMyPhoto = filename.startsWith("myphoto_")
                         val displayName = if (isMyPhoto) {
-                            "Meri photo ${myPhotoLabels[filename] ?: ""}"
+                            "My photo ${myPhotoLabels[filename] ?: ""}"
                         } else {
-                            ImageWallpapers.byId(filename.removeSuffix(".jpg"))?.name ?: filename
+                            // §29: catalogue name, or a readable name from
+                            // the file name for older downloads no longer
+                            // in the 50-item catalogue.
+                            ImageWallpapers.downloadedDisplayName(filename)
                         }
                         DownloadedWallpaperTile(
                             model = File(downloadedDir, filename),
@@ -410,9 +414,9 @@ fun WallpapersScreen(
                             onDelete = if (isMyPhoto) {
                                 {
                                     if (viewModel.deleteDownloadedWallpaper(filename)) {
-                                        toast("Photo hata di gayi")
+                                        toast("Photo removed")
                                     } else {
-                                        toast("Photo hat nahi payi")
+                                        toast("Could not remove the photo")
                                     }
                                 }
                             } else null,
@@ -433,13 +437,13 @@ fun WallpapersScreen(
         item {
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Website se download karein",
+                text = "Download from the website",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Full quality JPG, launcher me save hota hai — internet chahiye.",
+                text = "Full-quality JPG, saved in the launcher — internet needed.",
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
             )
@@ -461,7 +465,7 @@ fun WallpapersScreen(
                         viewModel.setImageWallpaperSelection(
                             ImageWallpapers.downloadedSelection(filename)
                         )
-                        toast("Wallpaper lag gaya")
+                        toast("Wallpaper applied")
                     },
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -498,7 +502,7 @@ fun WallpapersScreen(
                         fontWeight = FontWeight.Medium
                     )
                     Text(
-                        text = if (isDownloaded) "Saved — tap karke lagayein"
+                        text = if (isDownloaded) "Saved — tap to apply"
                         else "sp-dev-22.github.io/wallpapers",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
@@ -518,7 +522,7 @@ fun WallpapersScreen(
                         )
                         IconButton(onClick = {
                             if (!viewModel.shareDownloadedWallpaper(filename)) {
-                                toast("Share nahi ho paya")
+                                toast("Could not share")
                             }
                         }) {
                             Icon(Icons.Default.Share, contentDescription = "Share")
@@ -527,8 +531,8 @@ fun WallpapersScreen(
                     else -> Button(onClick = {
                         viewModel.downloadWebsiteWallpaper(wallpaper) { ok ->
                             toast(
-                                if (ok) "Download ho gaya — Downloaded me dekhiye"
-                                else "Download nahi hua — internet check karein"
+                                if (ok) "Downloaded — see it in Downloaded"
+                                else "Download failed — check your internet"
                             )
                         }
                     }) {

@@ -55,14 +55,14 @@ object LowBatteryScheduler {
     }
 
     /**
-     * Arms the next window edge while auto start is on; cancels when it
+     * Arms the next window edge while the Timer trigger is on; cancels when it
      * is off. Exact when allowed, inexact otherwise (see [ExactAlarms]) —
      * a window edge a few minutes late in Doze is still caught by the
      * resume/minute checks.
      */
     fun reschedule(context: Context, prefs: LauncherPreferences) {
         cancel(context)
-        if (!prefs.lowBatteryAutoStart.value) return
+        if (!prefs.lowBatteryTimerTrigger.value) return
         val am = alarmManager(context) ?: return
         val now = System.currentTimeMillis()
         val nextStart = DailyFocus.nextOccurrence(prefs.lowBatteryStartMinutes.value, now)

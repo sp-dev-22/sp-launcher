@@ -61,7 +61,7 @@ fun RewardScreen(
                 verticalArrangement = Arrangement.Center
             ) {
                 Text(
-                    text = "TASK PURE",
+                    text = "TASK DONE",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 2.sp
@@ -90,7 +90,7 @@ fun RewardScreen(
                 )
                 Spacer(modifier = Modifier.height(18.dp))
                 Text(
-                    text = "Ye film aaj ke ek pure task ka reward hai. Ek hi film ek hafte me dobara nahi aayegi.",
+                    text = "This film is the reward for one completed task today. The same film will not come again within a week.",
                     fontSize = 11.sp,
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
@@ -100,7 +100,7 @@ fun RewardScreen(
                     onClick = onDismiss,
                     modifier = Modifier.testTag("reward_dismiss")
                 ) {
-                    Text("Shukriya")
+                    Text("Thank you")
                 }
             }
         }

@@ -33,11 +33,11 @@ object Countdowns {
      * "Kal beet gaya", "3 din pehle beet gaya".
      */
     fun label(days: Long): String = when {
-        days == 0L -> "Aaj hai"
-        days == 1L -> "Kal"
-        days > 1L -> "$days din baaki"
-        days == -1L -> "Kal beet gaya"
-        else -> "${-days} din pehle beet gaya"
+        days == 0L -> "Today"
+        days == 1L -> "Tomorrow"
+        days > 1L -> "$days days left"
+        days == -1L -> "Yesterday"
+        else -> "${-days} days ago"
     }
 
     fun label(targetMillis: Long, now: Long = System.currentTimeMillis()): String =

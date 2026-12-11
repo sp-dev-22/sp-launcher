@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.components.scrollablePopupContent
 import com.example.data.model.RepeatRule
 import com.example.data.model.TaskItem
 import com.example.data.model.TaskPriority
@@ -267,7 +268,7 @@ private fun TaskEditDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit checklist item", fontWeight = FontWeight.Bold) },
         text = {
-            Column {
+            Column(modifier = Modifier.scrollablePopupContent()) {
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
@@ -371,7 +372,7 @@ private fun TodayPill(
             .testTag("task_today_pill_$taskId")
     ) {
         Text(
-            text = "Aaj",
+            text = "Today",
             fontSize = 10.sp,
             fontWeight = if (picked) FontWeight.Bold else FontWeight.Normal,
             color = if (picked) MaterialTheme.colorScheme.primary

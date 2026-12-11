@@ -94,7 +94,7 @@ fun RechargeScreen(
     ) { uri ->
         if (uri != null) {
             FileIo.writeText(context, uri, rechargeMembersToJson(members))
-            toast("Backup save ho gaya")
+            toast("Backup saved")
         }
     }
     // v1.36.0 (§24): Text + PDF join the internal JSON export, plus Share.
@@ -103,7 +103,7 @@ fun RechargeScreen(
     ) { uri ->
         if (uri != null) {
             FileIo.writeText(context, uri, buildRechargeText(members))
-            toast("Recharge list save ho gayi")
+            toast("Recharge list saved")
         }
     }
     val pdfExport = rememberLauncherForActivityResult(
@@ -114,7 +114,7 @@ fun RechargeScreen(
                 context, uri,
                 LauncherExport.textToPdf(buildRechargeText(members))
             )
-            toast("Recharge list save ho gayi")
+            toast("Recharge list saved")
         }
     }
     val jsonImport = rememberLauncherForActivityResult(
@@ -125,9 +125,9 @@ fun RechargeScreen(
         val imported = parseRechargeMembers(text)
         if (imported.isNotEmpty()) {
             onSaveMembers(imported)
-            toast("Backup restore ho gaya")
+            toast("Backup restored")
         } else {
-            toast("File theek nahi hai")
+            toast("That file is not valid")
         }
     }
 
@@ -169,20 +169,20 @@ fun RechargeScreen(
             ) {
                 Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
                     Text(
-                        text = "₹$totalMonthly / महीना",
+                        text = "₹$totalMonthly / month",
                         fontSize = 26.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "पूरे परिवार का अंदाज़न monthly खर्च (सब SIMs मिलाकर)",
+                        text = "Estimated monthly cost for the whole family (all SIMs together)",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                     )
                     if (expiring.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "⚠ ध्यान दो: ${expiring.joinToString(", ")} का plan ख़त्म होने वाला है!",
+                            text = "⚠ Note: the plan for ${expiring.joinToString(", ")} is about to expire!",
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.error
                         )
@@ -194,7 +194,7 @@ fun RechargeScreen(
 
             if (members.isEmpty()) {
                 Text(
-                    text = "अभी कोई SIM नहीं जोड़ा गया। नीचे से पहला member जोड़ो।",
+                    text = "No SIM added yet. Add the first member below.",
                     fontSize = 14.sp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                     modifier = Modifier.padding(vertical = 12.dp)
@@ -226,12 +226,12 @@ fun RechargeScreen(
                         )
                         onSaveMembers(members.map { if (it.id == member.id) updated else it })
                         rechargeId = null
-                        toast("Recharge save ho gaya")
+                        toast("Recharge saved")
                     },
                     onEdit = { updated ->
                         onSaveMembers(members.map { if (it.id == member.id) updated else it })
                         editId = null
-                        toast("Save ho gaya")
+                        toast("Saved")
                     },
                     onDeleteMember = { deleteId = member.id },
                     onToggleValidity = {
@@ -264,7 +264,7 @@ fun RechargeScreen(
                     onAdd = { member ->
                         onSaveMembers(members + member)
                         showAdd = false
-                        toast("Member jud gaya")
+                        toast("Member added")
                     },
                     onCancel = { showAdd = false }
                 )
@@ -272,7 +272,7 @@ fun RechargeScreen(
                 Button(
                     onClick = { showAdd = true },
                     modifier = Modifier.fillMaxWidth().testTag("recharge_add_btn")
-                ) { Text("➕ नया member / SIM जोड़ो") }
+                ) { Text("➕ Add a new member / SIM") }
             }
 
             Spacer(modifier = Modifier.height(18.dp))
@@ -312,14 +312,14 @@ fun RechargeScreen(
                         context,
                         "family_recharge_list.txt",
                         buildRechargeText(members),
-                        "Recharge list share karein"
+                        "Share recharge list"
                     )
-                    if (!ok) toast("Share nahi ho paya")
+                    if (!ok) toast("Could not share")
                 },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Share recharge list") }
             Text(
-                text = "Data सिर्फ़ तुम्हारे phone में रहता है • SP Family Tools",
+                text = "Data stays only on your phone • SP Family Tools",
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
                 modifier = Modifier.padding(vertical = 14.dp)
@@ -333,15 +333,15 @@ fun RechargeScreen(
         if (member != null) {
             AlertDialog(
                 onDismissRequest = { deleteId = null },
-                title = { Text("Member hatana hai?", fontWeight = FontWeight.Bold) },
-                text = { Text("${member.name} ko hatane se uska history bhi jayega.") },
+                title = { Text("Remove this member?", fontWeight = FontWeight.Bold) },
+                text = { Text("Removing ${member.name} will also remove their history.") },
                 confirmButton = {
                     TextButton(onClick = {
                         onSaveMembers(members.filterNot { it.id == id })
                         deleteId = null
                         editId = null
-                        toast("Member hata diya")
-                    }) { Text("Hatao", color = MaterialTheme.colorScheme.error) }
+                        toast("Member removed")
+                    }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
                 },
                 dismissButton = {
                     TextButton(onClick = { deleteId = null }) { Text("Cancel") }
@@ -368,12 +368,12 @@ private fun RechargeMemberCard(
 ) {
     val daysLeft = member.daysLeft()
     val (pill, pillColor) = when {
-        daysLeft == null -> "dates set नहीं" to MaterialTheme.colorScheme.tertiary
-        daysLeft < 0 -> "ख़त्म हो गया!" to MaterialTheme.colorScheme.error
-        daysLeft == 0 -> "आज ख़त्म!" to MaterialTheme.colorScheme.error
-        daysLeft <= 3 -> "$daysLeft दिन बचे" to MaterialTheme.colorScheme.error
-        daysLeft <= 7 -> "$daysLeft दिन बचे" to MaterialTheme.colorScheme.tertiary
-        else -> "$daysLeft दिन बचे" to MaterialTheme.colorScheme.primary
+        daysLeft == null -> "dates not set" to MaterialTheme.colorScheme.tertiary
+        daysLeft < 0 -> "Expired!" to MaterialTheme.colorScheme.error
+        daysLeft == 0 -> "Expires today!" to MaterialTheme.colorScheme.error
+        daysLeft <= 3 -> "$daysLeft days left" to MaterialTheme.colorScheme.error
+        daysLeft <= 7 -> "$daysLeft days left" to MaterialTheme.colorScheme.tertiary
+        else -> "$daysLeft days left" to MaterialTheme.colorScheme.primary
     }
     Card(
         modifier = Modifier.fillMaxWidth().testTag("recharge_member_${member.id}"),
@@ -400,7 +400,7 @@ private fun RechargeMemberCard(
             }
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Plan: ₹${member.amount} • ${member.validityDays} दिन • अंदाज़न ₹${member.monthlyEstimate()}/महीना",
+                text = "Plan: ₹${member.amount} • ${member.validityDays} days • approx. ₹${member.monthlyEstimate()}/month",
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
             )
@@ -428,7 +428,7 @@ private fun RechargeMemberCard(
             Spacer(modifier = Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onToggleRecharge, modifier = Modifier.weight(1f)) {
-                    Text("Recharge kiya", fontSize = 13.sp)
+                    Text("Recharged", fontSize = 13.sp)
                 }
                 OutlinedButton(onClick = onToggleHistory) {
                     Text("History (${member.history.size})", fontSize = 13.sp)
@@ -444,7 +444,7 @@ private fun RechargeMemberCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Validity khatm hone par notification",
+                    text = "Notification when validity ends",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
                     modifier = Modifier.weight(1f)
@@ -469,7 +469,7 @@ private fun RechargeMemberCard(
                         onRecharge(formState.amountValue(), s, e, v)
                     },
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("Save karo") }
+                ) { Text("Save") }
             }
             if (editOpen) {
                 Spacer(modifier = Modifier.height(10.dp))
@@ -483,7 +483,7 @@ private fun RechargeMemberCard(
                 Spacer(modifier = Modifier.height(10.dp))
                 if (member.history.isEmpty()) {
                     Text(
-                        text = "अभी कोई record नहीं",
+                        text = "No records yet",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                     )
@@ -495,7 +495,7 @@ private fun RechargeMemberCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${prettyIsoDate(h.start)} → ${prettyIsoDate(h.end)} • ₹${h.amount} (${h.validityDays} दिन)",
+                                text = "${prettyIsoDate(h.start)} → ${prettyIsoDate(h.end)} • ₹${h.amount} (${h.validityDays} days)",
                                 fontSize = 12.sp,
                                 modifier = Modifier.weight(1f)
                             )
@@ -586,13 +586,13 @@ private fun RechargeFormFields(state: RechargeFormState) {
                 state.validity = it.filter { c -> c.isDigit() }.take(3)
                 state.applySync("v")
             },
-            label = { Text("Validity (दिन)") },
+            label = { Text("Validity (days)") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.fillMaxWidth()
         )
         Text(
-            text = "💡 दो भरो, तीसरा ख़ुद भर जाएगा (Start + Validity → End • End + Validity → Start • Start + End → Validity)",
+            text = "💡 Fill in any two and the third fills itself (Start + Validity → End • End + Validity → Start • Start + End → Validity)",
             fontSize = 11.sp,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
             modifier = Modifier.padding(top = 4.dp)
@@ -616,7 +616,7 @@ private fun RechargeEditForm(
         OutlinedTextField(
             value = name,
             onValueChange = { name = it },
-            label = { Text("नाम") },
+            label = { Text("Name") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -644,11 +644,11 @@ private fun RechargeEditForm(
                     )
                 },
                 modifier = Modifier.weight(1f)
-            ) { Text("Save karo") }
+            ) { Text("Save") }
             OutlinedButton(
                 onClick = onDelete,
                 modifier = Modifier.weight(1f)
-            ) { Text("🗑 Member हटाओ", color = MaterialTheme.colorScheme.error) }
+            ) { Text("🗑 Remove member", color = MaterialTheme.colorScheme.error) }
         }
     }
 }
@@ -670,7 +670,7 @@ private fun RechargeAddForm(
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
             Text(
-                text = "➕ नया member / SIM जोड़ो",
+                text = "➕ Add a new member / SIM",
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -678,7 +678,7 @@ private fun RechargeAddForm(
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("नाम — जैसे Papa") },
+                label = { Text("Name — e.g. Papa") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -688,7 +688,7 @@ private fun RechargeAddForm(
             OutlinedTextField(
                 value = note,
                 onValueChange = { note = it },
-                label = { Text("Note (चाहो तो) — जैसे Retention pack") },
+                label = { Text("Note (optional) — e.g. Retention pack") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -697,7 +697,7 @@ private fun RechargeAddForm(
                 Button(
                     onClick = {
                         if (name.isBlank()) {
-                            Toast.makeText(context, "पहले नाम लिखो", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Enter a name first", Toast.LENGTH_SHORT).show()
                             return@Button
                         }
                         val (s, e, v) = formState.synced()
@@ -714,7 +714,7 @@ private fun RechargeAddForm(
                         )
                     },
                     modifier = Modifier.weight(1f)
-                ) { Text("जोड़ो") }
+                ) { Text("Add") }
                 OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) {
                     Text("Cancel")
                 }

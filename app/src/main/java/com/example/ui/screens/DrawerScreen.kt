@@ -25,9 +25,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -50,6 +53,7 @@ import com.example.data.model.AppInfo
 import com.example.data.model.CustomTab
 import com.example.ui.components.AppDrawerItem
 import com.example.ui.components.LoadingIndicator
+import com.example.ui.components.scrollablePopupContent
 
 /** The synthetic id of the unassigned-apps tab (never stored). */
 private const val ALL_APPS_TAB_ID = "__all_apps__"
@@ -61,7 +65,8 @@ private const val ALL_APPS_TAB_ID = "__all_apps__"
  * their own names (up to 20) and moves apps into them from the
  * long-press sheet — one app, one tab. The tab names sit in a
  * left-right swipeable strip (LazyRow) above the grid; long-press a
- * tab name to rename or delete it, tap "+" for a new one. The first
+ * tab name to rename, reorder (left/right arrows, §27) or delete it,
+ * tap "+" for a new one. The first
  * tab is created from the long-press sheet ("New tab…"), so with no
  * custom tabs the drawer looks exactly as before.
  *
@@ -88,6 +93,7 @@ fun DrawerScreen(
     onAddCustomTab: (String) -> CustomTab? = { null },
     onRenameCustomTab: (String, String) -> Unit = { _, _ -> },
     onDeleteCustomTab: (String) -> Unit = {},
+    onMoveCustomTab: (String, Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -283,7 +289,7 @@ fun DrawerScreen(
                 } else {
                     Toast.makeText(
                         context,
-                        "Tab nahi bana — naam khaali hai ya ${CustomTab.MAX_TABS} tabs ho gaye hain",
+                        "Tab not created — the name is empty or you already have ${CustomTab.MAX_TABS} tabs",
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -291,15 +297,19 @@ fun DrawerScreen(
         )
     }
 
-    // Rename / delete a tab (long-press its name).
+    // Rename / reorder / delete a tab (long-press its name, §27).
     editTab?.let { tab ->
+        // Live position: after an arrow tap the list reorders under the
+        // open dialog, so position and arrow enabled-states must read
+        // the current list, not the snapshot taken on long-press.
+        val liveIndex = customTabs.indexOfFirst { it.id == tab.id }
         var confirmDelete by remember(tab.id) { mutableStateOf(false) }
         if (confirmDelete) {
             AlertDialog(
                 onDismissRequest = { confirmDelete = false },
                 title = { Text("Delete tab \"${tab.name}\"?", fontWeight = FontWeight.Bold) },
                 text = {
-                    Text("Is tab ke apps All Apps me wapas chale jayenge. Apps delete nahi honge.")
+                    Text("Apps in this tab will move back to All Apps. The apps will not be deleted.")
                 },
                 confirmButton = {
                     TextButton(onClick = {
@@ -325,7 +335,11 @@ fun DrawerScreen(
                     onRenameCustomTab(tab.id, name)
                     editTab = null
                 },
-                onDelete = { confirmDelete = true }
+                onDelete = { confirmDelete = true },
+                reorderPosition = if (liveIndex >= 0) liveIndex + 1 else null,
+                reorderCount = customTabs.size,
+                onMoveLeft = { onMoveCustomTab(tab.id, -1) },
+                onMoveRight = { onMoveCustomTab(tab.id, 1) }
             )
         }
     }
@@ -361,7 +375,10 @@ private fun TabChip(
     }
 }
 
-/** Name entry for creating/renaming a custom tab. */
+/** Name entry for creating/renaming a custom tab. The rename dialog
+ * also carries the §27 Reorder arrows (null callbacks = create dialog,
+ * no reorder row). Moving keeps the dialog open so several taps can
+ * walk the tab across the strip; [reorderPosition] is 1-based. */
 @Composable
 private fun TabNameDialog(
     title: String,
@@ -369,14 +386,18 @@ private fun TabNameDialog(
     confirmLabel: String,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
-    onDelete: (() -> Unit)? = null
+    onDelete: (() -> Unit)? = null,
+    reorderPosition: Int? = null,
+    reorderCount: Int = 0,
+    onMoveLeft: (() -> Unit)? = null,
+    onMoveRight: (() -> Unit)? = null
 ) {
     var name by remember(initialName) { mutableStateOf(initialName) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title, fontWeight = FontWeight.Bold) },
         text = {
-            Column {
+            Column(modifier = Modifier.scrollablePopupContent()) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it.take(30) },
@@ -386,6 +407,50 @@ private fun TabNameDialog(
                         .fillMaxWidth()
                         .testTag("custom_tab_name_input")
                 )
+                val moveLeft = onMoveLeft
+                val moveRight = onMoveRight
+                if (moveLeft != null && moveRight != null) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "Reorder",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = moveLeft,
+                            enabled = (reorderPosition ?: 1) > 1,
+                            modifier = Modifier.testTag("custom_tab_move_left_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ChevronLeft,
+                                contentDescription = "Move tab left"
+                            )
+                        }
+                        Text(
+                            text = "Position ${reorderPosition ?: 1} of $reorderCount",
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                                .copy(alpha = 0.7f),
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = moveRight,
+                            enabled = (reorderPosition ?: reorderCount) < reorderCount,
+                            modifier = Modifier.testTag("custom_tab_move_right_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ChevronRight,
+                                contentDescription = "Move tab right"
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Use the arrows to move this tab left or right.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                    )
+                }
                 if (onDelete != null) {
                     Spacer(modifier = Modifier.height(8.dp))
                     TextButton(

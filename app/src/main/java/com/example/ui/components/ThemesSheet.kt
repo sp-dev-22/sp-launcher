@@ -61,6 +61,7 @@ fun ThemesSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .scrollablePopupContent(SHEET_MAX_HEIGHT_FRACTION)
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 32.dp)
                 .testTag("themes_sheet")

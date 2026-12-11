@@ -87,7 +87,7 @@ data class ExpenseState(
     val wallets: List<ExpenseWallet> = listOf(
         ExpenseWallet(id = "w_cash", name = "Cash"),
         ExpenseWallet(id = "w_upi", name = "UPI / Bank"),
-        ExpenseWallet(id = "w_gullak", name = "Gullak", gullak = true)
+        ExpenseWallet(id = "w_gullak", name = "Piggy Bank", gullak = true)
     ),
     val tags: List<ExpenseTag> = listOf(
         ExpenseTag(id = "g_food", name = "Food"),
@@ -182,7 +182,7 @@ fun sourceLabel(source: String): String = when (source) {
     "other" -> "other"
     "reward" -> "a streak reward"
     "withdraw" -> "taken out"
-    else -> "gullak"
+    else -> "piggy bank"
 }
 
 fun uid(prefix: String): String =

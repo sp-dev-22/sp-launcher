@@ -48,9 +48,9 @@ import kotlin.math.roundToInt
 /**
  * Settings > Low Battery Mode (v1.36.0, FUTURE_UPDATES §25).
  *
- * Its own section, separate from Automatics (user, 2026-12-07): the
- * Auto Start on/off toggle, the battery percentage and time duration
- * the user sets as the trigger, the mode's current status, and a
+ * Its own section, separate from Automatics (user, 2026-12-07):
+ * separate Battery-trigger and Timer-trigger toggles (v1.38.0, §32),
+ * the mode's current status, and a
  * manual turn on/off now control. When the mode turns on, the
  * wallpaper goes off (colours fall back to neutral), Day Mode switches
  * to Night Mode, Diwali animations turn off and
@@ -59,8 +59,10 @@ import kotlin.math.roundToInt
  */
 @Composable
 fun LowBatteryScreen(
-    autoStart: Boolean,
-    onToggleAutoStart: (Boolean) -> Unit,
+    batteryTrigger: Boolean,
+    onToggleBatteryTrigger: (Boolean) -> Unit,
+    timerTrigger: Boolean,
+    onToggleTimerTrigger: (Boolean) -> Unit,
     batteryPercent: Int,
     onSetBatteryPercent: (Int) -> Unit,
     startMinutes: Int,
@@ -152,19 +154,17 @@ fun LowBatteryScreen(
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
 
-            // ---- Auto start ----
+            // ---- Auto start triggers (v1.38.0, §32: separate toggles) ----
             SectionTitle("AUTO START")
             SwitchRow(
-                title = "Auto start",
-                subtitle = "Start by itself on the trigger below — battery " +
-                    "percentage or time duration, whichever comes first. " +
-                    "Charging ends an auto-started mode.",
-                checked = autoStart,
-                onCheckedChange = onToggleAutoStart,
-                testTag = "low_battery_auto_start_switch"
+                title = "Battery trigger",
+                subtitle = "Start by itself when the battery falls to the " +
+                    "level below. Charging ends an auto-started mode.",
+                checked = batteryTrigger,
+                onCheckedChange = onToggleBatteryTrigger,
+                testTag = "low_battery_battery_trigger_switch"
             )
-
-            if (autoStart) {
+            if (batteryTrigger) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = "Battery percentage: ${sliderPercent.roundToInt()}%",
@@ -188,7 +188,16 @@ fun LowBatteryScreen(
                     steps = 17,
                     modifier = Modifier.fillMaxWidth().testTag("low_battery_percent_slider")
                 )
-
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            SwitchRow(
+                title = "Timer trigger",
+                subtitle = "Start by itself between the times below, every day.",
+                checked = timerTrigger,
+                onCheckedChange = onToggleTimerTrigger,
+                testTag = "low_battery_timer_trigger_switch"
+            )
+            if (timerTrigger) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = "Time duration",
@@ -210,6 +219,15 @@ fun LowBatteryScreen(
                     label = "Until",
                     minutes = endMinutes,
                     onPick = { onSetWindow(startMinutes, it) }
+                )
+            }
+            if (!batteryTrigger && !timerTrigger) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Both triggers are off, so the mode never starts " +
+                        "by itself. You can still turn it on by hand above.",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 )
             }
 

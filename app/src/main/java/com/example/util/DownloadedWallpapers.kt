@@ -15,10 +15,10 @@ import java.net.URL
 
 /**
  * Website wallpapers (v1.34.1, §6): the launcher's own GitHub Pages gallery
- * at https://sp-dev-22.github.io/wallpapers/ — the 100 wallpapers on the
- * site (v1.34.2: the bundled pre-sets are gone, website-only now; v1.35.0:
- * 50 more added, 100 in total), plus
- * whatever is added to the site later.
+ * at https://sp-dev-22.github.io/wallpapers/ — 200 wallpapers on the site,
+ * of which the in-app catalogue lists the best 50 (§29 refresh; v1.34.2:
+ * the bundled pre-sets are gone, website-only now), plus whatever is
+ * added to the site later.
  *
  * A downloaded wallpaper is a plain JPG under filesDir/wallpapers/, recorded
  * in LauncherPreferences (key "downloaded_wallpapers_v1341") and applied
@@ -234,7 +234,7 @@ object DownloadedWallpapers {
                 putExtra(Intent.EXTRA_STREAM, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            val chooser = Intent.createChooser(intent, "Wallpaper share karein").apply {
+            val chooser = Intent.createChooser(intent, "Share wallpaper").apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(chooser)

@@ -110,7 +110,7 @@ fun ProgressBarsCard(
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = "Swipe: din badlo",
+                    text = "Swipe to change day",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f)
                 )
@@ -197,7 +197,7 @@ fun ProgressBarsCard(
 private fun dayTitle(day: ProgressCalc.ProgressDay): String {
     val date = SimpleDateFormat("d MMM yyyy", Locale.getDefault())
         .format(Date(day.sampleMillis))
-    return if (day.offset == 0) "Aaj · $date" else "${day.label} · $date"
+    return if (day.offset == 0) "Today · $date" else "${day.label} · $date"
 }
 
 @Composable

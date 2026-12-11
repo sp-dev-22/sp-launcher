@@ -65,11 +65,11 @@ object ProgressCalc {
     }
 
     fun dayLabel(offset: Int, epochDay: Long): String = when (offset) {
-        0 -> "Aaj"
-        -1 -> "Kal (pehle)"
-        1 -> "Kal"
-        in -3..-1 -> "${-offset} din pehle"
-        in 2..3 -> "$offset din baad"
+        0 -> "Today"
+        -1 -> "Yesterday"
+        1 -> "Tomorrow"
+        in -3..-1 -> "${-offset} days ago"
+        in 2..3 -> "in $offset days"
         else -> SimpleDateFormat("d MMM", Locale.getDefault())
             .format(Date(epochDay * 86_400_000L))
     }

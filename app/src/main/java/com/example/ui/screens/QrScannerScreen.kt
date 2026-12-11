@@ -6,9 +6,11 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Share
@@ -38,6 +41,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,7 +59,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.google.android.gms.common.api.ApiException
+import com.google.mlkit.vision.barcode.BarcodeScannerOptions
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import com.google.mlkit.vision.common.InputImage
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -76,6 +84,13 @@ import java.util.Locale
  * history item re-opens the same result card, and every history item has
  * its own delete button next to Clear all.
  *
+ * §8b gallery scan: "Scan from gallery" picks an image (system photo
+ * picker on API 33+, GetContent below that — the same pattern as
+ * WallpapersScreen, so Android 12 Go is covered) and decodes it on-device
+ * with the bundled ML Kit barcode model, QR format only. The result goes
+ * through the exact same result card, smart actions and history as a
+ * camera scan; no storage permission is needed for either picker.
+ *
  * History lives in its own SharedPreferences file ("sp_launcher_qr",
  * key [QrScanHistory.KEY_HISTORY], newest first, capped at 50) — kept
  * out of LauncherPreferences on purpose, so no other worker's storage
@@ -88,6 +103,9 @@ fun QrScannerScreen(onBack: () -> Unit) {
     var lastResult by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
     var history by remember { mutableStateOf(QrScanHistory.load(context)) }
+    // §8b: true while ML Kit is decoding a gallery image, so the button
+    // cannot be tapped again mid-scan.
+    var galleryScanning by remember { mutableStateOf(false) }
 
     // WiFi Connect (v1.30.0): location is only asked when the user taps
     // Connect on a WiFi code — the pending network waits for the answer.
@@ -102,7 +120,7 @@ fun QrScannerScreen(onBack: () -> Unit) {
         } else {
             Toast.makeText(
                 context,
-                "WiFi connect ke liye location permission chahiye — Settings se de sakte hain",
+                "Location permission is needed to connect to WiFi — you can allow it in Settings",
                 Toast.LENGTH_LONG
             ).show()
         }
@@ -110,7 +128,7 @@ fun QrScannerScreen(onBack: () -> Unit) {
 
     fun connectWifi(wifi: QrWifiInfo) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            Toast.makeText(context, "WiFi connect ke liye Android 10 ya upar chahiye", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "Android 10 or above is needed to connect to WiFi", Toast.LENGTH_LONG).show()
             return
         }
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
@@ -123,6 +141,13 @@ fun QrScannerScreen(onBack: () -> Unit) {
         }
     }
 
+    // One entry point for every scan (camera and gallery alike), so both
+    // show the same result card / smart actions and land in the same history.
+    fun onScanResult(text: String) {
+        lastResult = text
+        history = QrScanHistory.add(context, text)
+    }
+
     fun startScan() {
         status = null
         GmsBarcodeScanning.getClient(context)
@@ -130,27 +155,89 @@ fun QrScannerScreen(onBack: () -> Unit) {
             .addOnSuccessListener { barcode ->
                 val text = barcode.rawValue
                 if (text.isNullOrBlank()) {
-                    status = "Kuch scan nahi hua — dobara try karein."
+                    status = "Nothing was scanned — please try again."
                     return@addOnSuccessListener
                 }
-                lastResult = text
-                history = QrScanHistory.add(context, text)
+                onScanResult(text)
             }
             .addOnFailureListener { error ->
                 status = if (error is ApiException) {
                     // Play Services missing, outdated or disabled: the
                     // scanner cannot run on this phone.
-                    "QR scan ke liye Google Play Services chahiye — is phone par Play Services available nahi hai ya update chahiye."
+                    "Google Play Services is needed to scan QR codes — Play Services is not available on this phone, or it needs an update."
                 } else {
-                    "Scan nahi ho paya — dobara try karein."
+                    "Scan failed — please try again."
                 }
             }
+    }
+
+    // §8b: decode a picked gallery image with the bundled ML Kit model,
+    // QR format only. A fresh scanner per image, closed when the task
+    // completes, so no native model stays loaded between scans.
+    fun scanGalleryImage(uri: Uri?) {
+        if (uri == null) return // picker cancelled — nothing to do
+        status = null
+        galleryScanning = true
+        val image = try {
+            InputImage.fromFilePath(context, uri)
+        } catch (_: Exception) {
+            galleryScanning = false
+            status = "Could not read this image. Please try another image."
+            return
+        }
+        val options = BarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+            .build()
+        val scanner = BarcodeScanning.getClient(options)
+        scanner.process(image)
+            .addOnSuccessListener { barcodes ->
+                // If the image holds more than one QR code, the first
+                // readable one wins — same single-result card as camera.
+                val text = barcodes.firstNotNullOfOrNull { barcode ->
+                    barcode.rawValue?.takeIf { it.isNotBlank() }
+                }
+                if (text == null) {
+                    status = "No QR code found in this image"
+                } else {
+                    onScanResult(text)
+                }
+            }
+            .addOnFailureListener {
+                status = "Could not read this image. Please try another image."
+            }
+            .addOnCompleteListener {
+                galleryScanning = false
+                scanner.close()
+            }
+    }
+
+    // §8b: gallery picker — system photo picker on API 33+, GetContent
+    // below that (same pattern as WallpapersScreen). PickVisualMedia is an
+    // activity-ktx contract (activity-compose 1.13.0 here), but the native
+    // picker itself only exists on API 33+ / via a Play Services backport
+    // that Android 12 Go phones may not have, so the GetContent fallback
+    // is the safe route there. Neither needs a storage permission.
+    val pickGalleryLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri -> scanGalleryImage(uri) }
+    val pickGalleryLegacyLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri -> scanGalleryImage(uri) }
+
+    fun launchGalleryPicker() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pickGalleryLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        } else {
+            pickGalleryLegacyLauncher.launch("image/*")
+        }
     }
 
     fun copy(text: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("QR scan", text))
-        Toast.makeText(context, "Copy ho gaya", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
     }
 
     fun share(text: String) {
@@ -158,7 +245,7 @@ fun QrScannerScreen(onBack: () -> Unit) {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, text)
         }
-        context.startActivity(Intent.createChooser(intent, "Share karein"))
+        context.startActivity(Intent.createChooser(intent, "Share"))
     }
 
     LazyColumn(
@@ -185,7 +272,7 @@ fun QrScannerScreen(onBack: () -> Unit) {
             }
 
             Text(
-                text = "QR code scan karein — UPI, WiFi, link, number ya text, har type ke liye sahi button milega. Camera permission ki zaroorat nahi hai.",
+                text = "Scan a QR code — UPI, WiFi, link, number or text, with the right button for each type. No camera permission is needed.",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
             )
@@ -201,6 +288,20 @@ fun QrScannerScreen(onBack: () -> Unit) {
                 Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Scan QR Code")
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            OutlinedButton(
+                onClick = { launchGalleryPicker() },
+                enabled = !galleryScanning,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("qr_scanner_gallery_btn")
+            ) {
+                Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(if (galleryScanning) "Scanning image…" else "Scan from gallery")
             }
 
             status?.let {

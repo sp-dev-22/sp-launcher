@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.components.scrollablePopupContent
 import com.example.data.model.FlashcardItem
 import com.example.ui.LauncherViewModel
 
@@ -260,7 +261,7 @@ private fun CardEditDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit card", fontWeight = FontWeight.Bold) },
         text = {
-            Column {
+            Column(modifier = Modifier.scrollablePopupContent()) {
                 OutlinedTextField(
                     value = front,
                     onValueChange = { front = it },

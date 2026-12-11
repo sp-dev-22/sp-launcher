@@ -102,9 +102,9 @@ class RechargeValidityWorker(
                 if (notified.contains(key)) continue
                 val title = "Recharge validity — ${member.name}"
                 val message = if (left == 1) {
-                    "${member.name} ka recharge kal khatm ho raha hai (₹${member.amount}, ${member.validityDays} din) — recharge kar lein"
+                    "${member.name}'s recharge ends tomorrow (₹${member.amount}, ${member.validityDays} days) — please recharge"
                 } else {
-                    "${member.name} ka recharge aaj khatm ho raha hai (₹${member.amount}, ${member.validityDays} din) — recharge kar lein"
+                    "${member.name}'s recharge ends today (₹${member.amount}, ${member.validityDays} days) — please recharge"
                 }
                 val openIntent = Intent(context, MainActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP

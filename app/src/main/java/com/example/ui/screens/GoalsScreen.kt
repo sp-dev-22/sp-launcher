@@ -48,6 +48,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.components.scrollablePopupContent
 import com.example.data.model.GoalItem
 import com.example.data.model.GoalType
 import com.example.util.GoalProgress
@@ -312,7 +313,7 @@ private fun GoalEditorDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .scrollablePopupContent()
             ) {
                 OutlinedTextField(
                     value = title,

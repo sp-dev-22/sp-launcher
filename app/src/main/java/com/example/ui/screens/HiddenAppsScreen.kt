@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.components.scrollablePopupContent
 import com.example.data.model.AppInfo
 import com.example.ui.HiddenAppsMode
 import com.example.ui.LauncherViewModel
@@ -241,7 +242,7 @@ private fun ChangePinDialog(
         onDismissRequest = onDismiss,
         title = { Text("Change PIN", fontWeight = FontWeight.Bold) },
         text = {
-            Column {
+            Column(modifier = Modifier.scrollablePopupContent()) {
                 Text(
                     "Four digits. Hidden Apps opens from the search screen menu.",
                     fontSize = 12.sp

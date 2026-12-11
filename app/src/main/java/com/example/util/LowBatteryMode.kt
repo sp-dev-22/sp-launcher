@@ -22,10 +22,10 @@ import java.util.Calendar
 /**
  * Low Battery Mode (v1.36.0, FUTURE_UPDATES §25).
  *
- * Auto-starts on the user-set trigger — battery percentage OR time
- * duration, whichever comes first (the user can turn auto start off in
- * Settings > Low Battery Mode, and can also turn the mode on/off by
- * hand there). Charging always ends an auto-started mode.
+ * Auto-starts on the user-set triggers — battery percentage and/or
+ * time duration, each with its own toggle since v1.38.0 (§32; both
+ * off = no auto start). The user can also turn the mode on/off by
+ * hand. Charging always ends an auto-started mode.
  *
  * On ON it snapshots the current wallpaper selection, Day/Night mode,
  * Diwali animations and every Automatics setting, then
@@ -82,9 +82,9 @@ object LowBatteryMode {
     fun triggerActive(context: Context, prefs: LauncherPreferences): Boolean {
         val battery = batteryState(context)
         if (battery.charging) return false
-        val batteryTrigger =
+        val batteryTrigger = prefs.lowBatteryBatteryTrigger.value &&
             battery.percent in 0..prefs.lowBatteryPercent.value
-        val timeTrigger = inWindow(
+        val timeTrigger = prefs.lowBatteryTimerTrigger.value && inWindow(
             minutesNow(),
             prefs.lowBatteryStartMinutes.value,
             prefs.lowBatteryEndMinutes.value
@@ -96,11 +96,11 @@ object LowBatteryMode {
      * Brings the mode in line with the trigger. Cheap and idempotent —
      * safe to call on every resume, battery broadcast and minute tick.
      * A manually started mode is left alone until the user turns it off
-     * by hand; turning auto start off ends an auto-started mode.
+     * by hand; turning both triggers off ends an auto-started mode.
      */
     fun evaluate(context: Context, prefs: LauncherPreferences) {
         if (prefs.lowBatteryManual.value && prefs.lowBatteryActive.value) return
-        if (!prefs.lowBatteryAutoStart.value) {
+        if (!prefs.lowBatteryBatteryTrigger.value && !prefs.lowBatteryTimerTrigger.value) {
             if (prefs.lowBatteryActive.value) turnOff(context, prefs)
             return
         }

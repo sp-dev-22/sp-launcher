@@ -5,7 +5,7 @@
 [![Android](https://img.shields.io/badge/Android-7.0%2B-green)](https://github.com/sp-dev-22/sp-launcher/releases)
 [![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE)
 
-**100 Full HD wallpapers, study tools, and a launcher that stays light on low-RAM phones — free, no ads, no account.**
+**50 hand-picked Full HD wallpapers (200 on the website), study tools, and a launcher that stays light on low-RAM phones — free, no ads, no account.**
 
 A lightweight, student-focused Android launcher built with Kotlin and Jetpack Compose.
 
@@ -51,7 +51,7 @@ your phone.
 | --- | --- |
 | ![Study Manager progress tree](docs/screenshots/study-manager.jpg) | ![Backup and restore screen](docs/screenshots/backup-restore.jpg) |
 
-| Website Gallery (100 wallpapers) |
+| Website Gallery (200 wallpapers) |
 | --- |
 | ![Website wallpaper gallery — beauty and festivals page](docs/screenshots/website-gallery.jpg) |
 
@@ -163,9 +163,10 @@ your phone.
   backgrounds, cards, buttons, text — re-colours itself whenever the wallpaper
   changes, by hand or Auto Change. No wallpaper means neutral colours. Day and
   Night Mode both derive from the same three roles.
-- **Image Wallpapers** — 100 Full HD wallpapers (Settings > Wallpapers):
-  nature, tech & AI, daily life, beauty & festivals, friendship and Hindi
-  motivation quotes. Download any of them from the launcher's own gallery
+- **Image Wallpapers** — 50 hand-picked Full HD wallpapers in the app
+  (Settings > Wallpapers), chosen from the 200 on the website: nature,
+  space, patterns, tech, festivals, daily life and Hindi motivation
+  quotes. Download any of them from the launcher's own gallery
   (sp-dev-22.github.io/wallpapers) — full quality, with thumbnails in the
   download list. Your own photo from the gallery works too, no new
   permission — pick one photo to apply at once, or import several at once
@@ -220,6 +221,22 @@ Each file is JSON — either a plain list, or an object with a `cards` list:
 
 `front` is required. Give `back` for the answer, or `options` + `correct` (1-based) for an
 MCQ and the back is filled in as `Answer: 1) Jupiter`. `q`/`a` are accepted as aliases.
+
+## What's new in 1.38.0
+
+- **System Widgets:** add Android system widgets (Clock, Calendar, Weather...) to
+  Home from Settings > System Widgets; remove with the small x on Home.
+- **Wallpaper refresh:** the download catalogue is now the best 50 of the
+  website's 200 wallpapers. Already-downloaded wallpapers are untouched.
+- **QR gallery scan:** decode a QR code from a gallery image (ML Kit, offline),
+  with the same result card and actions as camera scanning.
+- **Tab reorder:** long-press a custom tab, Reorder, move it left/right.
+- **Scrollable popups:** What's New and other popups scroll, large-text safe.
+- **English everywhere:** the whole UI is English (global).
+- **Low Battery Mode:** separate Battery-trigger and Timer-trigger toggles.
+- **System Alerts:** notifications for backup folder problems, backup
+  saved/failed, GitHub updates, wallpaper download failures and low storage,
+  with a Settings toggle and manual Check for updates.
 
 ## What's new in 1.37.0
 

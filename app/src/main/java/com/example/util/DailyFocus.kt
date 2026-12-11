@@ -145,5 +145,5 @@ object DailyFocus {
 
     /** "Aaj 2/3 pure" — the one line Home shows. */
     fun progressLine(done: Int, total: Int): String =
-        if (total <= 0) "Aaj koi checklist item nahi chuna" else "Aaj $done/$total pure"
+        if (total <= 0) "No checklist item picked for today" else "Today $done/$total done"
 }

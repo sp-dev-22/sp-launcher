@@ -69,6 +69,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.components.SHEET_MAX_HEIGHT_FRACTION
+import com.example.ui.components.scrollablePopupContent
 import com.example.data.model.ExpenseState
 import com.example.data.model.ExpenseTag
 import com.example.data.model.ExpenseTx
@@ -125,7 +127,7 @@ fun ExpenseScreen(
 
     val titles = mapOf(
         ExpenseTab.HOME to ("Expense Tracker" to "Pocket money, kept honestly"),
-        ExpenseTab.GULLAK to ("Gullak" to "The part you did not spend"),
+        ExpenseTab.GULLAK to ("Piggy Bank" to "The part you did not spend"),
         ExpenseTab.HISTORY to ("History" to "Every rupee, accounted for"),
         ExpenseTab.WALLETS to ("Wallets" to "Where your money actually sits"),
         ExpenseTab.SUMMARY to ("Summary" to "Your month, at a glance")
@@ -183,7 +185,7 @@ fun ExpenseScreen(
                     onEditWallet = { walletSheet = it },
                     onNewWallet = { walletSheet = "new" },
                     onMoveMoney = { txSheet = TxSheetState(null, "transfer") },
-                    onGullakInfo = { toast("The gullak is managed from its own tab") }
+                    onGullakInfo = { toast("The piggy bank is managed from its own tab") }
                 )
                 ExpenseTab.SUMMARY -> ExpenseSummaryTab(
                     state = state,
@@ -204,7 +206,7 @@ fun ExpenseScreen(
                 selected = tab == ExpenseTab.GULLAK,
                 onClick = { tab = ExpenseTab.GULLAK },
                 icon = { Icon(Icons.Default.Savings, contentDescription = null) },
-                label = { Text("Gullak", fontSize = 10.sp) }
+                label = { Text("Piggy Bank", fontSize = 10.sp) }
             )
             NavigationBarItem(
                 selected = tab == ExpenseTab.HISTORY,
@@ -303,7 +305,7 @@ fun ExpenseScreen(
             onRequestReset = {
                 confirm = ConfirmState(
                     title = "Reset everything?",
-                    message = "All entries, notes and the gullak will be erased. This cannot be undone.",
+                    message = "All entries, notes and the piggy bank will be erased. This cannot be undone.",
                     onYes = {
                         onSaveState(ExpenseState())
                         showSettings = false
@@ -320,7 +322,7 @@ fun ExpenseScreen(
         AlertDialog(
             onDismissRequest = { confirm = null },
             title = { Text(c.title, fontWeight = FontWeight.Bold) },
-            text = { Text(c.message) },
+            text = { Text(c.message, modifier = Modifier.scrollablePopupContent()) },
             confirmButton = {
                 TextButton(onClick = {
                     confirm = null
@@ -362,7 +364,7 @@ private fun moveToGullak(
     if (amt <= 0) return null
     val from = fromWalletId ?: state.normalWallets().firstOrNull()?.id ?: return null
     val tx = ExpenseTx(
-        id = uid("t"), type = "transfer", title = "To gullak",
+        id = uid("t"), type = "transfer", title = "To piggy bank",
         amount = amt, from = from, to = g.id, date = date, note = note, source = source
     )
     val entry = GullakEntry(
@@ -386,7 +388,7 @@ private fun takeFromGullak(
     val g = state.gullakWallet ?: return null
     if (amount <= 0) return null
     val tx = ExpenseTx(
-        id = uid("t"), type = "transfer", title = "Out of gullak",
+        id = uid("t"), type = "transfer", title = "Out of piggy bank",
         amount = amount, from = g.id, to = toWalletId, date = date, note = note, source = "withdraw"
     )
     val entry = GullakEntry(
@@ -710,7 +712,7 @@ private fun ExpenseHomeTab(
         }
         Spacer(modifier = Modifier.height(12.dp))
         BudgetBar(state = state, month = month)
-        SectionLabel("YOUR GULLAK")
+        SectionLabel("YOUR PIGGY BANK")
         GullakRingCard(state = state, onClick = onOpenGullak)
         SectionLabel("RECENT")
         if (recent.isEmpty()) {
@@ -781,7 +783,7 @@ private fun ExpenseGullakTab(
                     Text("${(pct * 100).toInt()}%", fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(modifier = Modifier.height(10.dp))
-                Text("IN THE GULLAK", fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                Text("IN THE PIGGY BANK", fontSize = 11.sp, fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
                 Text(inr(g), fontSize = 38.sp, fontWeight = FontWeight.Bold)
                 Text(
@@ -812,10 +814,10 @@ private fun ExpenseGullakTab(
                 )
             }
         }
-        SectionLabel("GULLAK ACTIVITY")
+        SectionLabel("PIGGY BANK ACTIVITY")
         if (entries.isEmpty()) {
             Text(
-                "The gullak is empty.\nSkip one chai and log it above.",
+                "The piggy bank is empty.\nSkip one tea and log it above.",
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                 modifier = Modifier.padding(vertical = 8.dp)
@@ -1165,7 +1167,7 @@ private fun ExpenseSummaryTab(
         state.wallets.forEach { w ->
             SummaryInfoRow(w.name, "", inr(state.walletBalance(w.id)))
         }
-        SectionLabel("GULLAK")
+        SectionLabel("PIGGY BANK")
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp),
@@ -1176,7 +1178,7 @@ private fun ExpenseSummaryTab(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("In the gullak", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("In the piggy bank", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Text(inr(g), fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 }
                 if (goal > 0) {
@@ -1226,10 +1228,10 @@ private fun ExpenseSummaryTab(
                     context,
                     "expense-tracker-summary-$month.txt",
                     buildSummaryText(state, month),
-                    "Expense summary share karein"
+                    "Share expense summary"
                 )
                 if (!ok) {
-                    Toast.makeText(context, "Share nahi ho paya", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Could not share", Toast.LENGTH_SHORT).show()
                 }
             },
             modifier = Modifier.fillMaxWidth()
@@ -1264,7 +1266,7 @@ private fun buildSummaryText(state: ExpenseState, month: String): String {
     lines += "Wallets:"
     state.wallets.forEach { w -> lines += "  ${w.name}: ${inr(state.walletBalance(w.id))}" }
     lines += ""
-    lines += "Gullak: ${inr(state.gullakBalance())} of ${inr(state.gullak.goal)} goal"
+    lines += "Piggy Bank: ${inr(state.gullakBalance())} of ${inr(state.gullak.goal)} goal"
     lines += "  Money I added: ${inr(by["self"] ?: 0)}"
     lines += "  Spends I skipped: ${inr(by["skip"] ?: 0)}"
     lines += "  Saved on items: ${inr(by["save-on-item"] ?: 0)}"
@@ -1410,7 +1412,7 @@ private fun ExpenseTxSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .scrollablePopupContent(SHEET_MAX_HEIGHT_FRACTION)
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
         ) {
@@ -1471,7 +1473,7 @@ private fun ExpenseTxSheet(
                     value = title,
                     onValueChange = { title = it },
                     label = { Text("What was it") },
-                    placeholder = { Text("e.g. Chai packet") },
+                    placeholder = { Text("e.g. Tea packet") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1497,7 +1499,7 @@ private fun ExpenseTxSheet(
                     if (saveAmount > 0) {
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            "${inr(saveAmount)} will go to your gullak automatically",
+                            "${inr(saveAmount)} will go to your piggy bank automatically",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
@@ -1697,7 +1699,7 @@ private fun ExpenseTxSheet(
                             ) ?: next
                         }
                         onSave(next)
-                        if (saveAmount > 0) onToast("${inr(saveAmount)} saved into your gullak")
+                        if (saveAmount > 0) onToast("${inr(saveAmount)} saved into your piggy bank")
                         else onToast("Saved")
                     }
                 },
@@ -1756,12 +1758,12 @@ private fun ExpenseGullakSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .scrollablePopupContent(SHEET_MAX_HEIGHT_FRACTION)
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
         ) {
             Text(
-                if (mode == "add") "Add to gullak" else "Take out of gullak",
+                if (mode == "add") "Add to piggy bank" else "Take out of piggy bank",
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
             )
             Spacer(modifier = Modifier.height(12.dp))
@@ -1794,7 +1796,7 @@ private fun ExpenseGullakSheet(
                 value = note,
                 onValueChange = { note = it },
                 label = { Text("Note (optional)") },
-                placeholder = { Text("e.g. Skipped chai") },
+                placeholder = { Text("e.g. Skipped tea") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -1812,14 +1814,14 @@ private fun ExpenseGullakSheet(
                             note.trim().ifBlank { sourceLabel(method) }, todayIso()
                         )
                         if (next == null) {
-                            onToast("Could not add to gullak")
+                            onToast("Could not add to piggy bank")
                             return@Button
                         }
                         onSave(next)
-                        onToast("${inr(amt)} added to your gullak")
+                        onToast("${inr(amt)} added to your piggy bank")
                     } else {
                         if (amt > state.gullakBalance()) {
-                            onToast("The gullak does not have that much")
+                            onToast("The piggy bank does not have that much")
                             return@Button
                         }
                         val next = takeFromGullak(
@@ -1835,7 +1837,7 @@ private fun ExpenseGullakSheet(
                     }
                 },
                 modifier = Modifier.fillMaxWidth()
-            ) { Text(if (mode == "add") "Add to gullak" else "Take out") }
+            ) { Text(if (mode == "add") "Add to piggy bank" else "Take out") }
             Spacer(modifier = Modifier.height(9.dp))
             OutlinedButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
                 Text("Cancel")
@@ -1866,7 +1868,7 @@ private fun ExpenseWalletSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .scrollablePopupContent(SHEET_MAX_HEIGHT_FRACTION)
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
         ) {
@@ -1993,7 +1995,7 @@ private fun ExpenseSettingsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .scrollablePopupContent(SHEET_MAX_HEIGHT_FRACTION)
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
         ) {
@@ -2014,14 +2016,14 @@ private fun ExpenseSettingsSheet(
             OutlinedTextField(
                 value = goal,
                 onValueChange = { goal = it.filter { c -> c.isDigit() } },
-                label = { Text("Gullak goal (₹)") },
+                label = { Text("Piggy bank goal (₹)") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                "The honest version. Money only enters the gullak by moving from one of your wallets. Nothing is invented. Sources are tracked separately — self, skipped spends, saved on items, refunds — so the breakdown always tells you where each rupee actually came from.",
+                "The honest version. Money only enters the piggy bank by moving from one of your wallets. Nothing is invented. Sources are tracked separately — self, skipped spends, saved on items, refunds — so the breakdown always tells you where each rupee actually came from.",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
             )
@@ -2051,9 +2053,9 @@ private fun ExpenseSettingsSheet(
                         context,
                         "expense-tracker-backup.json",
                         state.toJson().toString(2),
-                        "Expense backup share karein"
+                        "Share expense backup"
                     )
-                    if (!ok) onToast("Share nahi ho paya")
+                    if (!ok) onToast("Could not share")
                 },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Backup — share (JSON)") }

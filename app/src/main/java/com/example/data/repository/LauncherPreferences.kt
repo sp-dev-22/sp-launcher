@@ -63,6 +63,7 @@ class LauncherPreferences private constructor(context: Context) {
         applyMigrationV134()
         applyMigrationV1342()
         applyMigrationV137()
+        applyMigrationV138()
     }
 
     /**
@@ -221,13 +222,13 @@ class LauncherPreferences private constructor(context: Context) {
         // A small note of what was removed, shown in the What's New popup.
         if (removed > 0 || prunedFavorites > 0 || prunedGroups > 0) {
             val bits = mutableListOf<String>()
-            if (removed > 0) bits.add("$removed purani feature key(s)")
+            if (removed > 0) bits.add("$removed old feature key(s)")
             if (prunedFavorites > 0) bits.add("$prunedFavorites Favorites shortcut(s)")
             if (prunedGroups > 0) bits.add("$prunedGroups group entry(ies)")
             editor.putString(
                 KEY_CLEANUP_NOTE,
                 "v1.33.0 cleanup: " + bits.joinToString(", ") +
-                    " hataye gaye (Auto Reply, AI Chats, Notification Texts)."
+                    " removed (Auto Reply, AI Chats, Notification Texts)."
             )
         }
         editor.putBoolean(KEY_MIGRATION_V133, true).apply()
@@ -299,6 +300,28 @@ class LauncherPreferences private constructor(context: Context) {
             if (prefs.contains(key)) editor.remove(key)
         }
         editor.putBoolean(KEY_MIGRATION_V137, true).apply()
+    }
+
+    /**
+     * v1.38.0 migration (§32): Low Battery master Auto Start is gone,
+     * replaced by separate Battery-trigger and Timer-trigger toggles.
+     * Old Auto Start ON -> both ON, OFF -> both OFF. Runs in init and
+     * forced after backup restore, so an old backup harmonises.
+     */
+    private fun applyMigrationV138(force: Boolean = false) {
+        if (!force && prefs.getBoolean(KEY_MIGRATION_V138, false)) return
+        val editor = prefs.edit()
+        if (prefs.contains(KEY_LOW_BATTERY_AUTO_START)) {
+            val old = prefs.getBoolean(KEY_LOW_BATTERY_AUTO_START, true)
+            if (!prefs.contains(KEY_LOW_BATTERY_BATTERY_TRIGGER)) {
+                editor.putBoolean(KEY_LOW_BATTERY_BATTERY_TRIGGER, old)
+            }
+            if (!prefs.contains(KEY_LOW_BATTERY_TIMER_TRIGGER)) {
+                editor.putBoolean(KEY_LOW_BATTERY_TIMER_TRIGGER, old)
+            }
+            editor.remove(KEY_LOW_BATTERY_AUTO_START)
+        }
+        editor.putBoolean(KEY_MIGRATION_V138, true).apply()
     }
 
     /** Drops every stored "sms" bot row (profiles, states, claims) and
@@ -443,9 +466,24 @@ class LauncherPreferences private constructor(context: Context) {
     // live state, and the snapshot of everything it changed, so turning
     // off restores the launcher exactly as it was. All of it persists,
     // so a reboot or app restart keeps the mode correct.
-    private val _lowBatteryAutoStart =
-        MutableStateFlow(prefs.getBoolean(KEY_LOW_BATTERY_AUTO_START, true))
-    val lowBatteryAutoStart: StateFlow<Boolean> = _lowBatteryAutoStart.asStateFlow()
+    // v1.38.0 (§32): separate Battery / Timer trigger toggles (master gone).
+    private val _lowBatteryBatteryTrigger =
+        MutableStateFlow(prefs.getBoolean(KEY_LOW_BATTERY_BATTERY_TRIGGER, true))
+    val lowBatteryBatteryTrigger: StateFlow<Boolean> = _lowBatteryBatteryTrigger.asStateFlow()
+
+    private val _lowBatteryTimerTrigger =
+        MutableStateFlow(prefs.getBoolean(KEY_LOW_BATTERY_TIMER_TRIGGER, true))
+    val lowBatteryTimerTrigger: StateFlow<Boolean> = _lowBatteryTimerTrigger.asStateFlow()
+
+    // v1.38.0 (§33): System Alerts master toggle + cooldown stamps.
+    private val _systemAlertsEnabled =
+        MutableStateFlow(prefs.getBoolean(KEY_SYSTEM_ALERTS, true))
+    val systemAlertsEnabled: StateFlow<Boolean> = _systemAlertsEnabled.asStateFlow()
+
+    // v1.38.0 (§21): added system widgets, JSON [{id,pkg,cls}].
+    private val _systemWidgets =
+        MutableStateFlow(prefs.getString(KEY_SYSTEM_WIDGETS, "[]") ?: "[]")
+    val systemWidgetsJson: StateFlow<String> = _systemWidgets.asStateFlow()
 
     private val _lowBatteryPercent =
         MutableStateFlow(prefs.getInt(KEY_LOW_BATTERY_PERCENT, 30))
@@ -880,6 +918,28 @@ class LauncherPreferences private constructor(context: Context) {
         )
     }
 
+    /**
+     * Moves a tab one place left (direction < 0) or right (direction > 0)
+     * in the tab strip (FUTURE_UPDATES §27). Tab order IS the list order:
+     * [saveCustomTabs] writes the tabs as a JSON array in list order, so
+     * the new order persists across restarts, and because backup dumps
+     * every preference (prefs.all) the order is backed up and restored
+     * exactly as before — no separate order field to keep in sync.
+     * Moving past either end (or an unknown id) is a no-op.
+     */
+    fun moveCustomTab(id: String, direction: Int) {
+        if (direction == 0) return
+        val tabs = _customTabs.value
+        val from = tabs.indexOfFirst { it.id == id }
+        if (from < 0) return
+        val to = from + if (direction < 0) -1 else 1
+        if (to !in tabs.indices) return
+        val reordered = tabs.toMutableList()
+        val moved = reordered.removeAt(from)
+        reordered.add(to, moved)
+        saveCustomTabs(reordered)
+    }
+
     /** Deletes a tab; its apps go back to unassigned (the All Apps tab). */
     fun deleteCustomTab(id: String) {
         saveCustomTabs(_customTabs.value.filterNot { it.id == id })
@@ -905,9 +965,37 @@ class LauncherPreferences private constructor(context: Context) {
     // The engine that applies/restores lives in util/LowBatteryMode;
     // these are just the persisted settings, state and snapshot.
 
-    fun setLowBatteryAutoStart(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_LOW_BATTERY_AUTO_START, enabled).apply()
-        _lowBatteryAutoStart.value = enabled
+    fun setLowBatteryBatteryTrigger(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_LOW_BATTERY_BATTERY_TRIGGER, enabled).apply()
+        _lowBatteryBatteryTrigger.value = enabled
+    }
+
+    fun setLowBatteryTimerTrigger(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_LOW_BATTERY_TIMER_TRIGGER, enabled).apply()
+        _lowBatteryTimerTrigger.value = enabled
+    }
+
+    fun setSystemAlertsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SYSTEM_ALERTS, enabled).apply()
+        _systemAlertsEnabled.value = enabled
+    }
+
+    fun setSystemWidgetsJson(json: String) {
+        prefs.edit().putString(KEY_SYSTEM_WIDGETS, json).apply()
+        _systemWidgets.value = json
+    }
+
+    /** Generic cooldown stamp for System Alerts (§33). */
+    fun alertLastMillis(key: String): Long = prefs.getLong("alert_last_$key", 0L)
+
+    fun setAlertLastMillis(key: String, value: Long) {
+        prefs.edit().putLong("alert_last_$key", value).apply()
+    }
+
+    fun updateNotifiedVersion(): String = prefs.getString(KEY_UPDATE_NOTIFIED, "") ?: ""
+
+    fun setUpdateNotifiedVersion(v: String) {
+        prefs.edit().putString(KEY_UPDATE_NOTIFIED, v).apply()
     }
 
     fun setLowBatteryPercent(percent: Int) {
@@ -2756,6 +2844,7 @@ class LauncherPreferences private constructor(context: Context) {
             // v1.37.0: fixed-theme keys from an old backup were skipped
             // above; this also purges any that slipped in another way.
             applyMigrationV137(force = true)
+            applyMigrationV138(force = true)
             reloadAll()
             true
         } catch (_: Exception) {
@@ -2779,7 +2868,12 @@ class LauncherPreferences private constructor(context: Context) {
             prefs.getStringSet(KEY_LOCKED_LAUNCHER_APPS, emptySet()) ?: emptySet()
         _customTabs.value = loadCustomTabs()
         _customTabAssignments.value = loadCustomTabAssignments()
-        _lowBatteryAutoStart.value = prefs.getBoolean(KEY_LOW_BATTERY_AUTO_START, true)
+        _lowBatteryBatteryTrigger.value =
+            prefs.getBoolean(KEY_LOW_BATTERY_BATTERY_TRIGGER, true)
+        _lowBatteryTimerTrigger.value =
+            prefs.getBoolean(KEY_LOW_BATTERY_TIMER_TRIGGER, true)
+        _systemAlertsEnabled.value = prefs.getBoolean(KEY_SYSTEM_ALERTS, true)
+        _systemWidgets.value = prefs.getString(KEY_SYSTEM_WIDGETS, "[]") ?: "[]"
         _lowBatteryPercent.value = prefs.getInt(KEY_LOW_BATTERY_PERCENT, 30)
         _lowBatteryStartMinutes.value = prefs.getInt(KEY_LOW_BATTERY_START, 22 * 60)
         _lowBatteryEndMinutes.value = prefs.getInt(KEY_LOW_BATTERY_END, 5 * 60)
@@ -2894,6 +2988,11 @@ class LauncherPreferences private constructor(context: Context) {
         private const val KEY_CUSTOM_TABS = "custom_tabs_v136"
         private const val KEY_CUSTOM_TAB_ASSIGNMENTS = "custom_tab_assignments_v136"
         private const val KEY_LOW_BATTERY_AUTO_START = "low_battery_auto_start_v136"
+        private const val KEY_LOW_BATTERY_BATTERY_TRIGGER = "low_battery_battery_trigger_v138"
+        private const val KEY_LOW_BATTERY_TIMER_TRIGGER = "low_battery_timer_trigger_v138"
+        private const val KEY_SYSTEM_ALERTS = "system_alerts_enabled_v138"
+        private const val KEY_SYSTEM_WIDGETS = "system_widgets_v138"
+        private const val KEY_UPDATE_NOTIFIED = "update_notified_version_v138"
         private const val KEY_LOW_BATTERY_PERCENT = "low_battery_percent_v136"
         private const val KEY_LOW_BATTERY_START = "low_battery_start_minutes_v136"
         private const val KEY_LOW_BATTERY_END = "low_battery_end_minutes_v136"
@@ -2971,6 +3070,7 @@ class LauncherPreferences private constructor(context: Context) {
         private const val KEY_MIGRATION_V134 = "migration_applied_v134"
         // v1.37.0: fixed themes removal guard (see applyMigrationV137).
         private const val KEY_MIGRATION_V137 = "migration_applied_v137"
+        private const val KEY_MIGRATION_V138 = "migration_applied_v138"
         // v1.34.2: bundled pre-set wallpapers removal guard (see
         // applyMigrationV1342) — a stored "preset:<id>" selection is
         // cleared to None on upgrade.

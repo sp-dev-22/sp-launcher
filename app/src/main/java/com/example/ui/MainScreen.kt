@@ -48,6 +48,7 @@ import com.example.ui.components.UndoBar
 import com.example.ui.components.WebAppDataMigration
 import com.example.ui.components.ImageWallpaperBackground
 import com.example.ui.components.WhatsNewDialog
+import com.example.ui.components.scrollablePopupContent
 import com.example.ui.screens.AlertsScreen
 import com.example.ui.screens.AppLockScreen
 import com.example.ui.screens.AutoAnimationsScreen
@@ -62,6 +63,7 @@ import com.example.ui.screens.FocusScreen
 import com.example.ui.screens.GoalsScreen
 import com.example.ui.screens.HiddenAppsScreen
 import com.example.ui.screens.LowBatteryScreen
+import com.example.ui.screens.SystemWidgetsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.PracticeScreen
 import com.example.ui.screens.ProgressScreen
@@ -206,12 +208,16 @@ fun MainScreen(
     val customTabs by viewModel.customTabs.collectAsState()
     val customTabAssignments by viewModel.customTabAssignments.collectAsState()
     val showLowBattery by viewModel.showLowBattery.collectAsState()
-    val lowBatteryAutoStart by viewModel.lowBatteryAutoStart.collectAsState()
+    val lowBatteryBatteryTrigger by viewModel.lowBatteryBatteryTrigger.collectAsState()
+    val lowBatteryTimerTrigger by viewModel.lowBatteryTimerTrigger.collectAsState()
     val lowBatteryPercent by viewModel.lowBatteryPercent.collectAsState()
     val lowBatteryStartMinutes by viewModel.lowBatteryStartMinutes.collectAsState()
     val lowBatteryEndMinutes by viewModel.lowBatteryEndMinutes.collectAsState()
     val lowBatteryActive by viewModel.lowBatteryActive.collectAsState()
     val lowBatteryManual by viewModel.lowBatteryManual.collectAsState()
+    val systemAlertsEnabled by viewModel.systemAlertsEnabled.collectAsState()
+    val showSystemWidgets by viewModel.showSystemWidgets.collectAsState()
+    val systemWidgets by viewModel.systemWidgets.collectAsState()
     // "New tab…" from an app's long-press sheet: the app waiting for its tab.
     var newTabForPackage by remember { mutableStateOf<String?>(null) }
     val appLockDialog by viewModel.appLockDialog.collectAsState()
@@ -243,7 +249,7 @@ fun MainScreen(
         showAlertsScreen || showTasksScreen || showSupport || showSearch ||
         showHiddenApps || showPractice || showAppLock || showAutoAnimations ||
         showQrScanner || showProgress || showFocus || showWallpapers ||
-        showRechargeManager || showExpenseManager || showLowBattery ||
+        showRechargeManager || showExpenseManager || showLowBattery || showSystemWidgets ||
         unlockedReward != null
 
     // v1.34.0: the image wallpaper — light AND dark mode both (Android
@@ -269,12 +275,13 @@ fun MainScreen(
             showGoals || showAlertsScreen || showTasksScreen || showSupport || showSearch ||
             showHiddenApps || showPractice || showAutoAnimations || showAppLock ||
             showQrScanner || showProgress || showFocus || showWallpapers ||
-            showRechargeManager || showExpenseManager || showLowBattery ||
+            showRechargeManager || showExpenseManager || showLowBattery || showSystemWidgets ||
             unlockedReward != null
     ) {
         when {
             unlockedReward != null -> viewModel.dismissReward()
             showLowBattery -> viewModel.setShowLowBattery(false)
+            showSystemWidgets -> viewModel.setShowSystemWidgets(false)
             showExpenseManager -> viewModel.setShowExpenseManager(false)
             showRechargeManager -> viewModel.setShowRechargeManager(false)
             showWallpapers -> viewModel.setShowWallpapers(false)
@@ -413,6 +420,10 @@ fun MainScreen(
                             exportPayload = { key, format ->
                                 viewModel.launcherExportPayload(key, format)
                             },
+                            onOpenSystemWidgets = { viewModel.setShowSystemWidgets(true) },
+                            systemAlertsEnabled = systemAlertsEnabled,
+                            onToggleSystemAlerts = { viewModel.setSystemAlertsEnabled(it) },
+                            onCheckForUpdates = { cb -> viewModel.checkForUpdates(cb) },
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -480,6 +491,8 @@ fun MainScreen(
                             // v1.35.0: widgets go transparent only when an
                             // image wallpaper is actually applied.
                             hasImageWallpaper = hasImageWallpaper,
+                            systemWidgets = systemWidgets,
+                            onRemoveSystemWidget = { viewModel.removeSystemWidget(it) },
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -502,6 +515,9 @@ fun MainScreen(
                                 viewModel.renameCustomTab(id, name)
                             },
                             onDeleteCustomTab = { id -> viewModel.deleteCustomTab(id) },
+                            onMoveCustomTab = { id, direction ->
+                                viewModel.moveCustomTab(id, direction)
+                            },
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -741,8 +757,10 @@ fun MainScreen(
             if (showLowBattery) {
                 val batteryNow = viewModel.lowBatteryStateNow()
                 LowBatteryScreen(
-                    autoStart = lowBatteryAutoStart,
-                    onToggleAutoStart = { viewModel.setLowBatteryAutoStart(it) },
+                    batteryTrigger = lowBatteryBatteryTrigger,
+                    onToggleBatteryTrigger = { viewModel.setLowBatteryBatteryTrigger(it) },
+                    timerTrigger = lowBatteryTimerTrigger,
+                    onToggleTimerTrigger = { viewModel.setLowBatteryTimerTrigger(it) },
                     batteryPercent = lowBatteryPercent,
                     onSetBatteryPercent = { viewModel.setLowBatteryPercent(it) },
                     startMinutes = lowBatteryStartMinutes,
@@ -754,6 +772,16 @@ fun MainScreen(
                     isCharging = batteryNow.charging,
                     onSetManual = { viewModel.setLowBatteryManual(it) },
                     onBack = { viewModel.setShowLowBattery(false) }
+                )
+            }
+
+            // v1.38.0 (§21): Settings > System Widgets picker.
+            if (showSystemWidgets) {
+                SystemWidgetsScreen(
+                    added = systemWidgets,
+                    onAdd = { viewModel.addSystemWidget(it) },
+                    onRemove = { viewModel.removeSystemWidget(it) },
+                    onBack = { viewModel.setShowSystemWidgets(false) }
                 )
             }
 
@@ -821,9 +849,9 @@ fun MainScreen(
             onDismissRequest = { newTabForPackage = null },
             title = { Text("New tab") },
             text = {
-                Column {
+                Column(modifier = Modifier.scrollablePopupContent()) {
                     Text(
-                        "Tab ka naam likho — ye app usi tab me chala jayega.",
+                        "Enter a name for the tab — this app will move into that tab.",
                         style = MaterialTheme.typography.bodySmall
                     )
                     OutlinedTextField(
@@ -846,7 +874,7 @@ fun MainScreen(
                         } else {
                             Toast.makeText(
                                 context,
-                                "Tab nahi bana — naam khaali hai ya 20 tabs ho gaye hain",
+                                "Tab not created — the name is empty or you already have 20 tabs",
                                 Toast.LENGTH_SHORT
                             ).show()
                         }

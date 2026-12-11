@@ -198,11 +198,11 @@ fun maskWifiQr(text: String): String {
 fun qrPayUpi(context: Context, text: String) {
     try {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(text.trim()))
-        context.startActivity(Intent.createChooser(intent, "Pay karein"))
+        context.startActivity(Intent.createChooser(intent, "Pay"))
     } catch (_: ActivityNotFoundException) {
-        Toast.makeText(context, "Koi UPI app nahi mila", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "No UPI app found", Toast.LENGTH_SHORT).show()
     } catch (_: Exception) {
-        Toast.makeText(context, "Pay nahi ho paya", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "Could not pay", Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -210,13 +210,13 @@ fun qrPayUpi(context: Context, text: String) {
 fun qrOpenLink(context: Context, text: String) {
     val url = text.trim()
     if (!url.startsWith("http://") && !url.startsWith("https://")) {
-        Toast.makeText(context, "Ye link nahi hai", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "This is not a link", Toast.LENGTH_SHORT).show()
         return
     }
     try {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     } catch (_: Exception) {
-        Toast.makeText(context, "Link nahi khul paya", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "Could not open the link", Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -225,7 +225,7 @@ fun qrDial(context: Context, digits: String) {
     try {
         context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$digits")))
     } catch (_: Exception) {
-        Toast.makeText(context, "Dialer nahi khul paya", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "Could not open the dialer", Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -234,7 +234,7 @@ fun qrSendMail(context: Context, address: String) {
     try {
         context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$address")))
     } catch (_: Exception) {
-        Toast.makeText(context, "Mail app nahi khula", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "Could not open a mail app", Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -243,7 +243,7 @@ fun qrOpenMaps(context: Context, text: String) {
     try {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(text.trim())))
     } catch (_: Exception) {
-        Toast.makeText(context, "Maps nahi khul paya", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "Could not open Maps", Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -256,16 +256,16 @@ fun qrOpenMaps(context: Context, text: String) {
  */
 fun qrConnectWifi(context: Context, wifi: QrWifiInfo): String {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-        return "WiFi connect ke liye Android 10 ya upar chahiye"
+        return "Android 10 or above is needed to connect to WiFi"
     }
     if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) !=
         PackageManager.PERMISSION_GRANTED
     ) {
-        return "WiFi connect ke liye location permission chahiye"
+        return "Location permission is needed to connect to WiFi"
     }
     return try {
         val manager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-            ?: return "WiFi service nahi mila"
+            ?: return "WiFi service not found"
         if (wifi.security.uppercase() == "WEP") {
             // WifiNetworkSuggestion does NOT support WEP — there is no
             // setWepPassphrase API at all. Copy the password and open WiFi
@@ -282,7 +282,7 @@ fun qrConnectWifi(context: Context, wifi: QrWifiInfo): String {
                 )
             } catch (_: Exception) {
             }
-            return "WEP network auto-connect nahi hota — password copy ho gaya hai, WiFi settings me \"${wifi.ssid}\" se manually connect karein"
+            return "WEP networks cannot auto-connect — the password has been copied; connect to \"${wifi.ssid}\" manually in WiFi settings"
         }
         val builder = WifiNetworkSuggestion.Builder().setSsid(wifi.ssid)
         if (!wifi.password.isNullOrBlank()) {
@@ -290,11 +290,11 @@ fun qrConnectWifi(context: Context, wifi: QrWifiInfo): String {
         }
         val status = manager.addNetworkSuggestions(listOf(builder.build()))
         if (status == WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS) {
-            "WiFi suggestion add ho gaya — system prompt par Allow karo, phir \"${wifi.ssid}\" se connect ho jayega"
+            "WiFi suggestion added — tap Allow on the system prompt, then it will connect to \"${wifi.ssid}\""
         } else {
-            "WiFi connect nahi ho paya — dobara try karein"
+            "Could not connect to WiFi — please try again"
         }
     } catch (_: Exception) {
-        "WiFi connect nahi ho paya — dobara try karein"
+        "Could not connect to WiFi — please try again"
     }
 }

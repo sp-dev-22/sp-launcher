@@ -35,14 +35,16 @@ fun WhatsNewDialog(
             )
         },
         text = {
-            Column {
+            // §28: the notes scroll inside a 70%-of-screen cap; the
+            // title and "Got it" stay fixed and always reachable.
+            Column(modifier = Modifier.scrollablePopupContent()) {
                 Text(
                     "This update brings:",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                WHAT_S_NEW_1_37_0.forEach { line ->
+                WHAT_S_NEW_1_38_0.forEach { line ->
                     Text("- $line", fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -65,6 +67,17 @@ fun WhatsNewDialog(
         }
     )
 }
+
+private val WHAT_S_NEW_1_38_0 = listOf(
+    "System Widgets: add Android system widgets — Clock, Calendar, Weather and more — to Home from Settings > System Widgets. Tap + to add, tap the small x on Home to remove",
+    "Wallpaper refresh: the download list is now the best 50 wallpapers from the website's 200. Wallpapers you already downloaded stay exactly as they are — nothing is deleted",
+    "QR Scanner can scan from the gallery: pick an image with a QR code and get the same result card and actions as a camera scan",
+    "Custom Tabs can be reordered: long-press a tab, tap Reorder, and move it left or right",
+    "Popups scroll properly now, even with large text — nothing gets cut off",
+    "The whole app is in English now, for users everywhere",
+    "Low Battery Mode has separate Battery and Timer trigger toggles — use either one, both, or neither",
+    "System Alerts: notifications for auto-backup folder problems, backup saved/failed, new updates on GitHub, wallpaper download failures and low storage — with a toggle in Settings, plus a manual Check for updates"
+)
 
 private val WHAT_S_NEW_1_37_0 = listOf(
     "Fixed themes are gone: the launcher colours now come from your wallpaper — Dark, Lite and Lighter are read from the current wallpaper, so change the wallpaper (by hand or Auto Change) and the whole launcher re-colours itself. No wallpaper means neutral colours",

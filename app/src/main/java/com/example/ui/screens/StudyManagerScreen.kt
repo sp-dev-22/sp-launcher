@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.components.scrollablePopupContent
 import com.example.data.model.StudyClass
 import com.example.data.model.StudyCourse
 import com.example.data.model.StudyStatus
@@ -211,7 +212,7 @@ fun StudyManagerScreen(
                             LauncherExport.shareText(
                                 context, "sp-launcher-study.txt",
                                 StudyExport.toPlainText(courses),
-                                "Study Manager share karein"
+                                "Share Study Manager"
                             )
                         }
                     )
@@ -222,7 +223,7 @@ fun StudyManagerScreen(
                             LauncherExport.shareJson(
                                 context, "sp-launcher-study.json",
                                 StudyExport.toJson(courses),
-                                "Study Manager share karein"
+                                "Share Study Manager"
                             )
                         }
                     )
@@ -237,7 +238,7 @@ fun StudyManagerScreen(
                                     "application/pdf",
                                     StudyExport.toPdf(courses)
                                 ),
-                                "Study Manager share karein"
+                                "Share Study Manager"
                             )
                         }
                     )
@@ -424,7 +425,8 @@ fun StudyManagerScreen(
             text = {
                 Text(
                     "This clears the Reminder and Deadline of every study task. " +
-                        "Your completed / pending marks are kept. Continue?"
+                        "Your completed / pending marks are kept. Continue?",
+                    modifier = Modifier.scrollablePopupContent()
                 )
             },
             confirmButton = {
@@ -720,7 +722,7 @@ private fun ScheduleDialog(
         onDismissRequest = onDismiss,
         title = { Text(target.name, fontWeight = FontWeight.Bold) },
         text = {
-            Column {
+            Column(modifier = Modifier.scrollablePopupContent()) {
                 Text("Reminder (notification)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 Text(
                     text = alert?.let { formatDateTime(it) } ?: "Not set",

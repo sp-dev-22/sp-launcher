@@ -34,11 +34,11 @@ class TodayReminderReceiver : BroadcastReceiver() {
         show(
             context,
             notificationId(kind),
-            "Focus pura",
+            "Focus complete",
             if (minutes > 0) {
-                "$minutes minute ho gaye. Checklist item tick kar do, ya ek break le lo."
+                "$minutes minutes are up. Tick off a checklist item, or take a break."
             } else {
-                "Focus session khatam. Checklist item tick kar do, ya ek break le lo."
+                "Focus session finished. Tick off a checklist item, or take a break."
             }
         )
     }

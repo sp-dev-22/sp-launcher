@@ -30,7 +30,7 @@ class ProgressCalcTest {
         assertEquals(7, week.size)
         assertEquals(listOf(-3, -2, -1, 0, 1, 2, 3), week.map { it.offset })
         assertEquals(DailyFocus.epochDay(now), week[3].epochDay)
-        assertEquals("Aaj", week[3].label)
+        assertEquals("Today", week[3].label)
     }
 
     @Test

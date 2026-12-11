@@ -157,7 +157,7 @@ class DailyFocusTest {
 
     @Test
     fun progressLine_isTheOneLineHomeShows() {
-        assertEquals("Aaj 2/3 pure", DailyFocus.progressLine(2, 3))
-        assertEquals("Aaj koi task nahi chuna", DailyFocus.progressLine(0, 0))
+        assertEquals("Today 2/3 done", DailyFocus.progressLine(2, 3))
+        assertEquals("No checklist item picked for today", DailyFocus.progressLine(0, 0))
     }
 }

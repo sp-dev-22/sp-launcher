@@ -39,6 +39,9 @@ import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Widgets
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -65,6 +68,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.components.scrollablePopupContent
 import com.example.BuildConfig
 import com.example.data.model.FavoriteSlots
 import com.example.data.model.LauncherApps
@@ -162,10 +166,18 @@ fun SettingsScreen(
     // Builds the payload; this screen owns the SAF/share launchers.
     exportPayload: (String, LauncherExport.Format) -> LauncherExport.Payload? =
         { _, _ -> null },
+    // v1.38.0 (§21/§33): system widgets picker, System Alerts toggle,
+    // manual GitHub update check.
+    onOpenSystemWidgets: () -> Unit = {},
+    systemAlertsEnabled: Boolean = true,
+    onToggleSystemAlerts: (Boolean) -> Unit = {},
+    onCheckForUpdates: ((String) -> Unit) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
     var selectedTab by remember { mutableIntStateOf(0) }
+    var updateCheckResult by remember { mutableStateOf<String?>(null) }
+    val settingsContext = LocalContext.current
 
     // v1.26.0: which Launcher app's actions are open (⋮ or long-press on
     // its Apps-tab row), and whether its Add just hit a full favorites bar.
@@ -193,7 +205,7 @@ fun SettingsScreen(
             val ok = FileIo.writeBytes(context, uri, payload.bytes)
             Toast.makeText(
                 context,
-                if (ok) "Export save ho gaya" else "Export fail ho gaya",
+                if (ok) "Export saved" else "Export failed",
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -207,7 +219,7 @@ fun SettingsScreen(
             val ok = FileIo.writeBytes(context, uri, payload.bytes)
             Toast.makeText(
                 context,
-                if (ok) "Export save ho gaya" else "Export fail ho gaya",
+                if (ok) "Export saved" else "Export failed",
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -221,7 +233,7 @@ fun SettingsScreen(
             val ok = FileIo.writeBytes(context, uri, payload.bytes)
             Toast.makeText(
                 context,
-                if (ok) "Export save ho gaya" else "Export fail ho gaya",
+                if (ok) "Export saved" else "Export failed",
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -239,9 +251,9 @@ fun SettingsScreen(
 
     fun startShare(key: String, label: String, format: LauncherExport.Format) {
         val payload = exportPayload(key, format) ?: return
-        val ok = LauncherExport.share(context, payload, "$label share karein")
+        val ok = LauncherExport.share(context, payload, "Share $label")
         if (!ok) {
-            Toast.makeText(context, "Share nahi ho paya", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Could not share", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -325,7 +337,7 @@ fun SettingsScreen(
                 // colours follow it (v1.37.0), gallery se bhi chuno.
                 SettingsItemRow(
                     title = "Wallpapers",
-                    subtitle = "Image wallpaper — launcher colours follow it, gallery se bhi chuno",
+                    subtitle = "Image wallpaper — launcher colours follow it; pick from the gallery too",
                     icon = {
                         Icon(
                             imageVector = Icons.Default.Image,
@@ -366,7 +378,7 @@ fun SettingsScreen(
                     subtitle = if (lowBatteryActive)
                         "ON — wallpaper off, Night Mode, neutral colours"
                     else
-                        "Battery % ya time par auto start — wallpaper, animations band",
+                        "Auto-starts at a battery % or time — wallpaper and animations off",
                     icon = {
                         Icon(
                             imageVector = Icons.Default.BatteryChargingFull,
@@ -406,42 +418,42 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
-                            text = "Home screen par ghadi aur date dikhayein, aur date par tap karne se kya khule",
+                            text = "Show the clock and date on the Home screen, and choose what tapping the date opens",
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f)
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         ClockDateSwitchRow(
                             title = "Show Clock",
-                            subtitle = "Home par ghadi dikhayein",
+                            subtitle = "Show the clock on Home",
                             checked = showTime,
                             onCheckedChange = onToggleShowTime,
                             testTag = "settings_show_clock"
                         )
                         ClockDateSwitchRow(
                             title = "Show Date",
-                            subtitle = "Home par date dikhayein",
+                            subtitle = "Show the date on Home",
                             checked = showDate,
                             onCheckedChange = onToggleShowDate,
                             testTag = "settings_show_date"
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "Date par tap karne se khule",
+                            text = "Tapping the date opens",
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f)
                         )
                         ClockDateOptionRow(
                             selected = !dateOpensSystem,
                             title = "In-app Calendar",
-                            subtitle = "Launcher ke andar wala calendar",
+                            subtitle = "The calendar inside the launcher",
                             onClick = { onSetDateOpensSystem(false) },
                             testTag = "settings_date_in_app"
                         )
                         ClockDateOptionRow(
                             selected = dateOpensSystem,
                             title = "System Calendar",
-                            subtitle = "Phone ka calendar app",
+                            subtitle = "Your phone's calendar app",
                             onClick = { onSetDateOpensSystem(true) },
                             testTag = "settings_date_system"
                         )
@@ -546,12 +558,107 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
+                // System Widgets (v1.38.0, §21): add Android system
+                // widgets (Clock, Calendar, Weather...) to Home.
+                SettingsItemRow(
+                    title = "System Widgets",
+                    subtitle = "Add Clock, Calendar, Weather and other system widgets to Home",
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.Widgets,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    },
+                    onClick = onOpenSystemWidgets,
+                    testTag = "settings_system_widgets"
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // System Alerts (v1.38.0, §33).
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .testTag("settings_system_alerts"),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    ),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Notifications,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "System Alerts",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = 17.sp, fontWeight = FontWeight.Medium
+                                ),
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            Text(
+                                text = "Backup, update, storage and download notifications",
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f)
+                            )
+                        }
+                        Switch(
+                            checked = systemAlertsEnabled,
+                            onCheckedChange = onToggleSystemAlerts,
+                            modifier = Modifier.testTag("settings_system_alerts_switch")
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Check for updates (v1.38.0, §33): GitHub latest release.
+                SettingsItemRow(
+                    title = "Check for updates",
+                    subtitle = updateCheckResult
+                        ?: "Check GitHub for a newer SP Launcher version",
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.SystemUpdate,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    },
+                    onClick = {
+                        updateCheckResult = "Checking…"
+                        onCheckForUpdates { result ->
+                            updateCheckResult = result
+                            Toast.makeText(
+                                settingsContext, result, Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    },
+                    testTag = "settings_check_updates"
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
                 // What's New (v1.27.0): reopens the same popup shown on
                 // first launch after an update — display only, it changes
                 // no shown-version state.
                 SettingsItemRow(
                     title = "What's New",
-                    subtitle = "Is update me kya naya hai — wahi popup dobara dekho",
+                    subtitle = "What is new in this update — see that popup again",
                     icon = {
                         Icon(
                             imageVector = Icons.Default.Star,
@@ -686,7 +793,7 @@ fun SettingsScreen(
                 // 6. Progress (v1.23.2): no longer a drawer app — it lives here.
                 SettingsItemRow(
                     title = "Progress",
-                    subtitle = "7 din ki progress — Checklist, Study Tasks, Alerts, Study Popups, Focus",
+                    subtitle = "7 days of progress — Checklist, Study Tasks, Alerts, Study Popups, Focus",
                     icon = {
                         Icon(
                             imageVector = Icons.Default.BarChart,
@@ -707,7 +814,7 @@ fun SettingsScreen(
                 // study task, or any Study Manager task.
                 SettingsItemRow(
                     title = "Focus",
-                    subtitle = "Preset ya study task par timed focus session — minutes Progress me dikhte hain",
+                    subtitle = "Timed focus session on a preset or study task — minutes show in Progress",
                     icon = {
                         Icon(
                             imageVector = Icons.Default.Timer,
@@ -729,7 +836,7 @@ fun SettingsScreen(
                 // No Home widget, no drawer entry.
                 SettingsItemRow(
                     title = "Mobile Recharge Manager",
-                    subtitle = "Family recharges aur expiry — offline, phone me hi save hota hai",
+                    subtitle = "Family recharges and expiry — offline, saved only on your phone",
                     icon = {
                         Icon(
                             imageVector = Icons.Default.Phone,
@@ -751,7 +858,7 @@ fun SettingsScreen(
                 // No Home widget, no drawer entry.
                 SettingsItemRow(
                     title = "Expense Manager",
-                    subtitle = "Pocket money kharcha track karo — offline, phone me hi save hota hai",
+                    subtitle = "Track pocket-money spending — offline, saved only on your phone",
                     icon = {
                         Icon(
                             imageVector = Icons.Default.Receipt,
@@ -772,7 +879,7 @@ fun SettingsScreen(
                 // copy, open ya share karo. No Home widget, no drawer entry.
                 SettingsItemRow(
                     title = "QR Scanner",
-                    subtitle = "QR code scan karo — text ya link copy, open ya share karo",
+                    subtitle = "Scan a QR code — copy, open or share the text or link",
                     icon = {
                         Icon(
                             imageVector = Icons.Default.QrCodeScanner,
@@ -814,7 +921,7 @@ fun SettingsScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
+                        .scrollablePopupContent()
                 ) {
                     if (launcherAddFailed) {
                         Text(
