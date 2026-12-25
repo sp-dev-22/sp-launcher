@@ -524,6 +524,9 @@ object QrScanHistory {
         return updated
     }
 
+    /** Replaces the stored history (v1.40.0 merge import writes its result here). */
+    fun saveAll(context: Context, history: List<QrScanEntry>) = save(context, history)
+
     private fun save(context: Context, history: List<QrScanEntry>) {
         val array = JSONArray()
         for (entry in history) {

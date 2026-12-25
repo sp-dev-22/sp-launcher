@@ -7,8 +7,23 @@ import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
 import androidx.core.content.FileProvider
 import com.example.data.model.AlertItem
+import com.example.data.model.ExpenseState
+import com.example.data.model.FlashcardItem
+import com.example.data.model.FocusPreset
+import com.example.data.model.FocusSession
 import com.example.data.model.GoalItem
+import com.example.data.model.RechargeMember
+import com.example.data.model.StudyCourse
+import com.example.data.model.StudyPopupSettings
 import com.example.data.model.TaskItem
+import com.example.data.model.daysLeft
+import com.example.data.model.gullakBalance
+import com.example.data.model.inr
+import com.example.data.model.monthlyEstimate
+import com.example.data.model.prettyIsoDate
+import com.example.data.model.toJson
+import com.example.data.model.totalMoney
+import com.example.data.model.walletBalance
 import com.example.ui.screens.QrScanEntry
 import org.json.JSONArray
 import org.json.JSONObject
@@ -19,23 +34,26 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Export & Share for the Launcher apps (v1.36.0, FUTURE_UPDATES §24).
+ * Import / Export / Share for the Launcher apps (v1.40.0, Item 4).
  *
- * Text / JSON / PDF for Goals, Alerts, Checklist, Progress and the QR
- * Scanner history — offered from each app's ⋮ menu in Settings > Apps.
- * (Study Manager, Expense Manager and Mobile Recharge Manager already
- * had their own internal export, so they get no ⋮ export; theirs was
- * upgraded in place instead. Study Popups and Focus have no export.)
+ * Exactly two file formats exist now, for every Launcher app:
+ *  - JSON = the app's own backup file. Export writes it, Import reads it
+ *    back and MERGES it (see [LauncherImport]) — importing never
+ *    overwrites or deletes what is already on the phone.
+ *  - PDF = the share format. Share stages a readable PDF and opens the
+ *    share sheet.
+ * The old Text format and the scattered internal export buttons are gone;
+ * all three actions live in each app's ⋮ menu in Settings > Apps.
+ * (Progress is a derived view of the other apps, so it exports/shares
+ * only — there is no stored Progress data an import could merge into.)
  *
- * Export writes through SAF CreateDocument (like StudyExport). Share
- * stages the file in cacheDir/exports/ and sends it through the
- * FileProvider already in the manifest (file_paths.xml lists exports/).
- * Framework APIs only — no new dependency.
+ * Export writes through SAF CreateDocument. Share stages the file in
+ * cacheDir/exports/ and sends it through the FileProvider already in
+ * the manifest. Framework APIs only — no new dependency.
  */
 object LauncherExport {
 
     enum class Format(val label: String, val extension: String, val mimeType: String) {
-        TEXT("Text", "txt", "text/plain"),
         JSON("JSON", "json", "application/json"),
         PDF("PDF", "pdf", "application/pdf")
     }
@@ -50,9 +68,6 @@ object LauncherExport {
 
     private fun payload(baseName: String, format: Format, text: String, json: String): Payload =
         when (format) {
-            Format.TEXT -> Payload(
-                "$baseName.txt", format.mimeType, text.toByteArray(Charsets.UTF_8)
-            )
             Format.JSON -> Payload(
                 "$baseName.json", format.mimeType, json.toByteArray(Charsets.UTF_8)
             )
@@ -62,15 +77,75 @@ object LauncherExport {
     private fun root(section: String): JSONObject = JSONObject().apply {
         put("app", "SP Launcher")
         put("section", section)
+        put("formatVersion", 1)
         put("exportedAt", System.currentTimeMillis())
     }
+
+    private fun header(title: String): StringBuilder = StringBuilder().apply {
+        append("SP Launcher — ").append(title).append("\n")
+        append("Exported: ").append(date(System.currentTimeMillis())).append("\n\n")
+    }
+
+    // ------------------------------------------------------- Study Manager
+
+    fun study(courses: List<StudyCourse>, format: Format): Payload =
+        payload(
+            "sp-launcher-study", format,
+            StudyExport.toPlainText(courses), StudyExport.toJson(courses)
+        )
+
+    // -------------------------------------------------------- Study Popups
+
+    fun popups(
+        cards: List<FlashcardItem>,
+        settings: StudyPopupSettings,
+        format: Format
+    ): Payload {
+        val sb = header("Study Popups")
+        sb.append("Popups: ").append(if (settings.enabled) "on" else "off")
+            .append(", ").append(clock(settings.startMinutes))
+            .append(" to ").append(clock(settings.stopMinutes))
+            .append(", every ").append(settings.intervalMinutes).append(" minutes\n\n")
+        if (cards.isEmpty()) sb.append("No cards yet.\n")
+        for (card in cards) {
+            sb.append("- ").append(card.front).append("\n")
+            sb.append("  ").append(card.back.replace("\n", "\n  ")).append("\n")
+            if (card.deck.isNotBlank()) sb.append("  Deck: ").append(card.deck).append("\n")
+            if (card.locked) sb.append("  [mastered]\n")
+        }
+        val arr = JSONArray()
+        for (card in cards) {
+            arr.put(JSONObject().apply {
+                put("id", card.id)
+                put("front", card.front)
+                put("back", card.back)
+                put("locked", card.locked)
+                put("repeatStage", card.repeatStage)
+                put("nextDueMillis", card.nextDueMillis ?: JSONObject.NULL)
+                put("deck", card.deck)
+                put("masteredAtMillis", card.masteredAtMillis ?: JSONObject.NULL)
+            })
+        }
+        val json = root("studyPopups")
+            .put("settings", JSONObject().apply {
+                put("enabled", settings.enabled)
+                put("startMinutes", settings.startMinutes)
+                put("stopMinutes", settings.stopMinutes)
+                put("intervalMinutes", settings.intervalMinutes)
+                put("disabledDecks", JSONArray(settings.disabledDecks))
+            })
+            .put("cards", arr)
+            .toString(2)
+        return payload("sp-launcher-study-popups", format, sb.toString(), json)
+    }
+
+    private fun clock(minutes: Int): String =
+        "%d:%02d".format(minutes / 60, minutes % 60)
 
     // ------------------------------------------------------------- Goals
 
     fun goals(goals: List<GoalItem>, format: Format): Payload {
-        val sb = StringBuilder()
-        sb.append("SP Launcher — Goals\n")
-        sb.append("Exported: ").append(date(System.currentTimeMillis())).append("\n\n")
+        val sb = header("Goals")
         if (goals.isEmpty()) sb.append("No goals yet.\n")
         for (goal in goals) {
             sb.append("- ").append(goal.title)
@@ -100,6 +175,8 @@ object LauncherExport {
                 put("currentValue", goal.currentValue)
                 put("totalValue", goal.totalValue)
                 put("resetDaily", goal.resetDaily)
+                put("lastResetEpochDay", goal.lastResetEpochDay)
+                put("colorIndex", goal.colorIndex)
                 put("createdAtMillis", goal.createdAtMillis)
             })
         }
@@ -110,9 +187,7 @@ object LauncherExport {
     // ------------------------------------------------------------ Alerts
 
     fun alerts(alerts: List<AlertItem>, format: Format): Payload {
-        val sb = StringBuilder()
-        sb.append("SP Launcher — Alerts\n")
-        sb.append("Exported: ").append(date(System.currentTimeMillis())).append("\n\n")
+        val sb = header("Alerts")
         if (alerts.isEmpty()) sb.append("No alerts yet.\n")
         for (alert in alerts) {
             sb.append("- ").append(alert.title)
@@ -150,9 +225,7 @@ object LauncherExport {
     // --------------------------------------------------------- Checklist
 
     fun checklist(tasks: List<TaskItem>, format: Format): Payload {
-        val sb = StringBuilder()
-        sb.append("SP Launcher — Checklist\n")
-        sb.append("Exported: ").append(date(System.currentTimeMillis())).append("\n\n")
+        val sb = header("Checklist")
         if (tasks.isEmpty()) sb.append("No checklist items yet.\n")
         var done = 0
         for (task in tasks) {
@@ -192,9 +265,7 @@ object LauncherExport {
     // ---------------------------------------------------------- Progress
 
     fun progress(week: List<ProgressCalc.ProgressDay>, format: Format): Payload {
-        val sb = StringBuilder()
-        sb.append("SP Launcher — Progress (7 days)\n")
-        sb.append("Exported: ").append(date(System.currentTimeMillis())).append("\n\n")
+        val sb = header("Progress (7 days)")
         val arr = JSONArray()
         for (day in week) {
             val dayDate = SimpleDateFormat("EEE, dd MMM yyyy", Locale.getDefault())
@@ -228,12 +299,150 @@ object LauncherExport {
             put("total", progress.total)
         }
 
+    // ------------------------------------------------------------- Focus
+
+    fun focus(
+        presets: List<FocusPreset>,
+        sessions: List<FocusSession>,
+        format: Format
+    ): Payload {
+        val sb = header("Focus")
+        sb.append("Presets:\n")
+        if (presets.isEmpty()) sb.append("  No presets yet.\n")
+        for (preset in presets) {
+            sb.append("- ").append(preset.name)
+                .append("  ").append(preset.durationMinutes).append(" minutes")
+            if (preset.subject.isNotBlank()) sb.append("  (").append(preset.subject)
+            if (preset.topic.isNotBlank()) sb.append(" > ").append(preset.topic)
+            if (preset.subject.isNotBlank()) sb.append(")")
+            sb.append("\n")
+        }
+        val totalMinutes = sessions.sumOf { it.durationMinutes }
+        sb.append("\nSessions: ").append(sessions.size)
+            .append(", total ").append(totalMinutes).append(" minutes\n\n")
+        for (session in sessions.sortedByDescending { it.startedAtMillis }.take(100)) {
+            sb.append("- ").append(date(session.startedAtMillis))
+                .append("  ").append(session.durationMinutes).append(" minutes")
+            if (session.completed) sb.append("  [completed]")
+            val label = listOf(session.subject, session.topic)
+                .filter { it.isNotBlank() }.joinToString(" > ")
+            if (label.isNotBlank()) sb.append("\n  ").append(label)
+            sb.append("\n")
+        }
+        if (sessions.size > 100) {
+            sb.append("\n(Only the latest 100 sessions are shown in this PDF; ")
+            sb.append("the JSON backup holds all ").append(sessions.size).append(".)\n")
+        }
+        val presetArr = JSONArray()
+        for (preset in presets) {
+            presetArr.put(JSONObject().apply {
+                put("id", preset.id)
+                put("name", preset.name)
+                put("durationMinutes", preset.durationMinutes)
+                put("subject", preset.subject)
+                put("topic", preset.topic)
+                put("createdAtMillis", preset.createdAtMillis)
+            })
+        }
+        val sessionArr = JSONArray()
+        for (session in sessions) {
+            sessionArr.put(JSONObject().apply {
+                put("id", session.id)
+                put("presetId", session.presetId ?: JSONObject.NULL)
+                put("studyTaskId", session.studyTaskId ?: JSONObject.NULL)
+                put("subject", session.subject)
+                put("topic", session.topic)
+                put("startedAtMillis", session.startedAtMillis)
+                put("endedAtMillis", session.endedAtMillis ?: JSONObject.NULL)
+                put("durationMinutes", session.durationMinutes)
+                put("completed", session.completed)
+                put("createdAtMillis", session.createdAtMillis)
+            })
+        }
+        val json = root("focus")
+            .put("presets", presetArr)
+            .put("sessions", sessionArr)
+            .toString(2)
+        return payload("sp-launcher-focus", format, sb.toString(), json)
+    }
+
+    // ---------------------------------------------------------- Recharge
+
+    fun recharge(members: List<RechargeMember>, format: Format): Payload {
+        val sb = header("Mobile Recharge Manager")
+        sb.append("Total monthly estimate: ₹")
+            .append(members.sumOf { it.monthlyEstimate() }).append(" / month\n\n")
+        if (members.isEmpty()) sb.append("No members yet.\n")
+        for (member in members) {
+            sb.append("- ").append(member.name).append("\n")
+            sb.append("  Plan: ₹").append(member.amount)
+                .append(" · ").append(member.validityDays).append(" days")
+                .append(" · ₹").append(member.monthlyEstimate()).append("/month\n")
+            sb.append("  Start: ").append(prettyIsoDate(member.start))
+                .append("  End: ").append(prettyIsoDate(member.end))
+            val left = member.daysLeft()
+            if (left != null) sb.append("  (").append(left).append(" days left)")
+            sb.append("\n")
+            if (member.note.isNotBlank()) {
+                sb.append("  Note: ").append(member.note).append("\n")
+            }
+            if (member.history.isNotEmpty()) {
+                sb.append("  History:\n")
+                for (entry in member.history) {
+                    sb.append("    ").append(prettyIsoDate(entry.start))
+                        .append(" to ").append(prettyIsoDate(entry.end))
+                        .append(" · ₹").append(entry.amount)
+                        .append(" · ").append(entry.validityDays).append(" days\n")
+                }
+            }
+        }
+        val arr = JSONArray()
+        members.forEach { arr.put(it.toJson()) }
+        val json = root("recharge").put("members", arr).toString(2)
+        return payload("sp-launcher-recharge", format, sb.toString(), json)
+    }
+
+    // ----------------------------------------------------------- Expense
+
+    fun expense(state: ExpenseState, format: Format): Payload {
+        val sb = header("Expense Manager")
+        sb.append("Total money: ").append(inr(state.totalMoney())).append("\n")
+        sb.append("Piggy bank: ").append(inr(state.gullakBalance()))
+            .append(" of ").append(inr(state.gullak.goal)).append(" goal\n")
+        if (state.settings.budget > 0) {
+            sb.append("Monthly budget: ").append(inr(state.settings.budget)).append("\n")
+        }
+        sb.append("\nWallets:\n")
+        for (wallet in state.wallets) {
+            sb.append("- ").append(wallet.name).append(": ")
+                .append(inr(state.walletBalance(wallet.id))).append("\n")
+        }
+        sb.append("\nRecent transactions:\n")
+        if (state.txs.isEmpty()) sb.append("No transactions yet.\n")
+        val recent = state.txs.sortedByDescending { it.date }.take(200)
+        for (tx in recent) {
+            sb.append("- ").append(prettyIsoDate(tx.date)).append("  ")
+                .append(tx.type).append("  ").append(tx.title)
+                .append("  ").append(inr(tx.amount))
+            if (tx.refused) sb.append("  [refused]")
+            if (tx.note.isNotBlank()) sb.append("\n  ").append(tx.note)
+            sb.append("\n")
+        }
+        if (state.txs.size > recent.size) {
+            sb.append("\n(Only the latest ").append(recent.size)
+            sb.append(" transactions are shown in this PDF; the JSON backup holds all ")
+            sb.append(state.txs.size).append(".)\n")
+        }
+        // The backup keeps the app's own stored shape (pinkpenny_v3)
+        // inside the envelope, so merge-import and old files agree.
+        val json = root("expense").put("expense", state.toJson()).toString(2)
+        return payload("sp-launcher-expense", format, sb.toString(), json)
+    }
+
     // ------------------------------------------------------- QR history
 
     fun qrHistory(history: List<QrScanEntry>, format: Format): Payload {
-        val sb = StringBuilder()
-        sb.append("SP Launcher — QR Scanner History\n")
-        sb.append("Exported: ").append(date(System.currentTimeMillis())).append("\n\n")
+        val sb = header("QR Scanner History")
         if (history.isEmpty()) sb.append("No scans yet.\n")
         for (entry in history) {
             sb.append("- ").append(date(entry.atMillis)).append("\n")
@@ -281,29 +490,11 @@ object LauncherExport {
         }
     }
 
-    /** Shares plain text as a staged .txt file (Expense/Recharge summaries). */
-    fun shareText(context: Context, fileName: String, text: String, chooserTitle: String): Boolean =
-        share(
-            context,
-            Payload(fileName, Format.TEXT.mimeType, text.toByteArray(Charsets.UTF_8)),
-            chooserTitle
-        )
-
-    /** Shares JSON text as a staged .json file (internal-export backups). */
-    fun shareJson(context: Context, fileName: String, json: String, chooserTitle: String): Boolean =
-        share(
-            context,
-            Payload(fileName, Format.JSON.mimeType, json.toByteArray(Charsets.UTF_8)),
-            chooserTitle
-        )
-
     // ---------------------------------------------------------------- PDF
 
     /**
-     * Plain text -> a simple multi-page PDF (framework PdfDocument, same
-     * page size as StudyExport). Long lines wrap; the first line is the
-     * heading. Used by every text-shaped export above and by the Expense
-     * summary / Recharge list upgrades.
+     * Plain text -> a simple multi-page PDF (framework PdfDocument).
+     * Long lines wrap; the first line is the heading.
      */
     fun textToPdf(text: String): ByteArray {
         val doc = PdfDocument()

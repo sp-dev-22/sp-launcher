@@ -44,7 +44,7 @@ fun WhatsNewDialog(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                WHAT_S_NEW_1_39_0.forEach { line ->
+                WHAT_S_NEW_1_40_0.forEach { line ->
                     Text("- $line", fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -67,6 +67,13 @@ fun WhatsNewDialog(
         }
     )
 }
+
+private val WHAT_S_NEW_1_40_0 = listOf(
+    "Every Launcher app now has its own Import, Export and Share in its three-dot menu (Settings > Apps) — Study Manager, Study Popups, Goals, Alerts, Checklist, Progress, Focus, Mobile Recharge Manager, Expense Manager and QR Scanner",
+    "Only two file formats now: Export saves a JSON backup of that one app, Import reads a JSON backup back, and Share sends a PDF. The old Text format and the export buttons inside the apps are gone — everything is in the three-dot menu",
+    "Import merges, it never overwrites: importing a backup only adds what is missing. Your completed study classes, ticks and progress already on the phone always stay exactly as they are, so a fresh Study Manager file with new topics is safe to import again and again",
+    "Drawer: while scrolling All Apps, the category whose apps are in the middle of the screen is now highlighted, and its button auto-scrolls into view in the category row"
+)
 
 private val WHAT_S_NEW_1_39_0 = listOf(
     "All Apps category sections: the All Apps tab in the app drawer now shows every app in one scrollable list, grouped under its tab's section (apps with no tab sit under Other Apps). Tap a section chip above the grid to jump straight to that section",

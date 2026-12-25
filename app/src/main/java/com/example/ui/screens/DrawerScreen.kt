@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.animateScrollBy
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -38,6 +40,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,7 +83,10 @@ private const val ALL_APPS_TAB_ID = "__all_apps__"
  * drawer app, grouped under its category section — one section per
  * custom tab (in tab order) plus an "Other Apps" section for apps
  * with no tab. Section chips above the grid jump straight to a
- * section; scrolling moves through the sections in order. Hidden
+ * section; scrolling moves through the sections in order, and
+ * (v1.40.0) the section whose apps fill the middle of the screen is
+ * the active one — its chip highlights and auto-scrolls into view in
+ * the chips row. Hidden
  * apps never reach this
  * screen (drawerApps already excludes them), locked apps and badges
  * behave inside tabs exactly as outside, and search is untouched.
@@ -157,6 +164,89 @@ fun DrawerScreen(
             start
         }
     }
+    // v1.40.0: active-section sync for the section chips. Every grid
+    // item knows its section (-1 = a section header); the active
+    // section is the one with the most app items in the middle band
+    // of the screen while scrolling. derivedStateOf over the visible
+    // items only (~a screenful), so scrolling stays cheap on a
+    // low-end phone and only the chips row recomposes on a change.
+    val itemSections = remember(allAppsSections) {
+        buildList {
+            allAppsSections.forEachIndexed { sectionIndex, (_, sectionApps) ->
+                add(-1) // header
+                repeat(sectionApps.size) { add(sectionIndex) }
+            }
+        }
+    }
+    val activeSectionIndex by remember(showSections, itemSections) {
+        derivedStateOf {
+            if (!showSections || itemSections.isEmpty()) {
+                -1
+            } else {
+                val layout = gridState.layoutInfo
+                val viewportStart = layout.viewportStartOffset
+                val viewportEnd = layout.viewportEndOffset
+                val centre = (viewportStart + viewportEnd) / 2
+                // Middle half of the screen: the band the user means
+                // by "screen ke beech mein".
+                val bandStart = viewportStart + (viewportEnd - viewportStart) / 4
+                val bandEnd = viewportEnd - (viewportEnd - viewportStart) / 4
+                val counts = mutableMapOf<Int, Int>()
+                var nearestSection = -1
+                var nearestDistance = Int.MAX_VALUE
+                for (item in layout.visibleItemsInfo) {
+                    val section = itemSections.getOrNull(item.index) ?: -1
+                    if (section < 0) continue
+                    val itemCentre = item.offset.y + item.size.height / 2
+                    if (itemCentre in bandStart..bandEnd) {
+                        counts[section] = (counts[section] ?: 0) + 1
+                    }
+                    val distance = kotlin.math.abs(itemCentre - centre)
+                    if (distance < nearestDistance) {
+                        nearestDistance = distance
+                        nearestSection = section
+                    }
+                }
+                // Most apps in the middle wins; a tie (or an empty
+                // band, e.g. a header sits in the middle) falls back
+                // to the section nearest the exact centre.
+                val best = counts.maxByOrNull { it.value }
+                when {
+                    best == null -> nearestSection
+                    counts.values.count { it == best.value } > 1 -> nearestSection
+                    else -> best.key
+                }
+            }
+        }
+    }
+    // Keep the active chip in view: when the active section changes
+    // (grid scroll or a chip-tap jump), scroll the chips row so the
+    // highlighted chip is viewable, centred when it already is. A
+    // manual chip swipe is never fought — while the user is dragging
+    // the chips row, auto-scroll stands down, and it only ever runs
+    // on an active-section change, not continuously.
+    val sectionChipsState = rememberLazyListState()
+    LaunchedEffect(activeSectionIndex, showSections) {
+        if (!showSections || activeSectionIndex < 0) return@LaunchedEffect
+        if (sectionChipsState.isScrollInProgress) return@LaunchedEffect
+        val layout = sectionChipsState.layoutInfo
+        val chip = layout.visibleItemsInfo.firstOrNull { it.index == activeSectionIndex }
+        if (chip == null) {
+            // Off-screen chip: bring it in with a little context
+            // before it instead of pinning it to the edge.
+            sectionChipsState.animateScrollToItem(activeSectionIndex, scrollOffset = -120)
+        } else {
+            val viewportCentre =
+                (layout.viewportStartOffset + layout.viewportEndOffset) / 2
+            val chipCentre = chip.offset + chip.size / 2
+            val delta = (chipCentre - viewportCentre).toFloat()
+            // Only nudge when meaningfully off-centre, so a chip the
+            // user just tapped does not jitter under their finger.
+            if (kotlin.math.abs(delta) > 24f) {
+                sectionChipsState.animateScrollBy(delta)
+            }
+        }
+    }
 
     Column(
         modifier = modifier
@@ -225,9 +315,12 @@ fun DrawerScreen(
 
         // v1.39.0: section jump chips for the All Apps
         // category-sections view — tap a chip to jump to that
-        // section, or just scroll through the sections.
+        // section, or just scroll through the sections. v1.40.0: the
+        // chip of the section filling the middle of the screen is
+        // highlighted and kept in view (see activeSectionIndex).
         if (showSections && allAppsSections.size > 1) {
             LazyRow(
+                state = sectionChipsState,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 4.dp)
@@ -238,7 +331,7 @@ fun DrawerScreen(
                 items(allAppsSections.withIndex().toList(), key = { it.index }) { (sectionIndex, section) ->
                     TabChip(
                         label = section.first,
-                        selected = false,
+                        selected = sectionIndex == activeSectionIndex,
                         testTag = "drawer_section_chip_$sectionIndex",
                         onClick = {
                             scope.launch {

@@ -61,7 +61,10 @@ offline and never leaves your phone.
 - **10 built-in apps** — Study Manager, Study Popups (flashcards with spaced repetition),
   Goals, Alerts with target-date countdowns, Checklist, Progress, Focus timer, Mobile
   Recharge Manager, Expense Manager and QR Scanner. Each can be locked with a PIN and
-  fingerprint, and most export/share as Text, JSON or PDF.
+  fingerprint, and each has its own Import / Export / Share in its three-dot menu
+  (Settings > Apps): Export saves a JSON backup of that app, Import merges a JSON
+  backup back in without overwriting anything already on the phone, and Share
+  sends a PDF. Those are the only two file formats.
 - **Wallpaper colours** — no fixed themes. The launcher's Dark / Lite / Lighter colour
   roles are read from your current wallpaper, so the whole launcher re-colours itself
   whenever the wallpaper changes. No wallpaper means neutral colours.
@@ -77,7 +80,9 @@ offline and never leaves your phone.
   scan history.
 - **Custom Tabs** — up to 20 drawer tabs with your own names; reorder them with
   long-press > Reorder. One app sits in only one tab. The All Apps tab shows every app
-  in one scrollable list grouped by category section, with section chips to jump.
+  in one scrollable list grouped by category section, with section chips to jump —
+  the category filling the middle of the screen stays highlighted, its chip kept
+  in view.
 - **SP Assistant search** — apps, contacts, files, tasks, notes and study classes in one
   search, with a built-in calculator, unit conversion and voice input.
 - **App Lock & Hidden Apps** — PIN + fingerprint lock for any app, and a PIN-protected

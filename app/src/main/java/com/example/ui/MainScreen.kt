@@ -416,9 +416,12 @@ fun MainScreen(
                                     viewModel.requestLockApp(identity)
                                 }
                             },
-                            // v1.36.0 (§24): ⋮ menu Export & Share payloads.
+                            // v1.40.0 (Item 4): ⋮ menu Import/Export/Share.
                             exportPayload = { key, format ->
                                 viewModel.launcherExportPayload(key, format)
+                            },
+                            onImportLauncherAppData = { key, text ->
+                                viewModel.importLauncherAppData(key, text)
                             },
                             onOpenSystemWidgets = { viewModel.setShowSystemWidgets(true) },
                             systemAlertsEnabled = systemAlertsEnabled,

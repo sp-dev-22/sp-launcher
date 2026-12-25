@@ -60,6 +60,7 @@ import com.example.service.StudyPopupScheduler
 import com.example.service.StudyReminderScheduler
 import com.example.util.AppLock
 import com.example.util.LauncherExport
+import com.example.util.LauncherImport
 import com.example.util.LowBatteryMode
 import com.example.util.ProgressCalc
 import com.example.util.AutoBackup
@@ -1745,25 +1746,137 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
-     * Export & Share payload for a Launcher app's ⋮ menu (v1.36.0, §24):
-     * Goals, Alerts, Checklist, Progress and QR Scanner (history) only.
-     * Study Manager / Expense / Recharge keep their internal export
-     * (upgraded in place), Study Popups and Focus have none — those keys
-     * return null here and show no ⋮ export items.
+     * Export / Share payload for a Launcher app's ⋮ menu (v1.40.0,
+     * Item 4): every Launcher app, exactly two formats — JSON is the
+     * app's backup file (Export), PDF is the share format (Share).
+     * The old internal export buttons are gone; this menu is the one
+     * place. Progress exports/shares only (it is a derived view).
      */
     fun launcherExportPayload(
         key: String,
         format: LauncherExport.Format
     ): LauncherExport.Payload? = when (key) {
+        "study" -> LauncherExport.study(preferences.studyCourses.value, format)
+        "popups" -> LauncherExport.popups(
+            preferences.flashcardBank.value, preferences.popupSettings.value, format
+        )
         "goals" -> LauncherExport.goals(preferences.goals.value, format)
         "alerts" -> LauncherExport.alerts(preferences.alerts.value, format)
         "checklist" -> LauncherExport.checklist(preferences.tasks.value, format)
         "progress" -> LauncherExport.progress(weekProgress.value, format)
+        "focus" -> LauncherExport.focus(
+            preferences.focusPresets.value, preferences.focusSessions.value, format
+        )
+        "recharge" -> LauncherExport.recharge(preferences.rechargeMembers.value, format)
+        "expense" -> LauncherExport.expense(preferences.expenseState.value, format)
         "qr_scanner" -> LauncherExport.qrHistory(
             com.example.ui.screens.QrScanHistory.load(getApplication()),
             format
         )
         else -> null
+    }
+
+    /**
+     * Merge-imports one Launcher app's JSON backup file (v1.40.0,
+     * Item 4) and returns a user-readable result line. Import only
+     * ADDS what is missing — existing data always wins and nothing is
+     * deleted (see [LauncherImport]). A bad/wrong file changes
+     * nothing: the merge is computed fully before anything is saved.
+     */
+    fun importLauncherAppData(key: String, raw: String): String {
+        if (raw.length > 10 * 1024 * 1024) {
+            return "Import failed: that file is too large"
+        }
+        val label = LauncherApps.BY_KEY[key]?.label ?: key
+        return try {
+            when (key) {
+                "study" -> {
+                    val result = LauncherImport.mergeStudy(
+                        preferences.studyCourses.value, raw
+                    )
+                    preferences.saveStudyCourses(result.value)
+                    rescheduleStudyReminders()
+                    result.message(label)
+                }
+                "popups" -> {
+                    val result = LauncherImport.mergePopups(
+                        preferences.flashcardBank.value,
+                        preferences.popupSettings.value,
+                        raw
+                    )
+                    preferences.saveFlashcardBank(result.value.cards)
+                    if (result.value.settingsApplied) {
+                        preferences.savePopupSettings(result.value.settings)
+                        StudyPopupScheduler.reschedule(
+                            getApplication(), result.value.settings
+                        )
+                    }
+                    result.message(label)
+                }
+                "goals" -> {
+                    val result = LauncherImport.mergeGoals(preferences.goals.value, raw)
+                    preferences.saveGoals(result.value)
+                    result.message(label)
+                }
+                "alerts" -> {
+                    val result = LauncherImport.mergeAlerts(preferences.alerts.value, raw)
+                    preferences.saveAlerts(result.value)
+                    rescheduleAlertReminders()
+                    result.message(label)
+                }
+                "checklist" -> {
+                    val result = LauncherImport.mergeChecklist(
+                        preferences.tasks.value, raw
+                    )
+                    preferences.saveTasks(result.value)
+                    rescheduleTaskReminders()
+                    result.message(label)
+                }
+                "focus" -> {
+                    val result = LauncherImport.mergeFocus(
+                        preferences.focusPresets.value,
+                        preferences.focusSessions.value,
+                        raw
+                    )
+                    preferences.saveFocusPresets(result.value.presets)
+                    // Same cap the recorder uses, newest sessions kept.
+                    preferences.saveFocusSessions(
+                        result.value.sessions.takeLast(
+                            com.example.data.repository.LauncherPreferences
+                                .MAX_FOCUS_SESSIONS
+                        )
+                    )
+                    result.message(label)
+                }
+                "recharge" -> {
+                    val result = LauncherImport.mergeRecharge(
+                        preferences.rechargeMembers.value, raw
+                    )
+                    preferences.saveRechargeMembers(result.value)
+                    result.message(label)
+                }
+                "expense" -> {
+                    val result = LauncherImport.mergeExpense(
+                        preferences.expenseState.value, raw
+                    )
+                    preferences.saveExpenseState(result.value)
+                    result.message(label)
+                }
+                "qr_scanner" -> {
+                    val history = com.example.ui.screens.QrScanHistory
+                    val result = LauncherImport.mergeQrHistory(
+                        history.load(getApplication()), raw, history.MAX_HISTORY
+                    )
+                    history.saveAll(getApplication(), result.value)
+                    result.message(label)
+                }
+                else -> "Import is not available for $label"
+            }
+        } catch (e: IllegalArgumentException) {
+            "Import failed: ${e.message}"
+        } catch (_: Exception) {
+            "Import failed: that file could not be read as a $label backup"
+        }
     }
 
     fun openAppInfo(packageName: String) {

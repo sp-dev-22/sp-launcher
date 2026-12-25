@@ -3,8 +3,6 @@ package com.example.ui.screens
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,7 +25,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DragHandle
-import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.outlined.Circle
@@ -75,9 +72,6 @@ import com.example.service.StudyReminderScheduler
 import com.example.ui.LauncherViewModel
 import com.example.ui.components.ExactAlarmHint
 import com.example.ui.components.rememberDragStep
-import com.example.util.FileIo
-import com.example.util.LauncherExport
-import com.example.util.StudyExport
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -132,26 +126,14 @@ fun StudyManagerScreen(
     onOpenTimeTable: () -> Unit
 ) {
     val courses by viewModel.studyCourses.collectAsState()
-    val context = LocalContext.current
+    // v1.40.0 (Item 4): no export button here any more — Import /
+    // Export / Share live in this app's ⋮ menu (Settings > Apps).
 
     var expanded by remember { mutableStateOf(setOf<String>()) }
     var addTarget by remember { mutableStateOf<AddTarget?>(null) }
     var scheduleTarget by remember { mutableStateOf<ScheduleTarget?>(null) }
     var renameRow by remember { mutableStateOf<StudyRow?>(null) }
     var showCleanConfirm by remember { mutableStateOf(false) }
-    var exportMenu by remember { mutableStateOf(false) }
-    val jsonExport = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json")
-    ) { uri -> if (uri != null) FileIo.writeText(context, uri, StudyExport.toJson(courses)) }
-
-    val textExport = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("text/plain")
-    ) { uri -> if (uri != null) FileIo.writeText(context, uri, StudyExport.toPlainText(courses)) }
-
-    val pdfExport = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/pdf")
-    ) { uri -> if (uri != null) FileIo.writeBytes(context, uri, StudyExport.toPdf(courses)) }
-
     val rows = remember(courses, expanded) { buildStudyRows(courses, expanded) }
 
     Column(
@@ -185,65 +167,6 @@ fun StudyManagerScreen(
                 modifier = Modifier.testTag("study_add_course_btn")
             ) {
                 Icon(Icons.Default.Add, contentDescription = "Add course")
-            }
-            Box {
-                IconButton(onClick = { exportMenu = true }, modifier = Modifier.testTag("study_export_btn")) {
-                    Icon(Icons.Default.FileDownload, contentDescription = "Export")
-                }
-                DropdownMenu(expanded = exportMenu, onDismissRequest = { exportMenu = false }) {
-                    DropdownMenuItem(
-                        text = { Text("Export as JSON") },
-                        onClick = { exportMenu = false; jsonExport.launch("sp-launcher-study.json") }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Export as Text") },
-                        onClick = { exportMenu = false; textExport.launch("sp-launcher-study.txt") }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Export as PDF") },
-                        onClick = { exportMenu = false; pdfExport.launch("sp-launcher-study.pdf") }
-                    )
-                    // v1.36.0 (§24): Share joins the internal export —
-                    // Study Manager gets no ⋮-menu export, this one is
-                    // upgraded instead.
-                    DropdownMenuItem(
-                        text = { Text("Share as Text") },
-                        onClick = {
-                            exportMenu = false
-                            LauncherExport.shareText(
-                                context, "sp-launcher-study.txt",
-                                StudyExport.toPlainText(courses),
-                                "Share Study Manager"
-                            )
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Share as JSON") },
-                        onClick = {
-                            exportMenu = false
-                            LauncherExport.shareJson(
-                                context, "sp-launcher-study.json",
-                                StudyExport.toJson(courses),
-                                "Share Study Manager"
-                            )
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Share as PDF") },
-                        onClick = {
-                            exportMenu = false
-                            LauncherExport.share(
-                                context,
-                                LauncherExport.Payload(
-                                    "sp-launcher-study.pdf",
-                                    "application/pdf",
-                                    StudyExport.toPdf(courses)
-                                ),
-                                "Share Study Manager"
-                            )
-                        }
-                    )
-                }
             }
         }
 

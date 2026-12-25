@@ -3,8 +3,6 @@ package com.example.ui.screens
 import android.app.DatePickerDialog
 import android.content.Context
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -81,15 +79,11 @@ import com.example.data.model.gullakBySource
 import com.example.data.model.inr
 import com.example.data.model.monthOf
 import com.example.data.model.monthStats
-import com.example.data.model.parseExpenseState
 import com.example.data.model.sourceLabel
-import com.example.data.model.toJson
 import com.example.data.model.todayIso
 import com.example.data.model.totalMoney
 import com.example.data.model.uid
 import com.example.data.model.walletBalance
-import com.example.util.FileIo
-import com.example.util.LauncherExport
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -1052,27 +1046,9 @@ private fun ExpenseSummaryTab(
     ).filter { it.second != 0 } +
         (if ((by["withdraw"] ?: 0) > 0) listOf("Taken out" to -(by["withdraw"] ?: 0)) else emptyList())
 
-    val txtExport = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("text/plain")
-    ) { uri ->
-        if (uri != null) {
-            FileIo.writeText(context, uri, buildSummaryText(state, month))
-            Toast.makeText(context, "Summary downloaded", Toast.LENGTH_SHORT).show()
-        }
-    }
-    // v1.36.0 (§24): PDF joins the internal summary export, plus Share.
-    val pdfExport = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/pdf")
-    ) { uri ->
-        if (uri != null) {
-            FileIo.writeBytes(
-                context, uri,
-                LauncherExport.textToPdf(buildSummaryText(state, month))
-            )
-            Toast.makeText(context, "Summary downloaded", Toast.LENGTH_SHORT).show()
-        }
-    }
-
+    // v1.40.0 (Item 4): no summary export/share buttons here any
+    // more — Import / Export / Share live in this app's ⋮ menu
+    // (Settings > Apps); Share sends a PDF summary from there.
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1211,68 +1187,8 @@ private fun ExpenseSummaryTab(
                 }
             }
         }
-        Spacer(modifier = Modifier.height(14.dp))
-        OutlinedButton(
-            onClick = { txtExport.launch("expense-tracker-summary-$month.txt") },
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("Export summary (.txt)") }
-        Spacer(modifier = Modifier.height(9.dp))
-        OutlinedButton(
-            onClick = { pdfExport.launch("expense-tracker-summary-$month.pdf") },
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("Export summary (.pdf)") }
-        Spacer(modifier = Modifier.height(9.dp))
-        OutlinedButton(
-            onClick = {
-                val ok = LauncherExport.shareText(
-                    context,
-                    "expense-tracker-summary-$month.txt",
-                    buildSummaryText(state, month),
-                    "Share expense summary"
-                )
-                if (!ok) {
-                    Toast.makeText(context, "Could not share", Toast.LENGTH_SHORT).show()
-                }
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("Share summary") }
         Spacer(modifier = Modifier.height(16.dp))
     }
-}
-
-private fun buildSummaryText(state: ExpenseState, month: String): String {
-    val st = state.monthStats(month)
-    val by = state.gullakBySource()
-    val lines = mutableListOf<String>()
-    lines += "Expense Tracker — ${monthNameOf(month)} Summary"
-    lines += "=".repeat(34)
-    lines += "Spent: ${inr(st.spent)}"
-    lines += "Received: ${inr(st.received)}"
-    lines += "Kept (received - spent): ${inr(st.received - st.spent)}"
-    lines += "Saved on items: ${inr(st.savedOnItems)}"
-    lines += "Refused spends: ${inr(st.refused)}"
-    lines += ""
-    lines += "Spent by tag:"
-    val byTag = state.txs.filter { it.type == "expense" && !it.refused && monthOf(it.date) == month }
-        .groupBy { it.tag ?: "none" }
-        .mapValues { (_, list) -> list.sumOf { if (it.saveAmount > 0 && it.itemAmount > 0) it.itemAmount else it.amount } }
-        .entries.sortedByDescending { it.value }
-    if (byTag.isEmpty()) lines += "  (no expenses)"
-    else byTag.forEach { (tagId, amount) ->
-        val name = if (tagId == "none") "No tag" else state.tagById(tagId)?.name ?: "No tag"
-        lines += "  $name: ${inr(amount)}"
-    }
-    lines += ""
-    lines += "Wallets:"
-    state.wallets.forEach { w -> lines += "  ${w.name}: ${inr(state.walletBalance(w.id))}" }
-    lines += ""
-    lines += "Piggy Bank: ${inr(state.gullakBalance())} of ${inr(state.gullak.goal)} goal"
-    lines += "  Money I added: ${inr(by["self"] ?: 0)}"
-    lines += "  Spends I skipped: ${inr(by["skip"] ?: 0)}"
-    lines += "  Saved on items: ${inr(by["save-on-item"] ?: 0)}"
-    lines += "  Refunds and cashback: ${inr(by["refund"] ?: 0)}"
-    if ((by["withdraw"] ?: 0) > 0) lines += "  Taken out: ${inr(by["withdraw"] ?: 0)}"
-    return lines.joinToString("\n")
 }
 
 @Composable
@@ -1963,30 +1879,6 @@ private fun ExpenseSettingsSheet(
     val context = LocalContext.current
     var budget by remember { mutableStateOf(state.settings.budget.takeIf { it > 0 }?.toString() ?: "") }
     var goal by remember { mutableStateOf(state.gullak.goal.takeIf { it > 0 }?.toString() ?: "") }
-    var showImportConfirm by remember { mutableStateOf<String?>(null) }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    val jsonExport = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json")
-    ) { uri ->
-        if (uri != null) {
-            FileIo.writeText(context, uri, state.toJson().toString(2))
-            onToast("Backup downloaded")
-        }
-    }
-    val jsonImport = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        val text = FileIo.readText(context, uri)
-        val parsed = parseExpenseState(text)
-        if (parsed == null) {
-            onToast("That file does not look like a backup")
-        } else {
-            showImportConfirm = text
-        }
-    }
-
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -2040,30 +1932,11 @@ private fun ExpenseSettingsSheet(
                 },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Save settings") }
-            Spacer(modifier = Modifier.height(9.dp))
-            OutlinedButton(
-                onClick = { jsonExport.launch("expense-tracker-backup.json") },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Backup — download (JSON)") }
-            Spacer(modifier = Modifier.height(9.dp))
-            // v1.36.0 (§24): share the backup JSON too.
-            OutlinedButton(
-                onClick = {
-                    val ok = LauncherExport.shareJson(
-                        context,
-                        "expense-tracker-backup.json",
-                        state.toJson().toString(2),
-                        "Share expense backup"
-                    )
-                    if (!ok) onToast("Could not share")
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Backup — share (JSON)") }
-            Spacer(modifier = Modifier.height(9.dp))
-            OutlinedButton(
-                onClick = { jsonImport.launch(arrayOf("application/json")) },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Restore backup (JSON)") }
+
+            // v1.40.0 (Item 4): backup download/share/restore moved to
+            // this app's ⋮ menu (Settings > Apps) as Import (merge,
+            // never overwrite) / Export (JSON) / Share (PDF). The old
+            // "Replace everything?" restore is gone on purpose.
             Spacer(modifier = Modifier.height(9.dp))
             OutlinedButton(
                 onClick = onRequestReset,
@@ -2080,26 +1953,5 @@ private fun ExpenseSettingsSheet(
                 modifier = Modifier.padding(top = 14.dp)
             )
         }
-    }
-
-    showImportConfirm?.let { raw ->
-        AlertDialog(
-            onDismissRequest = { showImportConfirm = null },
-            title = { Text("Replace everything?", fontWeight = FontWeight.Bold) },
-            text = { Text("Your current data will be overwritten by this backup.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    val parsed = parseExpenseState(raw)
-                    showImportConfirm = null
-                    if (parsed != null) {
-                        onSave(parsed)
-                        onToast("Backup restored")
-                    }
-                }) { Text("Yes, do it") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showImportConfirm = null }) { Text("Cancel") }
-            }
-        )
     }
 }

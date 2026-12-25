@@ -3,8 +3,6 @@ package com.example.ui.screens
 import android.app.DatePickerDialog
 import android.content.Context
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -52,14 +50,10 @@ import com.example.data.model.RechargeHistoryEntry
 import com.example.data.model.RechargeMember
 import com.example.data.model.daysLeft
 import com.example.data.model.monthlyEstimate
-import com.example.data.model.parseRechargeMembers
 import com.example.data.model.prettyIsoDate
-import com.example.data.model.rechargeMembersToJson
 import com.example.data.model.syncRechargeDates
 import com.example.data.model.todayIso
 import com.example.data.model.usedFraction
-import com.example.util.FileIo
-import com.example.util.LauncherExport
 import java.util.Calendar
 
 /**
@@ -89,48 +83,9 @@ fun RechargeScreen(
 
     fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
 
-    val jsonExport = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json")
-    ) { uri ->
-        if (uri != null) {
-            FileIo.writeText(context, uri, rechargeMembersToJson(members))
-            toast("Backup saved")
-        }
-    }
-    // v1.36.0 (§24): Text + PDF join the internal JSON export, plus Share.
-    val textExport = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("text/plain")
-    ) { uri ->
-        if (uri != null) {
-            FileIo.writeText(context, uri, buildRechargeText(members))
-            toast("Recharge list saved")
-        }
-    }
-    val pdfExport = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/pdf")
-    ) { uri ->
-        if (uri != null) {
-            FileIo.writeBytes(
-                context, uri,
-                LauncherExport.textToPdf(buildRechargeText(members))
-            )
-            toast("Recharge list saved")
-        }
-    }
-    val jsonImport = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        val text = FileIo.readText(context, uri)
-        val imported = parseRechargeMembers(text)
-        if (imported.isNotEmpty()) {
-            onSaveMembers(imported)
-            toast("Backup restored")
-        } else {
-            toast("That file is not valid")
-        }
-    }
-
+    // v1.40.0 (Item 4): no backup buttons here any more — Import /
+    // Export / Share live in this app's ⋮ menu (Settings > Apps), and
+    // import merges instead of replacing every member.
     val totalMonthly = members.sumOf { it.monthlyEstimate() }
     val expiring = members.filter { (it.daysLeft() ?: Int.MAX_VALUE) <= 3 }
         .map { it.name }
@@ -275,49 +230,6 @@ fun RechargeScreen(
                 ) { Text("➕ Add a new member / SIM") }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // Backup
-            Text(
-                text = "BACKUP",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { jsonExport.launch("family_recharge_backup.json") },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Export (JSON)") }
-                OutlinedButton(
-                    onClick = { jsonImport.launch(arrayOf("application/json")) },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Import") }
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { textExport.launch("family_recharge_list.txt") },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Export (Text)") }
-                OutlinedButton(
-                    onClick = { pdfExport.launch("family_recharge_list.pdf") },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Export (PDF)") }
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            OutlinedButton(
-                onClick = {
-                    val ok = LauncherExport.shareText(
-                        context,
-                        "family_recharge_list.txt",
-                        buildRechargeText(members),
-                        "Share recharge list"
-                    )
-                    if (!ok) toast("Could not share")
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Share recharge list") }
             Text(
                 text = "Data stays only on your phone • SP Family Tools",
                 fontSize = 11.sp,
@@ -739,37 +651,4 @@ private fun showDatePicker(context: Context, initialIso: String?, onPicked: (Str
         },
         c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)
     ).show()
-}
-
-/** Plain-text recharge list (v1.36.0, §24) — the Text/PDF/Share export. */
-private fun buildRechargeText(members: List<RechargeMember>): String {
-    val sb = StringBuilder()
-    sb.append("SP Launcher — Mobile Recharge Manager\n")
-    sb.append("Total monthly estimate: ₹")
-        .append(members.sumOf { it.monthlyEstimate() }).append(" / month\n\n")
-    if (members.isEmpty()) sb.append("No members yet.\n")
-    for (member in members) {
-        sb.append("- ").append(member.name).append("\n")
-        sb.append("  Plan: ₹").append(member.amount)
-            .append(" · ").append(member.validityDays).append(" days")
-            .append(" · ₹").append(member.monthlyEstimate()).append("/month\n")
-        sb.append("  Start: ").append(prettyIsoDate(member.start))
-            .append("  End: ").append(prettyIsoDate(member.end))
-        val left = member.daysLeft()
-        if (left != null) sb.append("  (").append(left).append(" days left)")
-        sb.append("\n")
-        if (member.note.isNotBlank()) {
-            sb.append("  Note: ").append(member.note).append("\n")
-        }
-        if (member.history.isNotEmpty()) {
-            sb.append("  History:\n")
-            for (entry in member.history) {
-                sb.append("    ").append(prettyIsoDate(entry.start))
-                    .append(" to ").append(prettyIsoDate(entry.end))
-                    .append(" · ₹").append(entry.amount)
-                    .append(" · ").append(entry.validityDays).append(" days\n")
-            }
-        }
-    }
-    return sb.toString()
 }

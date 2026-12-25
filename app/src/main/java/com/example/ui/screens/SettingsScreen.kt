@@ -161,11 +161,13 @@ fun SettingsScreen(
     // the ⋮ menu Lock/Unlock action (same PIN as drawer apps).
     lockedLauncherApps: Set<String> = emptySet(),
     onToggleLauncherAppLock: (String) -> Unit = {},
-    // v1.36.0 (§24): Export & Share from the ⋮ menu (Goals, Alerts,
-    // Checklist, Progress, QR Scanner only — see EXPORTABLE_KEYS).
-    // Builds the payload; this screen owns the SAF/share launchers.
+    // v1.40.0 (Item 4): Import / Export / Share from every Launcher
+    // app's ⋮ menu — JSON backup out (Export), JSON merge in (Import,
+    // never overwrites), PDF out (Share). This screen owns the
+    // SAF/share launchers; the ViewModel builds payloads and merges.
     exportPayload: (String, LauncherExport.Format) -> LauncherExport.Payload? =
         { _, _ -> null },
+    onImportLauncherAppData: (String, String) -> String = { _, _ -> "" },
     // v1.38.0 (§21/§33): system widgets picker, System Alerts toggle,
     // manual GitHub update check.
     onOpenSystemWidgets: () -> Unit = {},
@@ -183,33 +185,17 @@ fun SettingsScreen(
     // its Apps-tab row), and whether its Add just hit a full favorites bar.
     var launcherActionsKey by remember { mutableStateOf<String?>(null) }
     var launcherAddFailed by remember { mutableStateOf(false) }
-    // v1.36.0 (§24): which format list the ⋮ dialog is showing.
-    var launcherExportMode by remember { mutableStateOf<String?>(null) }
     fun openLauncherActions(key: String) {
         launcherActionsKey = key
         launcherAddFailed = false
-        launcherExportMode = null
     }
 
-    // v1.36.0 (§24): Export writes through SAF CreateDocument, one
-    // launcher per format (the MIME type is fixed per contract); the
-    // payload is built when the format is tapped and written here.
+    // v1.40.0 (Item 4): Export writes the JSON backup through SAF
+    // CreateDocument; Import reads a JSON file through OpenDocument
+    // and hands the text to the ViewModel's merge (which never
+    // overwrites existing data); Share sends the PDF directly.
     val context = LocalContext.current
     var pendingExport by remember { mutableStateOf<LauncherExport.Payload?>(null) }
-    val textExport = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("text/plain")
-    ) { uri ->
-        val payload = pendingExport
-        pendingExport = null
-        if (uri != null && payload != null) {
-            val ok = FileIo.writeBytes(context, uri, payload.bytes)
-            Toast.makeText(
-                context,
-                if (ok) "Export saved" else "Export failed",
-                Toast.LENGTH_SHORT
-            ).show()
-        }
-    }
     val jsonExport = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -219,42 +205,48 @@ fun SettingsScreen(
             val ok = FileIo.writeBytes(context, uri, payload.bytes)
             Toast.makeText(
                 context,
-                if (ok) "Export saved" else "Export failed",
+                if (ok) "Backup saved" else "Export failed",
                 Toast.LENGTH_SHORT
             ).show()
         }
     }
-    val pdfExport = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/pdf")
+    var pendingImportKey by remember { mutableStateOf<String?>(null) }
+    val jsonImport = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
     ) { uri ->
-        val payload = pendingExport
-        pendingExport = null
-        if (uri != null && payload != null) {
-            val ok = FileIo.writeBytes(context, uri, payload.bytes)
-            Toast.makeText(
-                context,
-                if (ok) "Export saved" else "Export failed",
-                Toast.LENGTH_SHORT
-            ).show()
+        val key = pendingImportKey
+        pendingImportKey = null
+        if (uri != null && key != null) {
+            val text = FileIo.readText(context, uri)
+            val message = if (text == null) {
+                "Import failed: that file could not be read"
+            } else {
+                onImportLauncherAppData(key, text)
+            }
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
         }
     }
 
-    fun startExport(key: String, format: LauncherExport.Format) {
-        val payload = exportPayload(key, format) ?: return
+    fun startExport(key: String) {
+        val payload = exportPayload(key, LauncherExport.Format.JSON) ?: return
         pendingExport = payload
-        when (format) {
-            LauncherExport.Format.TEXT -> textExport.launch(payload.fileName)
-            LauncherExport.Format.JSON -> jsonExport.launch(payload.fileName)
-            LauncherExport.Format.PDF -> pdfExport.launch(payload.fileName)
-        }
+        jsonExport.launch(payload.fileName)
     }
 
-    fun startShare(key: String, label: String, format: LauncherExport.Format) {
-        val payload = exportPayload(key, format) ?: return
+    fun startShare(key: String, label: String) {
+        val payload = exportPayload(key, LauncherExport.Format.PDF) ?: return
         val ok = LauncherExport.share(context, payload, "Share $label")
         if (!ok) {
             Toast.makeText(context, "Could not share", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    fun startImport(key: String) {
+        pendingImportKey = key
+        // */* on purpose: backup files arriving via WhatsApp/Drive
+        // often carry a generic MIME type; the merge validates the
+        // content and refuses anything that is not this app's backup.
+        jsonImport.launch(arrayOf("*/*"))
     }
 
     Column(
@@ -961,69 +953,49 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
-                    // v1.36.0 (§24): Export & Share — only for the apps
-                    // with no internal export of their own.
-                    if (key in EXPORTABLE_KEYS) {
+                    // v1.40.0 (Item 4): Import / Export / Share for
+                    // every Launcher app, here in the ⋮ menu only —
+                    // never inside the apps. JSON is the backup
+                    // format (Export out, Import merge in), PDF is
+                    // the share format. Progress is a derived view,
+                    // so it has Export/Share but no Import.
+                    if (key != "progress") {
                         TextButton(
                             onClick = {
-                                launcherExportMode =
-                                    if (launcherExportMode == "export") null else "export"
+                                startImport(key)
+                                launcherActionsKey = null
                             },
                             modifier = Modifier.fillMaxWidth()
-                                .testTag("launcher_action_export_$key")
+                                .testTag("launcher_action_import_$key")
                         ) {
-                            Text(text = "Export…", modifier = Modifier.fillMaxWidth())
+                            Text(
+                                text = "Import backup (JSON)…",
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
-                        if (launcherExportMode == "export") {
-                            for (format in LauncherExport.Format.entries) {
-                                TextButton(
-                                    onClick = {
-                                        startExport(key, format)
-                                        launcherActionsKey = null
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                        .padding(start = 16.dp)
-                                        .testTag(
-                                            "launcher_export_${key}_${format.name.lowercase()}"
-                                        )
-                                ) {
-                                    Text(
-                                        text = "Export as ${format.label}",
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                            }
-                        }
-                        TextButton(
-                            onClick = {
-                                launcherExportMode =
-                                    if (launcherExportMode == "share") null else "share"
-                            },
+                    }
+                    TextButton(
+                        onClick = {
+                            startExport(key)
+                            launcherActionsKey = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                            .testTag("launcher_action_export_$key")
+                    ) {
+                        Text(
+                            text = "Export backup (JSON)",
                             modifier = Modifier.fillMaxWidth()
-                                .testTag("launcher_action_share_$key")
-                        ) {
-                            Text(text = "Share…", modifier = Modifier.fillMaxWidth())
-                        }
-                        if (launcherExportMode == "share") {
-                            for (format in LauncherExport.Format.entries) {
-                                TextButton(
-                                    onClick = {
-                                        startShare(key, label, format)
-                                        launcherActionsKey = null
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                        .padding(start = 16.dp)
-                                        .testTag(
-                                            "launcher_share_${key}_${format.name.lowercase()}"
-                                        )
-                                ) {
-                                    Text(
-                                        text = "Share as ${format.label}",
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                            }
-                        }
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            startShare(key, label)
+                            launcherActionsKey = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                            .testTag("launcher_action_share_$key")
+                    ) {
+                        Text(text = "Share (PDF)", modifier = Modifier.fillMaxWidth())
                     }
                     if (entry?.supportsFavorite == true) {
                         TextButton(
@@ -1194,11 +1166,3 @@ private fun ClockDateOptionRow(
     }
 }
 
-/**
- * The Launcher apps with Export & Share in their ⋮ menu (v1.36.0, §24).
- * Study Manager, Expense Manager and Mobile Recharge Manager already
- * had an internal export, so they get no ⋮ export — theirs was upgraded
- * in place (Share; PDF + Share; Text + PDF + Share). Study Popups and
- * Focus have no export at all.
- */
-private val EXPORTABLE_KEYS = setOf("goals", "alerts", "checklist", "progress", "qr_scanner")
