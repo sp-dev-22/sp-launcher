@@ -1877,6 +1877,7 @@ private fun ExpenseSettingsSheet(
     onToast: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var budget by remember { mutableStateOf(state.settings.budget.takeIf { it > 0 }?.toString() ?: "") }
     var goal by remember { mutableStateOf(state.gullak.goal.takeIf { it > 0 }?.toString() ?: "") }
     ModalBottomSheet(
