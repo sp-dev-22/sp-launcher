@@ -44,7 +44,7 @@ fun WhatsNewDialog(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                WHAT_S_NEW_1_38_0.forEach { line ->
+                WHAT_S_NEW_1_39_0.forEach { line ->
                     Text("- $line", fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -67,6 +67,13 @@ fun WhatsNewDialog(
         }
     )
 }
+
+private val WHAT_S_NEW_1_39_0 = listOf(
+    "All Apps category sections: the All Apps tab in the app drawer now shows every app in one scrollable list, grouped under its tab's section (apps with no tab sit under Other Apps). Tap a section chip above the grid to jump straight to that section",
+    "Study Manager colours fade by level: Subject cards are the deepest theme colour, Topic lighter, Class lightest — so you can tell the level at a glance. Completed and missed marks stay as clear as before",
+    "Delete downloaded wallpapers: every wallpaper in the Downloaded list now has a delete button (with confirmation). Nothing is ever deleted automatically — only when you tap delete",
+    "Wallpaper refresh: the download list is now only the 30 Premium photographic wallpapers from the website's 300 new photographic wallpapers — the old drawing wallpapers are gone from the website. Wallpapers you already downloaded stay exactly as they are"
+)
 
 private val WHAT_S_NEW_1_38_0 = listOf(
     "System Widgets: add Android system widgets — Clock, Calendar, Weather and more — to Home from Settings > System Widgets. Tap + to add, tap the small x on Home to remove",

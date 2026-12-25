@@ -54,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -464,6 +465,22 @@ private fun StudyTreeRow(
     onMoveStep: (Int) -> Unit
 ) {
     val accent = statusColor(row.status)
+    // v1.39.0: card colour fades from Subject towards Class so the
+    // level is easy to recognise at a glance. The colour is the
+    // theme's primary (wallpaper-derived, as before) blended into
+    // the card surface: Course deepest, then Subject, Topic lighter,
+    // Class lightest. Status colours (completed/missed/pending
+    // badge, deadline, check icon) are untouched and stay readable.
+    val cardColor = lerp(
+        MaterialTheme.colorScheme.surfaceVariant,
+        MaterialTheme.colorScheme.primary,
+        when (row.type) {
+            NodeType.COURSE -> 0.38f
+            NodeType.SUBJECT -> 0.30f
+            NodeType.TOPIC -> 0.18f
+            NodeType.CLASS -> 0.08f
+        }
+    )
     var menuOpen by remember { mutableStateOf(false) }
     val stepPx = with(LocalDensity.current) { 56.dp.toPx() }
     val drag = rememberDragStep(stepPx, onMoveStep)
@@ -474,7 +491,7 @@ private fun StudyTreeRow(
             .graphicsLayer { translationY = drag.offset.value }
             .padding(start = (4 + row.level * 18).dp, end = 4.dp, top = 3.dp, bottom = 3.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .background(cardColor)
             .clickable {
                 if (row.type == NodeType.CLASS) onToggleClass() else onToggleExpand()
             }

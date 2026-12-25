@@ -49,12 +49,11 @@ object ImageWallpapers {
     const val DOWNLOADED_PREFIX = "downloaded:"
 
     /**
-     * The website wallpaper catalogue (§29 refresh): the best 50 of the
-     * website's 200 wallpapers, hand-picked for quality and mixed types
-     * (nature, space, patterns, tech, festivals, daily life and five
-     * Hindi motivation quotes), replacing the previous 100-item
-     * catalogue. The website itself still holds all
-     * 200. The id is the file name on the site (without ".jpg") and the
+     * The website wallpaper catalogue (v1.39.0 refresh): only the 30
+     * Premium photographic wallpapers, hand-picked from the website's
+     * 300 photographic wallpapers (2026-12-25; the old drawing-type
+     * wallpapers are gone from the website). The website itself holds
+     * all 300. The id is the file name on the site (without ".jpg") and the
      * name is what the download list and the Downloaded tiles show.
      * Wallpapers downloaded earlier that are no longer in this list
      * keep working: applying, auto-rotation and backup all use the
@@ -63,56 +62,36 @@ object ImageWallpapers {
      * the file name for their Downloaded tile.
      */
     val WEBSITE_WALLPAPERS: List<ImageWallpaper> = listOf(
-        ImageWallpaper("img_133_nebula-deep-space", "Nebula Deep Space"),
-        ImageWallpaper("img_152_lavender-field-rows", "Lavender Field Rows"),
-        ImageWallpaper("img_09_mandala_gold", "Mandala Gold"),
-        ImageWallpaper("img_178_koi-pond-topview", "Koi Pond Top View"),
-        ImageWallpaper("img_47_haar-mat-maano", "हार मत मानो"),
-        ImageWallpaper("img_114_neon_city", "Neon City"),
-        ImageWallpaper("img_89_taj-sunrise", "Taj Sunrise"),
-        ImageWallpaper("img_162_bamboo-forest-light", "Bamboo Forest Light"),
-        ImageWallpaper("img_169_vinyl-record-neon", "Vinyl Record Neon"),
-        ImageWallpaper("img_28_waterfall", "Waterfall"),
-        ImageWallpaper("img_141_spice-mounds", "Spice Mounds Market"),
-        ImageWallpaper("img_61_robot-friend", "Robot Friend"),
-        ImageWallpaper("img_173_hot-air-balloons-valley", "Hot Air Balloons Valley"),
-        ImageWallpaper("img_190_mehnat-vikalp-aurora", "मेहनत का कोई विकल्प नहीं"),
-        ImageWallpaper("img_105_marble-gold-veins", "Blue Marble Gold Veins"),
-        ImageWallpaper("img_88_boat-kerala", "Kerala Boat"),
-        ImageWallpaper("img_154_solar-eclipse-corona", "Solar Eclipse Corona"),
-        ImageWallpaper("img_176_umbrella-street", "Umbrella Street"),
-        ImageWallpaper("img_54_cherry-blossom", "Cherry Blossom"),
-        ImageWallpaper("img_172_grand-piano-keys", "Grand Piano Keys"),
-        ImageWallpaper("img_101_crystal-amethyst-cave", "Amethyst Crystal Cave"),
-        ImageWallpaper("img_78_cricket-ground", "Cricket Ground"),
-        ImageWallpaper("img_153_river-aerial-meander", "River Aerial Meander"),
-        ImageWallpaper("img_193_samay-sabka-ocean", "समय सबका आता है"),
-        ImageWallpaper("img_83_diwali-lights", "Diwali Lights"),
-        ImageWallpaper("img_159_spiral-galaxy", "Spiral Galaxy"),
-        ImageWallpaper("img_170_latte-art-cup", "Latte Art Cup"),
-        ImageWallpaper("img_139_coral-reef", "Coral Reef Underwater"),
-        ImageWallpaper("img_12_rangoli", "Rangoli"),
-        ImageWallpaper("img_174_rainy-city-bokeh", "Rainy City Bokeh"),
-        ImageWallpaper("img_156_rice-terraces", "Golden Rice Terraces"),
-        ImageWallpaper("img_34_astronaut", "Astronaut"),
-        ImageWallpaper("img_196_sapne-mehnat-milkyway", "सपने देखो, मेहनत करो"),
-        ImageWallpaper("img_142_stained-glass", "Stained Glass Window"),
-        ImageWallpaper("img_57_lighthouse", "Lighthouse"),
-        ImageWallpaper("img_188_fireflies-forest-night", "Fireflies Forest Night"),
-        ImageWallpaper("img_103_origami-cranes-sky", "Origami Cranes Sky"),
-        ImageWallpaper("img_70_future-train", "Future Train"),
-        ImageWallpaper("img_90_marigold", "Marigold"),
-        ImageWallpaper("img_195_volcano-lava-night", "Volcano Lava Night"),
-        ImageWallpaper("img_171_topographic-gold-lines", "Topographic Gold Lines"),
-        ImageWallpaper("img_168_floating-lantern-river", "Floating Lantern River"),
-        ImageWallpaper("img_23_peacock-feather", "Peacock Feather"),
-        ImageWallpaper("img_192_ice-cave-blue", "Blue Ice Cave"),
-        ImageWallpaper("img_198_kathin-raaste-road", "कठिन रास्ते ही सुंदर मंज़िल तक जाते हैं"),
-        ImageWallpaper("img_175_canyon-river-gorge", "Canyon River Gorge"),
-        ImageWallpaper("img_194_misty-tea-garden", "Misty Tea Garden"),
-        ImageWallpaper("img_183_incense-smoke-diya", "Incense Smoke and Diya"),
-        ImageWallpaper("img_197_rain-droplets-leaf", "Rain Droplets on Leaf"),
-        ImageWallpaper("img_199_bioluminescent-beach", "Bioluminescent Beach")
+        ImageWallpaper("wp_001_fox", "Fox"),
+        ImageWallpaper("wp_015_rattray-head-lighthouse", "Rattray Head Lighthouse"),
+        ImageWallpaper("wp_021_leopard", "Leopard"),
+        ImageWallpaper("wp_029_magic-hour-milky-way", "Magic Hour Milky Way"),
+        ImageWallpaper("wp_040_lofoten-islands-norway", "Lofoten Islands Norway"),
+        ImageWallpaper("wp_058_jellyfish", "Jellyfish"),
+        ImageWallpaper("wp_067_eagle", "Eagle"),
+        ImageWallpaper("wp_080_nant-d-ant-waterfall", "Nant d'Ant Waterfall"),
+        ImageWallpaper("wp_083_main-gopuram-with-temple-s-sacred-flagpole", "Main Gopuram with temple s sacred flagpole"),
+        ImageWallpaper("wp_092_lake-saussat", "Lake Saussat"),
+        ImageWallpaper("wp_098_ankara-lightning", "Ankara Lightning"),
+        ImageWallpaper("wp_101_fox-in-snow", "Fox in Snow"),
+        ImageWallpaper("wp_119_earth-viewed-from-space", "Earth viewed from space"),
+        ImageWallpaper("wp_125_skyline-di-milano-visto-dal-tetto", "Skyline di Milano, visto dal tetto"),
+        ImageWallpaper("wp_145_water-droplets-3", "Water Droplets 3"),
+        ImageWallpaper("wp_164_darjeeling-tea-estate", "Darjeeling Tea Estate"),
+        ImageWallpaper("wp_173_lava-flow", "Lava Flow"),
+        ImageWallpaper("wp_179_andromeda-galaxy-wide-field", "Andromeda Galaxy wide field"),
+        ImageWallpaper("wp_182_coral-reef-blue", "Coral Reef Blue"),
+        ImageWallpaper("wp_191_ice-crystal", "Ice Crystal"),
+        ImageWallpaper("wp_205_bangkok-thailand-jasmine-phuang-malai", "Bangkok, Thailand, Jasmine phuang malai"),
+        ImageWallpaper("wp_217_longji-rice-terraces", "Longji Rice Terraces"),
+        ImageWallpaper("wp_232_bicycle-in-amsterdam", "Bicycle in Amsterdam"),
+        ImageWallpaper("wp_237_everest-and-nuptse-himalayas", "Everest and Nuptse Himalayas"),
+        ImageWallpaper("wp_252_dragonfly-3", "Dragonfly 3"),
+        ImageWallpaper("wp_264_kerala-backwater-scene", "Kerala backwater scene"),
+        ImageWallpaper("wp_274_milky-way-over-observatory", "Milky Way over Observatory"),
+        ImageWallpaper("wp_282_ama-dablam-nepal", "Ama Dablam Nepal"),
+        ImageWallpaper("wp_291_aurora-over-lucim", "Aurora over Lucim"),
+        ImageWallpaper("wp_300_aurora-and-perseids", "Aurora and Perseids")
     )
 
     /** The selection string to store for a gallery picture. */
@@ -153,7 +132,7 @@ object ImageWallpapers {
     fun downloadedDisplayName(filename: String): String {
         val id = filename.removeSuffix(".jpg")
         byId(id)?.let { return it.name }
-        val slug = id.replace(Regex("^img_\\d+_"), "")
+        val slug = id.replace(Regex("^(img|wp)_\\d+_"), "")
         if (slug.isBlank()) return filename
         return slug.split('_', '-')
             .filter { it.isNotBlank() }

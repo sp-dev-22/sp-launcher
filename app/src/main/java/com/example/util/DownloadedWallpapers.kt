@@ -15,8 +15,8 @@ import java.net.URL
 
 /**
  * Website wallpapers (v1.34.1, §6): the launcher's own GitHub Pages gallery
- * at https://sp-dev-22.github.io/wallpapers/ — 200 wallpapers on the site,
- * of which the in-app catalogue lists the best 50 (§29 refresh; v1.34.2:
+ * at https://sp-dev-22.github.io/wallpapers/ — 300 photographic wallpapers on the site,
+ * of which the in-app catalogue lists only the 30 Premium ones (v1.39.0; v1.34.2:
  * the bundled pre-sets are gone, website-only now), plus whatever is
  * added to the site later.
  *

@@ -49,7 +49,7 @@ offline and never leaves your phone.
 | --- | --- |
 | ![Study Manager progress tree](docs/screenshots/study-manager.jpg) | ![Backup and restore screen](docs/screenshots/backup-restore.jpg) |
 
-| Website Gallery (200 wallpapers) |
+| Website Gallery (300 photographic wallpapers) |
 | --- |
 | ![Website wallpaper gallery](docs/screenshots/website-gallery.jpg) |
 
@@ -65,16 +65,19 @@ offline and never leaves your phone.
 - **Wallpaper colours** — no fixed themes. The launcher's Dark / Lite / Lighter colour
   roles are read from your current wallpaper, so the whole launcher re-colours itself
   whenever the wallpaper changes. No wallpaper means neutral colours.
-- **Wallpapers** — the best 50 Full HD wallpapers in the app, chosen from the 200 on the
+- **Wallpapers** — only the 30 Premium photographic wallpapers in the app, chosen from the
+  300 photographic wallpapers on the
   [website gallery](https://sp-dev-22.github.io/wallpapers), plus your own gallery photos
-  (single or multi-import). Auto Change Wallpaper rotates your downloads hourly or daily.
+  (single or multi-import). Downloaded wallpapers can be deleted by hand (never
+  automatically). Auto Change Wallpaper rotates your downloads hourly or daily.
 - **System Widgets** — add Android system widgets (Clock, Calendar, Weather and more) to
   Home from Settings > System Widgets, alongside the launcher's own eight Home widgets.
 - **QR Scanner** — scan with the camera (no CAMERA permission needed) or from a gallery
   image, offline. Smart actions for UPI, Wi-Fi, links, calls, email and locations, with
   scan history.
 - **Custom Tabs** — up to 20 drawer tabs with your own names; reorder them with
-  long-press > Reorder. One app sits in only one tab.
+  long-press > Reorder. One app sits in only one tab. The All Apps tab shows every app
+  in one scrollable list grouped by category section, with section chips to jump.
 - **SP Assistant search** — apps, contacts, files, tasks, notes and study classes in one
   search, with a built-in calculator, unit conversion and voice input.
 - **App Lock & Hidden Apps** — PIN + fingerprint lock for any app, and a PIN-protected

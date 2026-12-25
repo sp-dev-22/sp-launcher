@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -45,10 +46,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -120,6 +124,9 @@ fun WallpapersScreen(
     val downloadedRows = remember(downloadedFiles) { downloadedFiles.chunked(4) }
     // v1.35.1: gallery multi-import progress (LauncherViewModel).
     val importingPhotos by viewModel.importingPhotos.collectAsState()
+    // v1.39.0: downloaded-wallpaper delete confirmation (filename +
+    // display name). Manual delete only — nothing auto-deletes.
+    var pendingDelete by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
 
@@ -230,9 +237,10 @@ fun WallpapersScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             // ---- Wallpapers online (v1.34.1) ----
-            // The GitHub Pages gallery — all 200 wallpapers, full quality. Opens
-            // in the browser (same pattern as SupportScreen's Website link);
-            // the in-app download list below holds the best 50 of them (§29)
+            // The GitHub Pages gallery — all 300 photographic wallpapers,
+            // full quality. Opens in the browser (same pattern as
+            // SupportScreen's Website link); the in-app download list
+            // below holds only the 30 Premium ones (v1.39.0)
             // and saves them into the launcher.
             Text(
                 text = "Wallpapers online",
@@ -382,10 +390,10 @@ fun WallpapersScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
             }
-            // v1.35.0: imported gallery photos ("myphoto_*") get a "Meri
-            // photo N" label and a delete button; website downloads keep
-            // their catalogue name and cannot be deleted here (they can be
-            // re-downloaded any time).
+            // v1.39.0: every downloaded wallpaper — website download or
+            // imported gallery photo — gets a manual delete button
+            // (with confirmation). Nothing ever auto-deletes a
+            // downloaded wallpaper.
             items(downloadedRows, key = { it.firstOrNull() ?: "" }) { row ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -396,9 +404,9 @@ fun WallpapersScreen(
                         val displayName = if (isMyPhoto) {
                             "My photo ${myPhotoLabels[filename] ?: ""}"
                         } else {
-                            // §29: catalogue name, or a readable name from
+                            // Catalogue name, or a readable name from
                             // the file name for older downloads no longer
-                            // in the 50-item catalogue.
+                            // in the 30 Premium catalogue.
                             ImageWallpapers.downloadedDisplayName(filename)
                         }
                         DownloadedWallpaperTile(
@@ -411,15 +419,7 @@ fun WallpapersScreen(
                                     ImageWallpapers.downloadedSelection(filename)
                                 )
                             },
-                            onDelete = if (isMyPhoto) {
-                                {
-                                    if (viewModel.deleteDownloadedWallpaper(filename)) {
-                                        toast("Photo removed")
-                                    } else {
-                                        toast("Could not remove the photo")
-                                    }
-                                }
-                            } else null,
+                            onDelete = { pendingDelete = filename to displayName },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -552,6 +552,37 @@ fun WallpapersScreen(
             Spacer(modifier = Modifier.height(36.dp))
         }
     }
+
+    // v1.39.0: confirm before deleting a downloaded wallpaper. If it
+    // is the applied wallpaper, deleting clears the selection to
+    // none (handled in LauncherViewModel.deleteDownloadedWallpaper).
+    pendingDelete?.let { (filename, displayName) ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Delete wallpaper?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "\"$displayName\" will be removed from Downloaded. " +
+                        "If it is your current wallpaper, the plain background will show instead."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDelete = null
+                    if (viewModel.deleteDownloadedWallpaper(filename)) {
+                        toast("Wallpaper deleted")
+                    } else {
+                        toast("Could not delete the wallpaper")
+                    }
+                }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
+            }
+        )
+    }
 }
 
 /**
@@ -573,7 +604,7 @@ private fun DownloadedWallpaperTile(
     name: String,
     selected: Boolean,
     onClick: () -> Unit,
-    /** Delete action — only for imported gallery photos, null otherwise. */
+    /** Manual delete action (v1.39.0: every downloaded wallpaper). */
     onDelete: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -617,7 +648,7 @@ private fun DownloadedWallpaperTile(
                 ) {
                     Icon(
                         Icons.Default.Delete,
-                        contentDescription = "Delete photo",
+                        contentDescription = "Delete wallpaper",
                         tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                         modifier = Modifier.size(16.dp)
                     )

@@ -566,15 +566,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
-     * Deletes an imported gallery photo (v1.35.0): only "myphoto_*" files
-     * can be deleted from the app — website wallpapers stay, they can be
-     * re-downloaded any time. Removes the file and its list entry; when
-     * the deleted photo was the applied wallpaper, the selection falls
-     * back to no wallpaper. Returns false when the file is not an
-     * imported photo or is already gone.
+     * Manually deletes a downloaded wallpaper (v1.39.0: ANY of them —
+     * website download or imported gallery photo; before, only
+     * imported "myphoto_*" photos could be deleted). This delete
+     * button is the ONLY way a downloaded wallpaper is removed:
+     * nothing auto-deletes downloaded wallpapers, and a catalogue
+     * refresh never touches them. Removes the file and its list
+     * entry; when the deleted wallpaper was the applied one, the
+     * selection falls back to no wallpaper (plain background), so no
+     * broken picture is left behind. Returns false only for a blank
+     * or path-like file name, or when the file cannot be deleted.
      */
     fun deleteDownloadedWallpaper(filename: String): Boolean {
-        if (!filename.startsWith("myphoto_")) return false
+        if (filename.isBlank() || filename.contains('/') || filename.contains('\\')) return false
         val context = getApplication<Application>()
         val file = DownloadedWallpapers.file(context, filename)
         if (file.exists()) {

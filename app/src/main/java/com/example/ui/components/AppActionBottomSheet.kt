@@ -236,7 +236,7 @@ fun AppActionBottomSheet(
                     if (currentTabId != null) {
                         ActionRow(
                             icon = Icons.Default.List,
-                            text = "No tab (All Apps)",
+                            text = "No tab (Other Apps)",
                             testTag = "action_move_to_no_tab"
                         ) {
                             onMoveToTab(null)

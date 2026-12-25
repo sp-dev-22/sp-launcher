@@ -19,7 +19,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +57,7 @@ import com.example.data.model.CustomTab
 import com.example.ui.components.AppDrawerItem
 import com.example.ui.components.LoadingIndicator
 import com.example.ui.components.scrollablePopupContent
+import kotlinx.coroutines.launch
 
 /** The synthetic id of the unassigned-apps tab (never stored). */
 private const val ALL_APPS_TAB_ID = "__all_apps__"
@@ -70,9 +74,13 @@ private const val ALL_APPS_TAB_ID = "__all_apps__"
  * tab is created from the long-press sheet ("New tab…"), so with no
  * custom tabs the drawer looks exactly as before.
  *
- * "All Apps" exists ONLY while at least one drawer app has no custom
- * tab, and holds exactly those unassigned apps. Once every app sits
- * in a custom tab, All Apps disappears. Hidden apps never reach this
+ * "All Apps" (v1.39.0 category-sections view) is always the first
+ * chip while custom tabs exist: one scrollable grid holding EVERY
+ * drawer app, grouped under its category section — one section per
+ * custom tab (in tab order) plus an "Other Apps" section for apps
+ * with no tab. Section chips above the grid jump straight to a
+ * section; scrolling moves through the sections in order. Hidden
+ * apps never reach this
  * screen (drawerApps already excludes them), locked apps and badges
  * behave inside tabs exactly as outside, and search is untouched.
  * Launcher apps never appear here, so they are never in a tab.
@@ -106,20 +114,47 @@ fun DrawerScreen(
     val unassignedApps = remember(apps, customTabAssignments, tabIds) {
         apps.filter { customTabAssignments[it.packageName] !in tabIds }
     }
-    val showAllAppsTab = customTabs.isNotEmpty() && unassignedApps.isNotEmpty()
-    // The tab actually shown: the picked one when it still exists, else
-    // All Apps while it exists, else the first custom tab.
+    val showAllAppsTab = customTabs.isNotEmpty()
+    // The tab actually shown: the picked one when it still exists,
+    // else All Apps (the category-sections view) while tabs exist.
     val effectiveTabId = when {
+        selectedTabId == ALL_APPS_TAB_ID && showAllAppsTab -> ALL_APPS_TAB_ID
         selectedTabId != null && selectedTabId in tabIds -> selectedTabId
-        showAllAppsTab -> ALL_APPS_TAB_ID
-        customTabs.isNotEmpty() -> customTabs.first().id
         else -> ALL_APPS_TAB_ID
     }
-    val visibleApps = remember(apps, customTabAssignments, effectiveTabId, unassignedApps) {
+    // v1.39.0: category sections for the All Apps view — every app
+    // under its own tab's section (tab order), unassigned apps last
+    // under "Other Apps". Empty sections are skipped. Launcher apps
+    // never reach `apps`, so they are in no section (standing rule).
+    val allAppsSections = remember(apps, customTabs, customTabAssignments, unassignedApps) {
+        if (customTabs.isEmpty()) emptyList()
+        else {
+            val sections = customTabs.mapNotNull { tab ->
+                val inTab = apps.filter { customTabAssignments[it.packageName] == tab.id }
+                if (inTab.isEmpty()) null else tab.name to inTab
+            }
+            if (unassignedApps.isEmpty()) sections
+            else sections + ("Other Apps" to unassignedApps)
+        }
+    }
+    val showSections = showAllAppsTab && effectiveTabId == ALL_APPS_TAB_ID
+    val visibleApps = remember(apps, customTabAssignments, effectiveTabId) {
         when {
             customTabs.isEmpty() -> apps
-            effectiveTabId == ALL_APPS_TAB_ID -> unassignedApps
+            effectiveTabId == ALL_APPS_TAB_ID -> apps
             else -> apps.filter { customTabAssignments[it.packageName] == effectiveTabId }
+        }
+    }
+    // Grid state + section start indices for the jump chips. Each
+    // section is 1 header item + its app items in the grid.
+    val gridState = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+    val sectionStartIndices = remember(allAppsSections) {
+        var index = 0
+        allAppsSections.map { (_, sectionApps) ->
+            val start = index
+            index += 1 + sectionApps.size
+            start
         }
     }
 
@@ -188,6 +223,36 @@ fun DrawerScreen(
             }
         }
 
+        // v1.39.0: section jump chips for the All Apps
+        // category-sections view — tap a chip to jump to that
+        // section, or just scroll through the sections.
+        if (showSections && allAppsSections.size > 1) {
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .testTag("drawer_section_chips"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items(allAppsSections.withIndex().toList(), key = { it.index }) { (sectionIndex, section) ->
+                    TabChip(
+                        label = section.first,
+                        selected = false,
+                        testTag = "drawer_section_chip_$sectionIndex",
+                        onClick = {
+                            scope.launch {
+                                gridState.animateScrollToItem(
+                                    sectionStartIndices.getOrNull(sectionIndex) ?: 0
+                                )
+                            }
+                        },
+                        onLongClick = null
+                    )
+                }
+            }
+        }
+
         // App Grid (4 columns)
         Box(
             modifier = Modifier
@@ -219,18 +284,52 @@ fun DrawerScreen(
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(4),
+                    state = gridState,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(visibleApps, key = { it.packageName }) { app ->
-                        AppDrawerItem(
-                            app = app,
-                            isDarkTheme = isDarkTheme,
-                            onClick = { onAppClick(app) },
-                            onLongClick = { onAppLongClick(app) },
-                            isLocked = app.packageName in lockedApps,
-                            badgeCount = badgeCounts[app.packageName] ?: 0
-                        )
+                    if (showSections) {
+                        // v1.39.0: All Apps category sections — a
+                        // full-width header, then that category's
+                        // apps, section after section in one scroll.
+                        allAppsSections.forEachIndexed { sectionIndex, (sectionName, sectionApps) ->
+                            item(
+                                key = "section_header_$sectionIndex",
+                                span = { GridItemSpan(maxLineSpan) }
+                            ) {
+                                Text(
+                                    text = sectionName,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 8.dp, vertical = 10.dp)
+                                        .testTag("drawer_section_header_$sectionIndex")
+                                )
+                            }
+                            items(sectionApps, key = { it.packageName }) { app ->
+                                AppDrawerItem(
+                                    app = app,
+                                    isDarkTheme = isDarkTheme,
+                                    onClick = { onAppClick(app) },
+                                    onLongClick = { onAppLongClick(app) },
+                                    isLocked = app.packageName in lockedApps,
+                                    badgeCount = badgeCounts[app.packageName] ?: 0
+                                )
+                            }
+                        }
+                    } else {
+                        items(visibleApps, key = { it.packageName }) { app ->
+                            AppDrawerItem(
+                                app = app,
+                                isDarkTheme = isDarkTheme,
+                                onClick = { onAppClick(app) },
+                                onLongClick = { onAppLongClick(app) },
+                                isLocked = app.packageName in lockedApps,
+                                badgeCount = badgeCounts[app.packageName] ?: 0
+                            )
+                        }
                     }
                 }
             }
@@ -309,7 +408,7 @@ fun DrawerScreen(
                 onDismissRequest = { confirmDelete = false },
                 title = { Text("Delete tab \"${tab.name}\"?", fontWeight = FontWeight.Bold) },
                 text = {
-                    Text("Apps in this tab will move back to All Apps. The apps will not be deleted.")
+                    Text("Apps in this tab will move to the Other Apps section in All Apps. The apps will not be deleted.")
                 },
                 confirmButton = {
                     TextButton(onClick = {
