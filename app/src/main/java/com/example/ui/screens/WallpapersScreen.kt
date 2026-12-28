@@ -136,6 +136,8 @@ fun WallpapersScreen(
     var pendingDeleteSelected by remember { mutableStateOf(false) }
     val savingToGallery by viewModel.savingWallpapersToGallery.collectAsState()
 
+    fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+
     fun exitSelectMode() {
         selectMode = false
         selectedFiles = emptySet()
@@ -153,8 +155,6 @@ fun WallpapersScreen(
             )
         }
     }
-
-    fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
 
     // v1.34.0: gallery picker — the system photo picker (API 33+, no
     // permission needed), with a GetContent fallback below API 33. The
