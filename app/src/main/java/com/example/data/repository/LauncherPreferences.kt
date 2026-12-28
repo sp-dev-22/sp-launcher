@@ -553,23 +553,42 @@ class LauncherPreferences private constructor(context: Context) {
     private val _cleanupNote = MutableStateFlow(prefs.getString(KEY_CLEANUP_NOTE, "") ?: "")
     val cleanupNote: StateFlow<String> = _cleanupNote.asStateFlow()
 
-    // Favourites bar slots: a package name for an app, a Launcher app's
-    // "sp-launcher:<key>" identity, or "group:<id>" for an app group.
-    // Ten slots in total (v1.26.0: 2 rows x 5), apps and groups together.
+    // Favourites bar slots: an app identity ("package/activity" since
+    // v1.41.0; legacy slots are bare package names and resolve to the
+    // main entry), a Launcher app's "sp-launcher:<key>" identity, or
+    // "group:<id>" for an app group. Fifteen slots in total (v1.41.0:
+    // 3 rows x 5), apps and groups together.
     private val _favorites = MutableStateFlow(loadFavorites())
     val favorites: StateFlow<List<String>> = _favorites.asStateFlow()
 
-    // v1.26.0: whether the favourites bar shows both rows (expanded) or
-    // just the first row of 5. Persisted, so it survives a restart — and it
-    // travels in a backup like every other preference. Collapsing never
-    // drops slots: only what is shown changes, never what is stored.
-    private val _favoritesExpanded =
-        MutableStateFlow(prefs.getBoolean(KEY_FAVORITES_EXPANDED, false))
-    val favoritesExpanded: StateFlow<Boolean> = _favoritesExpanded.asStateFlow()
+    // v1.41.0: how many favourites rows show — the rainbow line cycles
+    // 1 -> 2 -> 3 -> 1. Persisted, so the chosen row count survives a
+    // restart and travels in a backup like every other preference.
+    // Hiding rows never drops slots: only what is shown changes.
+    // Migration: before v1.41.0 this was a boolean (expanded = 2 rows,
+    // collapsed = 1 row); a store or old backup without the row count
+    // reads that boolean, so the bar looks exactly as it did. The
+    // boolean is still written alongside, so a new backup restored on
+    // an old version keeps its expanded/collapsed look there.
+    private val _favoritesRows = MutableStateFlow(loadFavoritesRows())
+    val favoritesRows: StateFlow<Int> = _favoritesRows.asStateFlow()
 
-    fun setFavoritesExpanded(expanded: Boolean) {
-        prefs.edit().putBoolean(KEY_FAVORITES_EXPANDED, expanded).apply()
-        _favoritesExpanded.value = expanded
+    private fun loadFavoritesRows(): Int =
+        if (prefs.contains(KEY_FAVORITES_ROWS)) {
+            prefs.getInt(KEY_FAVORITES_ROWS, 1).coerceIn(1, FavoriteSlots.MAX_ROWS)
+        } else if (prefs.getBoolean(KEY_FAVORITES_EXPANDED, false)) {
+            2
+        } else {
+            1
+        }
+
+    fun setFavoritesRows(rows: Int) {
+        val clamped = rows.coerceIn(1, FavoriteSlots.MAX_ROWS)
+        prefs.edit()
+            .putInt(KEY_FAVORITES_ROWS, clamped)
+            .putBoolean(KEY_FAVORITES_EXPANDED, clamped > 1)
+            .apply()
+        _favoritesRows.value = clamped
     }
 
     // -------------------------------------------------------------
@@ -954,10 +973,18 @@ class LauncherPreferences private constructor(context: Context) {
      * One app, one tab: the old assignment is simply overwritten.
      * Launcher apps are refused — they never appear in the drawer.
      */
-    fun setAppCustomTab(packageName: String, tabId: String?) {
-        if (LauncherApps.isLauncherApp(packageName)) return
+    fun setAppCustomTab(
+        identity: String,
+        tabId: String?,
+        alsoClear: Set<String> = emptySet()
+    ) {
+        if (LauncherApps.isLauncherApp(identity)) return
         val next = _customTabAssignments.value.toMutableMap()
-        if (tabId == null) next.remove(packageName) else next[packageName] = tabId
+        // v1.41.0: moving an entry also drops its legacy bare-package
+        // assignment (the caller passes it for a main entry), so the
+        // old key can never resurrect the previous tab.
+        alsoClear.forEach { next.remove(it) }
+        if (tabId == null) next.remove(identity) else next[identity] = tabId
         saveCustomTabAssignments(next)
     }
 
@@ -1502,7 +1529,7 @@ class LauncherPreferences private constructor(context: Context) {
      * Creates a group of up to four apps.
      *
      * The group is NOT put in the bar here: the Favourites screen holds the bar's working
-     * copy and places the new group through its own slot path, so the 10-slot limit is
+     * copy and places the new group through its own slot path, so the 15-slot limit is
      * judged by the bar on screen, not by a saved list the user cannot see. (Before
      * v1.11.5 this checked and filled the saved bar directly, which is why a second
      * group so often refused to be made.)
@@ -1546,6 +1573,10 @@ class LauncherPreferences private constructor(context: Context) {
      *
      * Call only with a FRESH package-manager scan: pruning against the cached
      * app list would drop apps that were installed after the cache was written.
+     *
+     * [installed] holds every live identity AND every live package name
+     * (v1.41.0), so a new "package/activity" entry and a legacy bare
+     * package entry both survive while their app is installed.
      */
     fun pruneUninstalledPackages(installed: Set<String>) {
         var groupsChanged = false
@@ -1571,10 +1602,12 @@ class LauncherPreferences private constructor(context: Context) {
         if (keptFavorites.size != _favorites.value.size) saveFavorites(keptFavorites)
         // v1.36.0: an uninstalled app leaves its custom tab too, so a tab
         // never counts (or holds) a ghost. Assignments pointing at a tab
-        // that no longer exists are dropped the same way.
+        // that no longer exists are dropped the same way. (v1.41.0: the
+        // key may be an entry identity or a legacy bare package name —
+        // [installed] contains both forms.)
         val tabIds = _customTabs.value.map { it.id }.toSet()
-        val keptAssignments = _customTabAssignments.value.filter { (pkg, tabId) ->
-            pkg in installed && tabId in tabIds
+        val keptAssignments = _customTabAssignments.value.filter { (identity, tabId) ->
+            identity in installed && tabId in tabIds
         }
         if (keptAssignments.size != _customTabAssignments.value.size) {
             saveCustomTabAssignments(keptAssignments)
@@ -1589,15 +1622,19 @@ class LauncherPreferences private constructor(context: Context) {
     fun pruneUninstalledPackage(packageName: String) {
         // v1.26.0: a Launcher app is never uninstalled — nothing to prune.
         if (LauncherApps.isLauncherApp(packageName)) return
+        // v1.41.0: every entry of the package goes — legacy bare-package
+        // entries and "package/activity" identities alike.
+        fun isThisPackage(identity: String): Boolean =
+            identity == packageName || identity.startsWith("$packageName/")
         var groupsChanged = false
         val keptGroups = mutableListOf<AppGroup>()
         for (group in _groups.value) {
-            if (packageName !in group.packages) {
+            if (group.packages.none { isThisPackage(it) }) {
                 keptGroups.add(group)
                 continue
             }
             groupsChanged = true
-            val kept = group.packages.filterNot { it == packageName }
+            val kept = group.packages.filterNot { isThisPackage(it) }
             if (kept.isEmpty()) {
                 removeFavorite(FavoriteSlots.forGroup(group.id))
             } else {
@@ -1605,10 +1642,13 @@ class LauncherPreferences private constructor(context: Context) {
             }
         }
         if (groupsChanged) saveGroups(keptGroups)
-        removeFavorite(packageName)
+        _favorites.value.filter { isThisPackage(it) }
+            .forEach { removeFavorite(it) }
         // v1.36.0: the removed app leaves its custom tab as well.
-        if (packageName in _customTabAssignments.value) {
-            saveCustomTabAssignments(_customTabAssignments.value - packageName)
+        val keptAssignments = _customTabAssignments.value
+            .filterKeys { !isThisPackage(it) }
+        if (keptAssignments.size != _customTabAssignments.value.size) {
+            saveCustomTabAssignments(keptAssignments)
         }
     }
 
@@ -2885,7 +2925,7 @@ class LauncherPreferences private constructor(context: Context) {
         _backupFolderUri.value = prefs.getString(KEY_BACKUP_URI, null)
         _lastBackupMillis.value = prefs.getLong(KEY_LAST_BACKUP, 0L)
         _favorites.value = loadFavorites()
-        _favoritesExpanded.value = prefs.getBoolean(KEY_FAVORITES_EXPANDED, false)
+        _favoritesRows.value = loadFavoritesRows()
         _groups.value = loadGroups()
         _showTime.value = prefs.getBoolean(KEY_SHOW_TIME, true)
         _searchContacts.value = prefs.getBoolean(KEY_SEARCH_CONTACTS, true)
@@ -3008,6 +3048,7 @@ class LauncherPreferences private constructor(context: Context) {
         private const val KEY_FAVORITES = "favorite_packages"
         // v1.26.0: favorites bar expanded (2 rows) or collapsed (1 row).
         private const val KEY_FAVORITES_EXPANDED = "favorites_expanded_v126"
+        private const val KEY_FAVORITES_ROWS = "favorites_rows_v141"
         private const val KEY_SHOW_TIME = "show_time"
         private const val KEY_SEARCH_CONTACTS = "search_contacts"
         private const val KEY_SEARCH_FILES = "search_files"

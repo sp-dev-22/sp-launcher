@@ -9,9 +9,11 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -127,6 +129,30 @@ fun WallpapersScreen(
     // v1.39.0: downloaded-wallpaper delete confirmation (filename +
     // display name). Manual delete only — nothing auto-deletes.
     var pendingDelete by remember { mutableStateOf<Pair<String, String>?>(null) }
+    // v1.41.0: select-to-delete / save-to-gallery. Long-press a tile
+    // (or tap Select) to enter select mode; tap tiles to tick them.
+    var selectMode by remember { mutableStateOf(false) }
+    var selectedFiles by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var pendingDeleteSelected by remember { mutableStateOf(false) }
+    val savingToGallery by viewModel.savingWallpapersToGallery.collectAsState()
+
+    fun exitSelectMode() {
+        selectMode = false
+        selectedFiles = emptySet()
+    }
+
+    fun saveToGalleryToast(filenames: Collection<String>) {
+        viewModel.saveWallpapersToGallery(filenames) { saved, alreadyThere, failed ->
+            val parts = mutableListOf<String>()
+            if (saved > 0) parts.add("$saved saved to gallery (Pictures/SP Launcher)")
+            if (alreadyThere > 0) parts.add("$alreadyThere already in gallery")
+            if (failed > 0) parts.add("$failed failed")
+            toast(
+                if (parts.isEmpty()) "Nothing to save"
+                else parts.joinToString(", ")
+            )
+        }
+    }
 
     fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
 
@@ -383,17 +409,103 @@ fun WallpapersScreen(
         if (downloadedFiles.isNotEmpty()) {
             item {
                 Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Downloaded (${downloadedFiles.size})",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Downloaded (${downloadedFiles.size})",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (!selectMode) {
+                        TextButton(
+                            onClick = {
+                                selectMode = true
+                                selectedFiles = emptySet()
+                            },
+                            modifier = Modifier.testTag("wallpapers_select_btn")
+                        ) { Text("Select", fontSize = 12.sp) }
+                        TextButton(
+                            onClick = { saveToGalleryToast(downloadedFiles) },
+                            enabled = !savingToGallery,
+                            modifier = Modifier.testTag("wallpapers_save_all_btn")
+                        ) { Text("Save all to gallery", fontSize = 12.sp) }
+                    }
+                }
+                if (selectMode) {
+                    // v1.41.0 select mode bar: tick tiles, then delete
+                    // or save the selection together. Manual only.
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${selectedFiles.size} selected",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = {
+                            selectedFiles =
+                                if (selectedFiles.size == downloadedFiles.size) {
+                                    emptySet()
+                                } else {
+                                    downloadedFiles.toSet()
+                                }
+                        }) {
+                            Text(
+                                if (selectedFiles.size == downloadedFiles.size) {
+                                    "Clear"
+                                } else {
+                                    "Select all"
+                                },
+                                fontSize = 12.sp
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                saveToGalleryToast(selectedFiles)
+                                exitSelectMode()
+                            },
+                            enabled = selectedFiles.isNotEmpty() && !savingToGallery,
+                            modifier = Modifier.testTag("wallpapers_save_selected_btn")
+                        ) { Text("Save to gallery", fontSize = 12.sp) }
+                        TextButton(
+                            onClick = { pendingDeleteSelected = true },
+                            enabled = selectedFiles.isNotEmpty(),
+                            modifier = Modifier.testTag("wallpapers_delete_selected_btn")
+                        ) {
+                            Text(
+                                "Delete",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                        TextButton(onClick = { exitSelectMode() }) {
+                            Text("Cancel", fontSize = 12.sp)
+                        }
+                    }
+                }
+                if (savingToGallery) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Saving to gallery…",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
                 Spacer(modifier = Modifier.height(8.dp))
             }
             // v1.39.0: every downloaded wallpaper — website download or
             // imported gallery photo — gets a manual delete button
             // (with confirmation). Nothing ever auto-deletes a
-            // downloaded wallpaper.
+            // downloaded wallpaper. v1.41.0: long-press (or Select)
+            // ticks several for delete/save together, and every tile
+            // can save itself to the gallery.
             items(downloadedRows, key = { it.firstOrNull() ?: "" }) { row ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -414,12 +526,31 @@ fun WallpapersScreen(
                             name = displayName,
                             selected = imageSource is ImageWallpaperSource.Downloaded &&
                                 imageSource.filename == filename,
+                            selectMode = selectMode,
+                            checked = filename in selectedFiles,
                             onClick = {
-                                viewModel.setImageWallpaperSelection(
-                                    ImageWallpapers.downloadedSelection(filename)
-                                )
+                                if (selectMode) {
+                                    selectedFiles = if (filename in selectedFiles) {
+                                        selectedFiles - filename
+                                    } else {
+                                        selectedFiles + filename
+                                    }
+                                } else {
+                                    viewModel.setImageWallpaperSelection(
+                                        ImageWallpapers.downloadedSelection(filename)
+                                    )
+                                }
+                            },
+                            onLongClick = {
+                                if (!selectMode) {
+                                    selectMode = true
+                                    selectedFiles = setOf(filename)
+                                }
                             },
                             onDelete = { pendingDelete = filename to displayName },
+                            onSaveToGallery = {
+                                saveToGalleryToast(listOf(filename))
+                            },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -583,6 +714,56 @@ fun WallpapersScreen(
             }
         )
     }
+
+    // v1.41.0: confirm before deleting the whole selection. If the
+    // applied wallpaper is in it, deleting clears the selection to
+    // none (same as the single delete).
+    if (pendingDeleteSelected) {
+        val appliedInSelection = imageSource is ImageWallpaperSource.Downloaded &&
+            imageSource.filename in selectedFiles
+        AlertDialog(
+            onDismissRequest = { pendingDeleteSelected = false },
+            title = {
+                Text(
+                    "Delete ${selectedFiles.size} wallpapers?",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    "The selected wallpapers will be removed from Downloaded." +
+                        if (appliedInSelection) {
+                            " Your current wallpaper is one of them, so the " +
+                                "plain background will show instead."
+                        } else {
+                            ""
+                        }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDeleteSelected = false
+                    val (deleted, failed) =
+                        viewModel.deleteDownloadedWallpapers(selectedFiles)
+                    exitSelectMode()
+                    toast(
+                        when {
+                            failed == 0 -> "$deleted wallpapers deleted"
+                            deleted > 0 -> "$deleted deleted, $failed could not be deleted"
+                            else -> "Could not delete the wallpapers"
+                        }
+                    )
+                }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteSelected = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 }
 
 /**
@@ -597,15 +778,25 @@ private sealed interface ImageTile {
     object None : ImageTile
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DownloadedWallpaperTile(
     /** A File (downloaded wallpaper) shown as a tile. */
     model: Any,
     name: String,
+    /** True when this is the applied wallpaper. */
     selected: Boolean,
     onClick: () -> Unit,
+    /** Long-press enters select mode with this tile ticked (v1.41.0). */
+    onLongClick: (() -> Unit)? = null,
+    /** Select mode is on: tap ticks/unticks, per-tile buttons hide. */
+    selectMode: Boolean = false,
+    /** Ticked in select mode. */
+    checked: Boolean = false,
     /** Manual delete action (v1.39.0: every downloaded wallpaper). */
     onDelete: (() -> Unit)? = null,
+    /** Save this one wallpaper to the gallery (v1.41.0). */
+    onSaveToGallery: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier) {
@@ -615,12 +806,15 @@ private fun DownloadedWallpaperTile(
                 .aspectRatio(9f / 16f)
                 .clip(RoundedCornerShape(8.dp))
                 .border(
-                    width = if (selected) 2.dp else 1.dp,
-                    color = if (selected) MaterialTheme.colorScheme.primary
+                    width = if (selected || checked) 2.dp else 1.dp,
+                    color = if (selected || checked) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
                     shape = RoundedCornerShape(8.dp)
                 )
-                .clickable { onClick() }
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = onLongClick
+                )
         ) {
             AsyncImage(
                 model = model,
@@ -630,6 +824,35 @@ private fun DownloadedWallpaperTile(
             )
             if (selected) {
                 ImageTileCheckBadge()
+            }
+            if (selectMode) {
+                // Selection tick, top-start (applied check stays top-end).
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(4.dp)
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (checked) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.surface.copy(alpha = 0.75f)
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.primary,
+                            shape = CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (checked) {
+                        Icon(
+                            Icons.Default.Check,
+                            contentDescription = "Selected",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
             }
         }
         Spacer(modifier = Modifier.height(4.dp))
@@ -641,7 +864,20 @@ private fun DownloadedWallpaperTile(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            if (onDelete != null) {
+            if (!selectMode && onSaveToGallery != null) {
+                IconButton(
+                    onClick = onSaveToGallery,
+                    modifier = Modifier.size(24.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Download,
+                        contentDescription = "Save to gallery",
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+            if (!selectMode && onDelete != null) {
                 IconButton(
                     onClick = onDelete,
                     modifier = Modifier.size(24.dp)

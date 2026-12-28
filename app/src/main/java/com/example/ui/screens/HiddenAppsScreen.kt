@@ -152,13 +152,13 @@ fun HiddenAppsScreen(
                 )
             }
             LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-                items(hiddenAppInfos, key = { it.packageName }) { app ->
+                items(hiddenAppInfos, key = { it.id }) { app ->
                     HiddenLaunchRow(app = app, onLaunch = { viewModel.launchApp(app) })
                 }
             }
         } else {
             LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-                items(apps, key = { it.packageName }) { app ->
+                items(apps, key = { it.id }) { app ->
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -170,9 +170,11 @@ fun HiddenAppsScreen(
                             modifier = Modifier.weight(1f)
                         )
                         Checkbox(
-                            checked = hidden.contains(app.packageName),
-                            onCheckedChange = { viewModel.setAppHidden(app.packageName, it) },
-                            modifier = Modifier.testTag("hide_${app.packageName}")
+                            // Legacy bare-package entry hides every icon.
+                            checked = hidden.contains(app.id) ||
+                                hidden.contains(app.packageName),
+                            onCheckedChange = { viewModel.setAppHidden(app, it) },
+                            modifier = Modifier.testTag("hide_${app.id}")
                         )
                     }
                 }
@@ -201,7 +203,7 @@ private fun HiddenLaunchRow(app: AppInfo, onLaunch: () -> Unit) {
             .clip(RoundedCornerShape(12.dp))
             .clickable { onLaunch() }
             .padding(horizontal = 8.dp, vertical = 10.dp)
-            .testTag("launch_hidden_${app.packageName}"),
+            .testTag("launch_hidden_${app.id}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
         RealAppIcon(app = app, size = 34.dp, isDarkTheme = false)

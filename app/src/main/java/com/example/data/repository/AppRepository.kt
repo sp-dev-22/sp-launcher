@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -23,14 +24,18 @@ class AppRepository(private val context: Context) {
 
         val activities = packageManager.queryIntentActivities(launcherIntent, 0)
         val appList = mutableListOf<AppInfo>()
-        val seenPackages = mutableSetOf<String>()
+        // v1.41.0: EVERY launcher activity / activity-alias is its own
+        // entry (dual-icon apps: SP WEB OS + SP Browser). Only an exact
+        // duplicate component is dropped. The launcher's own package is
+        // still excluded whole — its 10 Launcher apps must never reach
+        // the drawer (standing hang rule).
+        val seenComponents = mutableSetOf<String>()
 
         for (resolveInfo in activities) {
             val pkg = resolveInfo.activityInfo.packageName
             // Exclude the launcher itself to prevent recursive launcher loop
             if (pkg == context.packageName) continue
-            if (seenPackages.contains(pkg)) continue
-            seenPackages.add(pkg)
+            if (!seenComponents.add(pkg + "/" + resolveInfo.activityInfo.name)) continue
 
             val label = try {
                 resolveInfo.loadLabel(packageManager).toString()
@@ -51,7 +56,34 @@ class AppRepository(private val context: Context) {
             )
         }
 
-        appList.sortedBy { it.label.lowercase() }
+        // Mark each package's main entry — the activity its own launch
+        // intent opens, i.e. the one icon older versions showed. Legacy
+        // stored identities (bare package names) resolve to it. Only
+        // multi-icon packages need the extra package-manager call.
+        val byPackage = appList.groupBy { it.packageName }
+        val marked = appList.map { app ->
+            val siblings = byPackage[app.packageName].orEmpty()
+            if (siblings.size <= 1) {
+                app
+            } else {
+                val mainActivity = try {
+                    packageManager.getLaunchIntentForPackage(app.packageName)
+                        ?.component?.className
+                } catch (_: Exception) {
+                    null
+                }
+                val isMain = if (mainActivity != null) {
+                    app.activityName == mainActivity
+                } else {
+                    app === siblings.first()
+                }
+                app.copy(isMainEntry = isMain)
+            }
+        }
+
+        marked.sortedWith(
+            compareBy({ it.label.lowercase() }, { it.packageName }, { it.activityName })
+        )
     }
 
     // ---- App-list disk cache (v1.17.0, fast boot) ----
@@ -90,7 +122,10 @@ class AppRepository(private val context: Context) {
                         packageName = pkg,
                         activityName = item.optString(KEY_ACTIVITY),
                         label = item.optString(KEY_LABEL, pkg),
-                        colorIndex = item.optInt(KEY_COLOR, 0)
+                        colorIndex = item.optInt(KEY_COLOR, 0),
+                        // Old caches (pre-v1.41.0) hold one entry per
+                        // package — that entry IS the main one.
+                        isMainEntry = item.optBoolean(KEY_MAIN, true)
                     )
                 )
             }
@@ -111,6 +146,7 @@ class AppRepository(private val context: Context) {
                             put(KEY_ACTIVITY, app.activityName)
                             put(KEY_LABEL, app.label)
                             put(KEY_COLOR, app.colorIndex)
+                            put(KEY_MAIN, app.isMainEntry)
                         }
                     )
                 }
@@ -127,6 +163,29 @@ class AppRepository(private val context: Context) {
             if (cacheFile.exists()) cacheFile.delete()
         } catch (_: Exception) {
         }
+    }
+
+    /**
+     * Launches one exact entry by component (v1.41.0), so tapping a
+     * dual-icon app's second icon opens that icon's screen — SP
+     * Browser, not the SP WEB OS Builder. Falls back to the package's
+     * launch intent when the component is gone (app updated under us).
+     */
+    fun launchApp(app: AppInfo): Boolean {
+        if (app.activityName.isNotBlank()) {
+            try {
+                val intent = Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_LAUNCHER)
+                    component = ComponentName(app.packageName, app.activityName)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                return true
+            } catch (_: Exception) {
+                // Fall through to the package launch intent below.
+            }
+        }
+        return launchApp(app.packageName)
     }
 
     fun launchApp(packageName: String): Boolean {
@@ -187,5 +246,6 @@ class AppRepository(private val context: Context) {
         private const val KEY_ACTIVITY = "act"
         private const val KEY_LABEL = "label"
         private const val KEY_COLOR = "color"
+        private const val KEY_MAIN = "main"
     }
 }

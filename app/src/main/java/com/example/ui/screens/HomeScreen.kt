@@ -99,10 +99,10 @@ fun HomeScreen(
     // v1.22.0: the 7-day progress week (today ± 3 days).
     weekProgress: List<ProgressCalc.ProgressDay> = emptyList(),
     onOpenStudyPopups: () -> Unit = {},
-    // v1.26.0: favorites bar expansion — false (default) shows 1 row of 5,
-    // true shows 2 rows of 5 (10 slots). Toggled by the rainbow line.
-    favoritesExpanded: Boolean = false,
-    onToggleFavoritesExpanded: () -> Unit = {},
+    // v1.41.0: favorites bar rows — 1, 2 or 3 rows of 5 (15 slots),
+    // cycled by the rainbow line. Default 1, as it always was.
+    favoritesRows: Int = 1,
+    onCycleFavoritesRows: () -> Unit = {},
     // v1.29.0: Smart App Suggestion, Home banners and the Countdowns
     // widget removed — dated alerts live in the Alerts widget now.
     // v1.23.0: widget toggles — each widget can be hidden from Home.
@@ -136,11 +136,12 @@ fun HomeScreen(
                 .verticalScroll(scrollState)
                 // Room for whatever is pinned at the bottom: the favorites bar,
                 // plus the search bar above it when that is switched on, plus
-                // the rainbow line and the second favorites row when expanded.
+                // the rainbow line and each extra favorites row beyond the
+                // first (v1.41.0: up to 3 rows).
                 // (v1.29.0: the suggestion row's ~84dp is gone with it.)
                 .padding(
                     bottom = ((if (showSearchBar) 150 else 84) +
-                        (if (favoritesExpanded) 64 else 0)).dp
+                        (favoritesRows.coerceIn(1, 3) - 1) * 64).dp
                 ),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Top
@@ -293,8 +294,8 @@ fun HomeScreen(
                 )
             }
             RainbowFavoritesDivider(
-                expanded = favoritesExpanded,
-                onToggle = onToggleFavoritesExpanded
+                rows = favoritesRows,
+                onToggle = onCycleFavoritesRows
             )
             FavoritesBar(
                 favorites = favorites,
@@ -304,7 +305,7 @@ fun HomeScreen(
                 onLaunchApp = onAppClick,
                 onEdit = onEditFavorites,
                 badgeCounts = badgeCounts,
-                expanded = favoritesExpanded,
+                rows = favoritesRows,
                 // v1.35.0: translucent bar when a wallpaper is applied.
                 hasImageWallpaper = hasImageWallpaper
             )

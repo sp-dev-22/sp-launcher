@@ -57,12 +57,16 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.AppGroup
 import com.example.data.model.AppInfo
 import com.example.data.model.FavoriteSlots
+import com.example.data.model.matchesStoredIdentity
+import com.example.data.model.resolveAppIdentity
 
 /**
  * The single "Favorites" screen, and the only place app groups are made.
  *
- * The top section is the Home taskbar itself: at most ten slots (v1.26.0: 2 rows x 5), each either an app or a group,
- * drag to reorder. Below it are the groups, then every installed app.
+ * The top section is the Home taskbar itself: at most fifteen slots (v1.41.0: 3 rows x 5),
+ * each either an app entry or a group, drag to reorder. Below it are the groups, then every
+ * installed app entry — a dual-icon app appears once per icon, and each icon can take its
+ * own slot. Legacy bare-package slots resolve to the package's main entry.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,7 +80,6 @@ fun FavoritesScreen(
     onDeleteGroup: (String) -> Unit,
     onBack: () -> Unit
 ) {
-    val appMap = remember(allApps) { allApps.associateBy { it.packageName } }
     val groupMap = remember(groups) { groups.associateBy { it.id } }
 
     val favoriteOrder = remember {
@@ -90,7 +93,7 @@ fun FavoritesScreen(
     fun labelFor(slot: String): String = if (FavoriteSlots.isGroup(slot)) {
         groupMap[FavoriteSlots.groupId(slot)]?.let { "${it.packages.size} apps" } ?: "Group"
     } else {
-        appMap[slot]?.label ?: slot
+        allApps.resolveAppIdentity(slot)?.label ?: slot
     }
 
     fun addSlot(slot: String) {
@@ -103,7 +106,12 @@ fun FavoritesScreen(
     }
 
     val stepPx = with(LocalDensity.current) { 56.dp.toPx() }
-    val notFavorites = allApps.filter { it.packageName !in favoriteOrder }
+    // An entry already in the bar (by identity, or as a legacy
+    // bare-package slot meaning the main entry) is not offered again;
+    // a dual-icon app's other icon still is.
+    val notFavorites = allApps.filter { app ->
+        favoriteOrder.none { slot -> app.matchesStoredIdentity(slot) }
+    }
 
     Scaffold(
         topBar = {
@@ -208,7 +216,7 @@ fun FavoritesScreen(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
 
-                        val app = if (isGroup) null else appMap[slot]
+                        val app = if (isGroup) null else allApps.resolveAppIdentity(slot)
                         if (app != null) {
                             RealAppIcon(app = app, size = 26.dp, isDarkTheme = false)
                             Spacer(modifier = Modifier.width(8.dp))
@@ -333,18 +341,18 @@ fun FavoritesScreen(
 
             item { SectionHeader("ALL APPS") }
 
-            items(notFavorites, key = { it.packageName }) { app ->
+            items(notFavorites, key = { it.id }) { app ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { addSlot(app.packageName) }
+                        .clickable { addSlot(app.id) }
                         .padding(horizontal = 20.dp, vertical = 10.dp)
-                        .testTag("app_checkbox_row_${app.packageName}"),
+                        .testTag("app_checkbox_row_${app.id}"),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Checkbox(
                         checked = false,
-                        onCheckedChange = { addSlot(app.packageName) },
+                        onCheckedChange = { addSlot(app.id) },
                         colors = CheckboxDefaults.colors(
                             checkedColor = Color(0xFF8D4A38),
                             checkmarkColor = Color.White
@@ -373,7 +381,7 @@ fun FavoritesScreen(
                 creatingGroup = false
                 if (created != null) {
                     // The new group takes its bar slot through the same path as every
-                    // other slot, so the 10-slot limit is judged by the bar on this
+                    // other slot, so the 15-slot limit is judged by the bar on this
                     // screen. If the bar is full the group still exists below, with
                     // its own Add button, ready for when a slot frees up.
                     addSlot(FavoriteSlots.forGroup(created.id))
@@ -400,7 +408,7 @@ fun FavoritesScreen(
  * Pick the apps that share one slot.
  *
  * A group has no name: it is just up to four apps packed into a single favourites slot, which is
- * how ten slots can hold forty apps (v1.26.0).
+ * how fifteen slots can hold sixty apps (v1.41.0).
  */
 @Composable
 private fun GroupEditorDialog(
@@ -416,8 +424,15 @@ private fun GroupEditorDialog(
     // net for any that slip through, e.g. from a backup restore.)
     val selected = remember {
         mutableStateListOf<String>().apply {
-            val installed = allApps.map { it.packageName }.toSet()
-            addAll((existing?.packages ?: emptyList()).filter { it in installed })
+            // Stored members may be legacy bare package names: resolve
+            // each to its entry identity so the tick lands on the main
+            // entry, and saving writes identities from now on. Ghosts
+            // (uninstalled apps) resolve to nothing and drop out.
+            addAll(
+                (existing?.packages ?: emptyList())
+                    .mapNotNull { allApps.resolveAppIdentity(it)?.id }
+                    .distinct()
+            )
         }
     }
 
@@ -444,15 +459,15 @@ private fun GroupEditorDialog(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 LazyColumn(modifier = Modifier.heightIn(max = 260.dp)) {
-                    items(allApps, key = { it.packageName }) { app ->
-                        val isSelected = selected.contains(app.packageName)
+                    items(allApps, key = { it.id }) { app ->
+                        val isSelected = selected.contains(app.id)
                         val full = selected.size >= FavoriteSlots.MAX_APPS_PER_GROUP && !isSelected
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable(enabled = !full) {
-                                    if (isSelected) selected.remove(app.packageName)
-                                    else if (!full) selected.add(app.packageName)
+                                    if (isSelected) selected.remove(app.id)
+                                    else if (!full) selected.add(app.id)
                                 }
                                 .padding(vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -464,10 +479,10 @@ private fun GroupEditorDialog(
                                 onCheckedChange = { checked ->
                                     if (checked) {
                                         if (selected.size < FavoriteSlots.MAX_APPS_PER_GROUP) {
-                                            selected.add(app.packageName)
+                                            selected.add(app.id)
                                         }
                                     } else {
-                                        selected.remove(app.packageName)
+                                        selected.remove(app.id)
                                     }
                                 }
                             )

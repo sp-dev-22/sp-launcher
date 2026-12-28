@@ -49,7 +49,13 @@ fun AppLockScreen(
     val locked by viewModel.lockedApps.collectAsState()
     val lockedLauncherKeys by viewModel.lockedLauncherApps.collectAsState()
     val hasPin by viewModel.hasAppLockPin.collectAsState()
-    val lockedInfos = remember(apps, locked) { apps.filter { it.packageName in locked } }
+    // Locked entries: by identity, plus a legacy bare-package lock
+    // shown once on the package's main entry (it covers every icon).
+    val lockedInfos = remember(apps, locked) {
+        apps.filter {
+            it.id in locked || (it.isMainEntry && it.packageName in locked)
+        }
+    }
     // v1.36.0 (§23): locked Launcher apps, listed apart from drawer apps.
     val lockedLauncherInfos = remember(lockedLauncherKeys) {
         LauncherApps.ALL.filter { it.key in lockedLauncherKeys }
@@ -141,12 +147,12 @@ fun AppLockScreen(
                     }
                 }
             }
-            items(lockedInfos, key = { it.packageName }) { app ->
+            items(lockedInfos, key = { it.id }) { app ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 8.dp, vertical = 10.dp)
-                        .testTag("locked_app_${app.packageName}"),
+                        .testTag("locked_app_${app.id}"),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     RealAppIcon(app = app, size = 34.dp, isDarkTheme = false)
@@ -164,8 +170,8 @@ fun AppLockScreen(
                         )
                     }
                     TextButton(
-                        onClick = { viewModel.requestUnlockApp(app.packageName) },
-                        modifier = Modifier.testTag("unlock_${app.packageName}")
+                        onClick = { viewModel.requestUnlockApp(app.id) },
+                        modifier = Modifier.testTag("unlock_${app.id}")
                     ) {
                         Text("Unlock")
                     }

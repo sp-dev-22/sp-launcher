@@ -9,18 +9,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -38,14 +31,14 @@ import java.util.Calendar
 import java.util.Locale
 
 /**
- * Settings > Automatics.
- *
- * Everything that runs on a schedule, kept off the Themes sheet where there was no
- * room left for it. The animation toggles left with the animations in v1.11.5 and
- * came back in lighter form in v1.14.0.
+ * The Automatics section of the Appearance screen (v1.41.0; before
+ * that Settings > Automatics). Everything that runs on a schedule.
+ * The animation toggles left with the animations in v1.11.5 and
+ * came back in lighter form in v1.14.0. Behaviour untouched by the
+ * Appearance merge — only its home moved.
  */
 @Composable
-fun AutoAnimationsScreen(
+fun AutomaticsSection(
     autoNightEnabled: Boolean,
     nightStartMinutes: Int,
     nightEndMinutes: Int,
@@ -55,33 +48,12 @@ fun AutoAnimationsScreen(
     onSetAutoWallpaperMode: (String) -> Unit,
     diwaliAnimationsEnabled: Boolean = false,
     onToggleDiwaliAnimations: (Boolean) -> Unit = {},
-    onBack: () -> Unit
 ) {
-    val context = LocalContext.current
-    val scrollState = rememberScrollState()
-
     Column(
         modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .verticalScroll(scrollState)
-            .testTag("auto_animations_screen")
+            .fillMaxWidth()
+            .testTag("automatics_section")
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp, horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack, modifier = Modifier.testTag("auto_animations_back_btn")) {
-                Icon(Icons.Default.ArrowBack, contentDescription = "Back")
-            }
-            Text(
-                text = "Automatics",
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        Column(modifier = Modifier.padding(horizontal = 20.dp)) {
 
             // ---- Auto night mode ----
             SectionTitle("AUTO NIGHT MODE")
@@ -152,8 +124,6 @@ fun AutoAnimationsScreen(
                 testTag = "diwali_animations_switch"
             )
 
-            Spacer(modifier = Modifier.height(36.dp))
-        }
     }
 }
 

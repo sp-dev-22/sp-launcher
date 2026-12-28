@@ -38,12 +38,14 @@ import androidx.compose.ui.platform.testTag
 import com.example.BuildConfig
 import com.example.data.model.ImageWallpaperSource
 import com.example.data.model.ImageWallpapers
+import com.example.data.model.AppInfo
 import com.example.data.model.LauncherApps
+import com.example.data.model.matchesStoredIdentity
+import com.example.data.model.resolveAppIdentity
 import com.example.service.openBadgeListenerSettings
 import com.example.ui.components.AppActionBottomSheet
 import com.example.ui.components.AppLockPinDialog
 import com.example.ui.components.FavoritesScreen
-import com.example.ui.components.ThemesSheet
 import com.example.ui.components.UndoBar
 import com.example.ui.components.WebAppDataMigration
 import com.example.ui.components.ImageWallpaperBackground
@@ -51,7 +53,7 @@ import com.example.ui.components.WhatsNewDialog
 import com.example.ui.components.scrollablePopupContent
 import com.example.ui.screens.AlertsScreen
 import com.example.ui.screens.AppLockScreen
-import com.example.ui.screens.AutoAnimationsScreen
+import com.example.ui.screens.AppearanceScreen
 import com.example.ui.screens.BackupRestoreScreen
 import com.example.ui.screens.CalendarScreen
 import com.example.ui.screens.CardsScreen
@@ -62,7 +64,6 @@ import com.example.ui.screens.ExpenseScreen
 import com.example.ui.screens.FocusScreen
 import com.example.ui.screens.GoalsScreen
 import com.example.ui.screens.HiddenAppsScreen
-import com.example.ui.screens.LowBatteryScreen
 import com.example.ui.screens.SystemWidgetsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.PracticeScreen
@@ -113,8 +114,8 @@ fun MainScreen(
     // bar. The drawer itself is untouched — it still lists only installed
     // apps (drawerApps below).
     val pickerApps = remember(allApps) { allApps + LauncherApps.appInfos }
-    // v1.26.0: favorites bar expanded (2 rows) or collapsed (1 row).
-    val favoritesExpanded by viewModel.favoritesExpanded.collectAsState()
+    // v1.41.0: favorites bar rows (1, 2 or 3), cycled by the rainbow line.
+    val favoritesRows by viewModel.favoritesRows.collectAsState()
 
     val showTime by viewModel.showTime.collectAsState()
     val showDate by viewModel.showDate.collectAsState()
@@ -127,13 +128,11 @@ fun MainScreen(
     // v1.37.0 (§30): no fixed themes — colours follow the wallpaper.
     val wallpaperShades by viewModel.wallpaperThemeShades.collectAsState()
     val autoWallpaperMode by viewModel.autoWallpaperMode.collectAsState()
-    val showAutoAnimations by viewModel.showAutoAnimations.collectAsState()
     val showStudyDue by viewModel.showStudyDue.collectAsState()
     val studyDueItems by viewModel.studyDueItems.collectAsState()
 
     val selectedAppForActions by viewModel.selectedAppForActions.collectAsState()
     val showAddFavoritesScreen by viewModel.showAddFavoritesScreen.collectAsState()
-    val showThemesSheet by viewModel.showThemesSheet.collectAsState()
     val showStudyManager by viewModel.showStudyManager.collectAsState()
     val showBackupRestore by viewModel.showBackupRestore.collectAsState()
     val showTimeTable by viewModel.showTimeTable.collectAsState()
@@ -207,7 +206,7 @@ fun MainScreen(
     val lockedLauncherApps by viewModel.lockedLauncherApps.collectAsState()
     val customTabs by viewModel.customTabs.collectAsState()
     val customTabAssignments by viewModel.customTabAssignments.collectAsState()
-    val showLowBattery by viewModel.showLowBattery.collectAsState()
+    val showAppearance by viewModel.showAppearance.collectAsState()
     val lowBatteryBatteryTrigger by viewModel.lowBatteryBatteryTrigger.collectAsState()
     val lowBatteryTimerTrigger by viewModel.lowBatteryTimerTrigger.collectAsState()
     val lowBatteryPercent by viewModel.lowBatteryPercent.collectAsState()
@@ -219,7 +218,7 @@ fun MainScreen(
     val showSystemWidgets by viewModel.showSystemWidgets.collectAsState()
     val systemWidgets by viewModel.systemWidgets.collectAsState()
     // "New tab…" from an app's long-press sheet: the app waiting for its tab.
-    var newTabForPackage by remember { mutableStateOf<String?>(null) }
+    var newTabForApp by remember { mutableStateOf<AppInfo?>(null) }
     val appLockDialog by viewModel.appLockDialog.collectAsState()
     val showAppLock by viewModel.showAppLock.collectAsState()
 
@@ -242,14 +241,13 @@ fun MainScreen(
     val todayPicks by viewModel.todayPicks.collectAsState()
     val unlockedReward by viewModel.unlockedReward.collectAsState()
 
-    // True while any fullscreen overlay is up (all of them, including
-    // Automatics, which is drawn after the Scaffold). Drives the touch shield.
+    // True while any fullscreen overlay is up. Drives the touch shield.
     val anyOverlay = showAddFavoritesScreen || showStudyManager || showBackupRestore ||
         showTimeTable || showStudyPopups || showCards || showCalendar || showGoals ||
         showAlertsScreen || showTasksScreen || showSupport || showSearch ||
-        showHiddenApps || showPractice || showAppLock || showAutoAnimations ||
+        showHiddenApps || showPractice || showAppLock || showAppearance ||
         showQrScanner || showProgress || showFocus || showWallpapers ||
-        showRechargeManager || showExpenseManager || showLowBattery || showSystemWidgets ||
+        showRechargeManager || showExpenseManager || showSystemWidgets ||
         unlockedReward != null
 
     // v1.34.0: the image wallpaper — light AND dark mode both (Android
@@ -273,14 +271,14 @@ fun MainScreen(
         enabled = pagerState.currentPage != 1 || showAddFavoritesScreen || showStudyManager ||
             showBackupRestore || showTimeTable || showStudyPopups || showCards || showCalendar ||
             showGoals || showAlertsScreen || showTasksScreen || showSupport || showSearch ||
-            showHiddenApps || showPractice || showAutoAnimations || showAppLock ||
+            showHiddenApps || showPractice || showAppearance || showAppLock ||
             showQrScanner || showProgress || showFocus || showWallpapers ||
-            showRechargeManager || showExpenseManager || showLowBattery || showSystemWidgets ||
+            showRechargeManager || showExpenseManager || showSystemWidgets ||
             unlockedReward != null
     ) {
         when {
             unlockedReward != null -> viewModel.dismissReward()
-            showLowBattery -> viewModel.setShowLowBattery(false)
+            showAppearance -> viewModel.setShowAppearance(false)
             showSystemWidgets -> viewModel.setShowSystemWidgets(false)
             showExpenseManager -> viewModel.setShowExpenseManager(false)
             showRechargeManager -> viewModel.setShowRechargeManager(false)
@@ -288,7 +286,6 @@ fun MainScreen(
             showFocus -> viewModel.setShowFocus(false)
             showProgress -> viewModel.setShowProgress(false)
             showQrScanner -> viewModel.setShowQrScanner(false)
-            showAutoAnimations -> viewModel.setShowAutoAnimations(false)
             showAppLock -> viewModel.setShowAppLock(false)
             showPractice -> viewModel.setShowPractice(false)
             showHiddenApps -> viewModel.setShowHiddenApps(false)
@@ -358,9 +355,8 @@ fun MainScreen(
                         // Left Page: Settings
                         SettingsScreen(
                             isDarkTheme = isDarkTheme,
-                            onOpenThemes = { viewModel.setShowThemesSheet(true) },
+                            onOpenAppearance = { viewModel.setShowAppearance(true) },
                             onOpenWallpapers = { viewModel.setShowWallpapers(true) },
-                            onOpenAutoAnimations = { viewModel.setShowAutoAnimations(true) },
                             onOpenStudyManager = { viewModel.setShowStudyManager(true) },
                             onOpenAlerts = { viewModel.setShowAlertsScreen(true) },
                             onOpenTasks = { viewModel.setShowTasksScreen(true) },
@@ -403,8 +399,8 @@ fun MainScreen(
                             onToggleShowTime = { viewModel.setShowTime(it) },
                             onToggleShowDate = { viewModel.setShowDate(it) },
                             onSetDateOpensSystem = { viewModel.setDateOpensSystem(it) },
-                            // v1.36.0 (§25): Low Battery Mode section.
-                            onOpenLowBattery = { viewModel.setShowLowBattery(true) },
+                            // v1.41.0: Appearance row subtitle while Low
+                            // Battery Mode overrides Themes/Automatics.
                             lowBatteryActive = lowBatteryActive,
                             // v1.36.0 (§23): ⋮ menu Lock/Unlock, same PIN.
                             lockedLauncherApps = lockedLauncherApps,
@@ -474,11 +470,11 @@ fun MainScreen(
                             showSearchBar = showHomeSearchBar,
                             onOpenSearch = { autoVoice -> viewModel.openSearch(autoVoice) },
                             showDiwaliAnimations = showDiwaliAnimations,
-                            // v1.26.0: favorites bar expansion — the rainbow
-                            // line between the search bar and the bar toggles it.
-                            favoritesExpanded = favoritesExpanded,
-                            onToggleFavoritesExpanded = {
-                                viewModel.setFavoritesExpanded(!favoritesExpanded)
+                            // v1.41.0: favorites bar rows — the rainbow
+                            // line cycles 1 -> 2 -> 3 -> 1.
+                            favoritesRows = favoritesRows,
+                            onCycleFavoritesRows = {
+                                viewModel.cycleFavoritesRows()
                             },
                             // v1.22.0: progress bars (v1.29.0: Home banners
                             // and Smart Suggestions removed).
@@ -556,7 +552,9 @@ fun MainScreen(
             // or in the group picker (both lists come from this one list).
             if (showAddFavoritesScreen) {
                 FavoritesScreen(
-                    allApps = allApps.filter { it.packageName !in hiddenApps },
+                    allApps = allApps.filter {
+                        it.id !in hiddenApps && it.packageName !in hiddenApps
+                    },
                     initialFavorites = favoritePackages,
                     groups = groups,
                     onSave = { newFavorites -> viewModel.reorderFavorites(newFavorites) },
@@ -756,25 +754,49 @@ fun MainScreen(
                 )
             }
 
-            // v1.36.0 (§25): Settings > Low Battery Mode.
-            if (showLowBattery) {
+            // v1.41.0: Appearance — Themes, Automatics and Low
+            // Battery Mode in sections on one screen (UI merge only).
+            if (showAppearance) {
                 val batteryNow = viewModel.lowBatteryStateNow()
-                LowBatteryScreen(
-                    batteryTrigger = lowBatteryBatteryTrigger,
-                    onToggleBatteryTrigger = { viewModel.setLowBatteryBatteryTrigger(it) },
-                    timerTrigger = lowBatteryTimerTrigger,
-                    onToggleTimerTrigger = { viewModel.setLowBatteryTimerTrigger(it) },
-                    batteryPercent = lowBatteryPercent,
-                    onSetBatteryPercent = { viewModel.setLowBatteryPercent(it) },
-                    startMinutes = lowBatteryStartMinutes,
-                    endMinutes = lowBatteryEndMinutes,
-                    onSetWindow = { s, e -> viewModel.setLowBatteryWindow(s, e) },
-                    isActive = lowBatteryActive,
-                    isManual = lowBatteryManual,
+                AppearanceScreen(
+                    wallpaperShades = wallpaperShades,
+                    hasWallpaper = hasImageWallpaper,
+                    isDarkTheme = isDarkTheme,
+                    onToggleNightMode = { viewModel.setNightMode(it) },
+                    autoNightEnabled = autoNight,
+                    nightStartMinutes = nightStart,
+                    nightEndMinutes = nightEnd,
+                    onToggleAutoNight = { viewModel.setAutoNightMode(it) },
+                    onSetNightWindow = { start, end ->
+                        viewModel.setNightWindow(start, end)
+                    },
+                    autoWallpaperMode = autoWallpaperMode,
+                    onSetAutoWallpaperMode = { viewModel.setAutoWallpaperMode(it) },
+                    diwaliAnimationsEnabled = diwaliAnimationsEnabled,
+                    onToggleDiwaliAnimations = {
+                        viewModel.setDiwaliAnimationsEnabled(it)
+                    },
+                    lowBatteryBatteryTrigger = lowBatteryBatteryTrigger,
+                    onToggleLowBatteryBatteryTrigger = {
+                        viewModel.setLowBatteryBatteryTrigger(it)
+                    },
+                    lowBatteryTimerTrigger = lowBatteryTimerTrigger,
+                    onToggleLowBatteryTimerTrigger = {
+                        viewModel.setLowBatteryTimerTrigger(it)
+                    },
+                    lowBatteryPercent = lowBatteryPercent,
+                    onSetLowBatteryPercent = { viewModel.setLowBatteryPercent(it) },
+                    lowBatteryStartMinutes = lowBatteryStartMinutes,
+                    lowBatteryEndMinutes = lowBatteryEndMinutes,
+                    onSetLowBatteryWindow = { start, end ->
+                        viewModel.setLowBatteryWindow(start, end)
+                    },
+                    lowBatteryActive = lowBatteryActive,
+                    lowBatteryManual = lowBatteryManual,
                     currentBatteryPercent = batteryNow.percent,
                     isCharging = batteryNow.charging,
-                    onSetManual = { viewModel.setLowBatteryManual(it) },
-                    onBack = { viewModel.setShowLowBattery(false) }
+                    onSetLowBatteryManual = { viewModel.setLowBatteryManual(it) },
+                    onBack = { viewModel.setShowAppearance(false) }
                 )
             }
 
@@ -821,35 +843,39 @@ fun MainScreen(
 
     // App Action Bottom Sheet (from Drawer long press)
     selectedAppForActions?.let { app ->
-        val isFav = favoritePackages.contains(app.packageName)
-        val isLocked = lockedApps.contains(app.packageName)
+        // v1.41.0 identity: favorites/lock/tab state is per entry,
+        // with legacy bare-package entries meaning the main entry
+        // (lock: covering every icon, so no bypass).
+        val isFav = favoritePackages.any { slot -> app.matchesStoredIdentity(slot) }
+        val isLocked = app.id in lockedApps || app.packageName in lockedApps
         AppActionBottomSheet(
             app = app,
             isFavorite = isFav,
-            onToggleFavorite = { viewModel.toggleFavorite(app.packageName) },
+            onToggleFavorite = { viewModel.toggleFavorite(app) },
             onAppInfo = { viewModel.openAppInfo(app.packageName) },
             onUninstall = { viewModel.uninstallApp(app.packageName) },
             onDismiss = { viewModel.selectAppForActions(null) },
             isLocked = isLocked,
             onToggleLock = {
-                if (isLocked) viewModel.requestUnlockApp(app.packageName)
-                else viewModel.requestLockApp(app.packageName)
+                if (isLocked) viewModel.requestUnlockApp(app.id)
+                else viewModel.requestLockApp(app.id)
             },
             onShare = { viewModel.shareApp(app.packageName, app.label) },
-            // v1.36.0 (§26): Move to tab (one app, one tab).
+            // v1.36.0 (§26): Move to tab (one entry, one tab).
             customTabs = customTabs,
-            currentTabId = customTabAssignments[app.packageName],
-            onMoveToTab = { tabId -> viewModel.moveAppToCustomTab(app.packageName, tabId) },
-            onNewTab = { newTabForPackage = app.packageName }
+            currentTabId = customTabAssignments[app.id]
+                ?: if (app.isMainEntry) customTabAssignments[app.packageName] else null,
+            onMoveToTab = { tabId -> viewModel.moveAppToCustomTab(app, tabId) },
+            onNewTab = { newTabForApp = app }
         )
     }
 
     // v1.36.0 (§26): "New tab…" from the long-press sheet — name the
     // tab, and the app that asked moves straight into it.
-    newTabForPackage?.let { packageName ->
-        var tabName by remember(packageName) { mutableStateOf("") }
+    newTabForApp?.let { app ->
+        var tabName by remember(app.id) { mutableStateOf("") }
         AlertDialog(
-            onDismissRequest = { newTabForPackage = null },
+            onDismissRequest = { newTabForApp = null },
             title = { Text("New tab") },
             text = {
                 Column(modifier = Modifier.scrollablePopupContent()) {
@@ -873,7 +899,7 @@ fun MainScreen(
                     onClick = {
                         val tab = viewModel.addCustomTab(tabName)
                         if (tab != null) {
-                            viewModel.moveAppToCustomTab(packageName, tab.id)
+                            viewModel.moveAppToCustomTab(app, tab.id)
                         } else {
                             Toast.makeText(
                                 context,
@@ -881,14 +907,14 @@ fun MainScreen(
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
-                        newTabForPackage = null
+                        newTabForApp = null
                     },
                     enabled = tabName.isNotBlank(),
                     modifier = Modifier.testTag("new_custom_tab_create_btn")
                 ) { Text("Create") }
             },
             dismissButton = {
-                TextButton(onClick = { newTabForPackage = null }) { Text("Cancel") }
+                TextButton(onClick = { newTabForApp = null }) { Text("Cancel") }
             }
         )
     }
@@ -898,12 +924,12 @@ fun MainScreen(
         val appLabel = when (dialog) {
             is AppLockDialog.SetupPin ->
                 LauncherApps.entryFor(dialog.packageName)?.label
-                    ?: allApps.firstOrNull { it.packageName == dialog.packageName }?.label
+                    ?: allApps.resolveAppIdentity(dialog.packageName)?.label
                     ?: dialog.packageName
             is AppLockDialog.VerifyToLaunch -> dialog.app.label
             is AppLockDialog.VerifyToUnlock ->
                 LauncherApps.entryFor(dialog.packageName)?.label
-                    ?: allApps.firstOrNull { it.packageName == dialog.packageName }?.label
+                    ?: allApps.resolveAppIdentity(dialog.packageName)?.label
                     ?: dialog.packageName
             is AppLockDialog.VerifyToOpenLauncherApp -> dialog.label
             AppLockDialog.ChangePin -> ""
@@ -923,23 +949,6 @@ fun MainScreen(
         )
     }
 
-    // Themes Sheet: wallpaper colours and night mode only (fixed
-    // themes gone, v1.37.0). The schedules live on their own
-    // screen (Settings > Automatics).
-    if (showThemesSheet) {
-        ThemesSheet(
-            wallpaperShades = wallpaperShades,
-            hasWallpaper = hasImageWallpaper,
-            isDarkTheme = isDarkTheme,
-            onToggleNightMode = { viewModel.setNightMode(it) },
-            onOpenAutoAnimations = {
-                viewModel.setShowThemesSheet(false)
-                viewModel.setShowAutoAnimations(true)
-            },
-            onDismiss = { viewModel.setShowThemesSheet(false) }
-        )
-    }
-
     // What's New (v1.17.0): once after an update. Dismissing by any means
     // records the version, so it never shows again for this version.
     if (showWhatsNew) {
@@ -950,21 +959,6 @@ fun MainScreen(
         )
     }
 
-    // Automatics (auto night mode, auto wallpaper change, animations)
-    if (showAutoAnimations) {
-        AutoAnimationsScreen(
-            autoNightEnabled = autoNight,
-            nightStartMinutes = nightStart,
-            nightEndMinutes = nightEnd,
-            onToggleAutoNight = { viewModel.setAutoNightMode(it) },
-            onSetNightWindow = { s, e -> viewModel.setNightWindow(s, e) },
-            autoWallpaperMode = autoWallpaperMode,
-            onSetAutoWallpaperMode = { viewModel.setAutoWallpaperMode(it) },
-            diwaliAnimationsEnabled = diwaliAnimationsEnabled,
-            onToggleDiwaliAnimations = { viewModel.setDiwaliAnimationsEnabled(it) },
-            onBack = { viewModel.setShowAutoAnimations(false) }
-        )
-    }
 }
 
 /** Opens the system Clock app (alarms tab). No clock app -> a toast, never a crash. */

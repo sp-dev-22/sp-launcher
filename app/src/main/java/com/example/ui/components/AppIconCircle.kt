@@ -52,7 +52,7 @@ fun AppDrawerItem(
                 onLongClick = onLongClick
             )
             .padding(vertical = 10.dp, horizontal = 4.dp)
-            .testTag("app_drawer_item_${app.packageName}"),
+            .testTag("app_drawer_item_${app.id}"),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // The real launcher icon, with the old coloured initial as a fallback.

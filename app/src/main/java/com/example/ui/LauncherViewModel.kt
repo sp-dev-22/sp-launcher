@@ -27,6 +27,8 @@ import com.example.data.model.RechargeMember
 import com.example.data.model.AppGroup
 import com.example.data.model.CustomTab
 import com.example.data.model.AppInfo
+import com.example.data.model.matchesStoredIdentity
+import com.example.data.model.resolveAppIdentity
 import com.example.data.model.ContactEntry
 import com.example.data.model.DeviceFile
 import com.example.data.model.FavoriteSlots
@@ -160,9 +162,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun moveCustomTab(id: String, direction: Int) =
         preferences.moveCustomTab(id, direction)
 
-    /** Moves an app into a tab (null = out of every tab). One app, one tab. */
-    fun moveAppToCustomTab(packageName: String, tabId: String?) =
-        preferences.setAppCustomTab(packageName, tabId)
+    /**
+     * Moves one entry into a tab (null = out of every tab). One entry,
+     * one tab; a dual-icon app's icons move independently (v1.41.0).
+     * Moving the main entry also clears its legacy bare-package
+     * assignment so the old tab cannot come back.
+     */
+    fun moveAppToCustomTab(app: AppInfo, tabId: String?) =
+        preferences.setAppCustomTab(
+            identity = app.id,
+            tabId = tabId,
+            alsoClear = if (app.isMainEntry) setOf(app.packageName) else emptySet()
+        )
 
     // Low Battery Mode (v1.36.0, §25): settings + live state. The engine
     // is util/LowBatteryMode; the window-edge alarm is LowBatteryScheduler.
@@ -175,11 +186,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val lowBatteryActive = preferences.lowBatteryActive
     val lowBatteryManual = preferences.lowBatteryManual
 
-    private val _showLowBattery = MutableStateFlow(false)
-    val showLowBattery: StateFlow<Boolean> = _showLowBattery.asStateFlow()
+    // v1.41.0: Themes + Automatics + Low Battery Mode live on one
+    // Appearance screen (UI merge only — each section's logic is
+    // untouched). Opening it re-checks the Low Battery trigger so
+    // the status shown is current.
+    private val _showAppearance = MutableStateFlow(false)
+    val showAppearance: StateFlow<Boolean> = _showAppearance.asStateFlow()
 
-    fun setShowLowBattery(show: Boolean) {
-        _showLowBattery.value = show
+    fun setShowAppearance(show: Boolean) {
+        _showAppearance.value = show
         if (show) refreshLowBatteryMode()
     }
 
@@ -597,6 +612,65 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         return true
     }
 
+    /**
+     * Deletes several downloaded wallpapers at once (v1.41.0
+     * select-to-delete). Manual only, same rules as the single
+     * delete: an applied wallpaper in the batch clears the selection
+     * to none. Returns (deleted, failed) counts for the toast.
+     */
+    fun deleteDownloadedWallpapers(filenames: Collection<String>): Pair<Int, Int> {
+        var deleted = 0
+        var failed = 0
+        for (filename in filenames.distinct()) {
+            if (deleteDownloadedWallpaper(filename)) deleted++ else failed++
+        }
+        return deleted to failed
+    }
+
+    /** True while wallpapers are being saved to the gallery (v1.41.0). */
+    private val _savingWallpapersToGallery = MutableStateFlow(false)
+    val savingWallpapersToGallery: StateFlow<Boolean> =
+        _savingWallpapersToGallery.asStateFlow()
+
+    /**
+     * Saves downloaded wallpapers to the phone gallery
+     * (Pictures/SP Launcher) — one, a selection, or all of them
+     * (v1.41.0). Already-saved ones are skipped, never duplicated.
+     * [onResult] runs on the main thread with
+     * (saved, alreadyThere, failed) counts for the toast. A second
+     * tap while a save runs is ignored.
+     */
+    fun saveWallpapersToGallery(
+        filenames: Collection<String>,
+        onResult: (saved: Int, alreadyThere: Int, failed: Int) -> Unit
+    ) {
+        if (_savingWallpapersToGallery.value) return
+        val names = filenames.distinct()
+        if (names.isEmpty()) {
+            onResult(0, 0, 0)
+            return
+        }
+        _savingWallpapersToGallery.value = true
+        viewModelScope.launch {
+            val (saved, alreadyThere, failed) = withContext(Dispatchers.IO) {
+                val context = getApplication<Application>()
+                var ok = 0
+                var already = 0
+                var bad = 0
+                for (filename in names) {
+                    when (DownloadedWallpapers.saveToGallery(context, filename)) {
+                        DownloadedWallpapers.GallerySaveResult.SAVED -> ok++
+                        DownloadedWallpapers.GallerySaveResult.ALREADY_THERE -> already++
+                        DownloadedWallpapers.GallerySaveResult.FAILED -> bad++
+                    }
+                }
+                Triple(ok, already, bad)
+            }
+            _savingWallpapersToGallery.value = false
+            onResult(saved, alreadyThere, failed)
+        }
+    }
+
     val alerts = preferences.alerts
     val tasks = preferences.tasks
 
@@ -687,8 +761,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _showBackupRestore = MutableStateFlow(false)
     val showBackupRestore: StateFlow<Boolean> = _showBackupRestore.asStateFlow()
 
-    private val _showThemesSheet = MutableStateFlow(false)
-    val showThemesSheet: StateFlow<Boolean> = _showThemesSheet.asStateFlow()
 
     private val _showTimeTable = MutableStateFlow(false)
     val showTimeTable: StateFlow<Boolean> = _showTimeTable.asStateFlow()
@@ -738,12 +810,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _showTimeGate = MutableStateFlow(false)
     val showTimeGate: StateFlow<Boolean> = _showTimeGate.asStateFlow()
 
-    private val _showAutoAnimations = MutableStateFlow(false)
-    val showAutoAnimations: StateFlow<Boolean> = _showAutoAnimations.asStateFlow()
-
-    fun setShowAutoAnimations(show: Boolean) {
-        _showAutoAnimations.value = show
-    }
 
     private val _showHiddenApps = MutableStateFlow(false)
     val showHiddenApps: StateFlow<Boolean> = _showHiddenApps.asStateFlow()
@@ -810,18 +876,23 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // What the drawer and search actually show (hidden apps removed).
+    // v1.41.0: a hidden entry is stored by identity; a legacy
+    // bare-package hidden entry hides every icon of that package, so
+    // the second icon is never a way around the vault.
     val drawerApps: StateFlow<List<AppInfo>> =
         combine(_installedApps, preferences.hiddenApps) { apps, hidden ->
-            if (hidden.isEmpty()) apps else apps.filter { it.packageName !in hidden }
+            if (hidden.isEmpty()) apps
+            else apps.filter { it.id !in hidden && it.packageName !in hidden }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // Favorite apps for the Home Screen (installed apps + the 13 Launcher
-    // apps, resolved by the same map — a Launcher app's "sp-launcher:<key>"
-    // identity is looked up in LauncherApps, never in the package manager).
+    // Favorite apps for the Home Screen (installed entries + the
+    // Launcher apps; a Launcher app's "sp-launcher:<key>" identity is
+    // looked up in LauncherApps, never in the package manager, and a
+    // legacy bare-package favorite resolves to the main entry).
     val favoriteAppInfos: StateFlow<List<AppInfo>> =
-        combine(_installedApps, favorites) { apps, favPkgs ->
-            val appMap = (apps + LauncherApps.appInfos).associateBy { it.packageName }
-            favPkgs.mapNotNull { appMap[it] }
+        combine(_installedApps, favorites) { apps, favIds ->
+            val all = apps + LauncherApps.appInfos
+            favIds.mapNotNull { all.resolveAppIdentity(it) }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Notification badges (v1.18.0): unread counts per package, from the
@@ -955,7 +1026,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             // app uninstalled while the launcher was running leaves ghost
             // entries otherwise. Never prune against the cached list — it can
             // lag behind installs.
-            preferences.pruneUninstalledPackages(apps.map { it.packageName }.toSet())
+            // Identities AND package names, so legacy bare-package
+            // entries survive pruning while their app is installed.
+            preferences.pruneUninstalledPackages(
+                apps.flatMap { listOf(it.id, it.packageName) }.toSet()
+            )
 
             if (favorites.value.isEmpty() && apps.isNotEmpty()) {
                 val preferredKeywords = listOf("phone", "message", "camera", "gallery", "chrome", "browser", "whatsapp", "music", "contact", "file")
@@ -965,15 +1040,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     val match = apps.firstOrNull {
                         it.label.contains(kw, ignoreCase = true) || it.packageName.contains(kw, ignoreCase = true)
                     }
-                    if (match != null && !seed.contains(match.packageName)) {
-                        seed.add(match.packageName)
+                    if (match != null && !seed.contains(match.id)) {
+                        seed.add(match.id)
                     }
                 }
 
                 if (seed.size < 6) {
                     for (app in apps) {
-                        if (!seed.contains(app.packageName)) {
-                            seed.add(app.packageName)
+                        if (!seed.contains(app.id)) {
+                            seed.add(app.id)
                             if (seed.size >= 8) break
                         }
                     }
@@ -1045,20 +1120,24 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     /** True when the favourites bar still has a free slot. */
     fun canAddFavorite(): Boolean = preferences.canAddFavorite()
 
-    /** Returns false when the bar is already full (ten slots in v1.26.0). */
-    fun addFavorite(packageName: String): Boolean = preferences.addFavorite(packageName)
+    /** Returns false when the bar is already full (fifteen slots in v1.41.0). */
+    fun addFavorite(identity: String): Boolean = preferences.addFavorite(identity)
 
-    // ---- v1.26.0: favorites bar expansion + Launcher apps as favorites ----
+    // ---- Favorites bar rows + Launcher apps as favorites ----
 
-    /** Whether the bar shows both rows (true) or just the first row (false). */
-    val favoritesExpanded = preferences.favoritesExpanded
+    /** How many favorites rows show: 1, 2 or 3 (v1.41.0). */
+    val favoritesRows = preferences.favoritesRows
 
-    fun setFavoritesExpanded(expanded: Boolean) = preferences.setFavoritesExpanded(expanded)
+    /** Rainbow line tap: 1 -> 2 -> 3 -> 1 rows, remembered. */
+    fun cycleFavoritesRows() {
+        val next = preferences.favoritesRows.value % FavoriteSlots.MAX_ROWS + 1
+        preferences.setFavoritesRows(next)
+    }
 
     /**
-     * Adds one of the 13 Launcher apps (Settings > Apps) to the favorites
+     * Adds one of the Launcher apps (Settings > Apps) to the favorites
      * bar, as a one-tap shortcut to its screen. Returns false — and says so
-     * in the undo bar — when the bar is already full (10 slots); nothing is
+     * in the undo bar — when the bar is already full (15 slots); nothing is
      * silently dropped. Already there counts as success. Removing the
      * favorite later never touches the app or its data: the shortcut is
      * only a "sp-launcher:<key>" entry in the favorites list.
@@ -1076,7 +1155,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         return added
     }
 
-    /** Removes one of the 13 Launcher apps from the favorites bar (undo re-adds it). */
+    /** Removes one of the Launcher apps from the favorites bar (undo re-adds it). */
     fun removeLauncherAppFromFavorites(key: String) {
         val entry = LauncherApps.BY_KEY[key] ?: return
         val packageName = LauncherApps.packageFor(key)
@@ -1087,12 +1166,24 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun removeFavorite(packageName: String) {
-        preferences.removeFavorite(packageName)
+    fun removeFavorite(identity: String) {
+        preferences.removeFavorite(identity)
     }
 
-    fun toggleFavorite(packageName: String): Boolean {
-        val added = preferences.toggleFavorite(packageName)
+    /**
+     * Adds/removes one entry (drawer long-press sheet). A legacy
+     * bare-package slot for the main entry counts as "already a
+     * favorite" and is the one removed; a dual-icon app's other icon
+     * gets its own slot.
+     */
+    fun toggleFavorite(app: AppInfo): Boolean {
+        val existing = preferences.favorites.value
+            .firstOrNull { slot -> app.matchesStoredIdentity(slot) }
+        if (existing != null) {
+            preferences.removeFavorite(existing)
+            return true
+        }
+        val added = preferences.addFavorite(app.id)
         if (!added) {
             offerUndo("Favorites bar is full (${FavoriteSlots.MAX_SLOTS} slots)") { }
         }
@@ -1320,9 +1411,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _showBackupRestore.value = show
     }
 
-    fun setShowThemesSheet(show: Boolean) {
-        _showThemesSheet.value = show
-    }
 
     fun setShowTimeTable(show: Boolean) {
         _showTimeTable.value = show
@@ -1533,8 +1621,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     // ---- hidden apps / vault ----
 
-    fun setAppHidden(packageName: String, hidden: Boolean) {
-        preferences.setAppHidden(packageName, hidden)
+    /**
+     * Hides/unhides one entry (v1.41.0 identity). Unhiding also drops
+     * a legacy bare-package hidden entry, so unticking the main entry
+     * in the vault always brings the app back.
+     */
+    fun setAppHidden(app: AppInfo, hidden: Boolean) {
+        preferences.setAppHidden(app.id, hidden)
+        if (!hidden) preferences.setAppHidden(app.packageName, false)
     }
 
     /**
@@ -1553,10 +1647,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         return digits.isNotEmpty() && digits == preferences.vaultPin.value.filter { it.isDigit() }
     }
 
-    /** Hidden apps, resolved to full [AppInfo]s (used by the LAUNCH tab). */
+    /** Hidden entries, resolved to full [AppInfo]s (used by the LAUNCH tab). */
     val hiddenAppInfos: StateFlow<List<AppInfo>> =
         combine(_installedApps, preferences.hiddenApps) { apps, hidden ->
-            apps.filter { it.packageName in hidden }
+            apps.filter { it.id in hidden || it.packageName in hidden }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun setHiddenAppsMode(mode: HiddenAppsMode) {
@@ -1593,17 +1687,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             openDeepLink(entry.screen)
             return
         }
-        if (app.packageName in preferences.lockedApps.value) {
+        // Locked by entry identity, or by a legacy bare-package lock
+        // (which covers every icon of the app — no bypass through a
+        // dual-icon app's second icon).
+        val locked = preferences.lockedApps.value
+        if (app.id in locked || app.packageName in locked) {
             _appLockDialog.value = AppLockDialog.VerifyToLaunch(app)
             return
         }
-        appRepository.launchApp(app.packageName)
+        appRepository.launchApp(app)
     }
 
     /** Called by the PIN dialog after a correct PIN for a launch. */
     fun launchLockedApp(app: AppInfo) {
         _appLockDialog.value = null
-        appRepository.launchApp(app.packageName)
+        appRepository.launchApp(app)
     }
 
     // ---------------------------------------------------------------------
@@ -1611,23 +1709,33 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     // ---------------------------------------------------------------------
 
     /**
-     * True when [packageName] (a real package, or a Launcher app's
-     * "sp-launcher:<key>" identity) is locked (v1.36.0, §23).
+     * True when [identity] (an entry identity, a legacy bare package
+     * name, or a Launcher app's "sp-launcher:<key>" identity) is
+     * locked (v1.36.0, §23).
      */
-    fun isAppLocked(packageName: String): Boolean {
-        val key = LauncherApps.keyFor(packageName)
+    fun isAppLocked(identity: String): Boolean {
+        val key = LauncherApps.keyFor(identity)
         return if (key != null) {
             key in preferences.lockedLauncherApps.value
         } else {
-            packageName in preferences.lockedApps.value
+            identity in preferences.lockedApps.value
         }
     }
 
     /** Locks/unlocks either kind of app — the one place that routes by identity. */
-    private fun setLockedIdentity(packageName: String, locked: Boolean) {
-        val key = LauncherApps.keyFor(packageName)
-        if (key != null) preferences.setLauncherAppLocked(key, locked)
-        else preferences.setAppLocked(packageName, locked)
+    private fun setLockedIdentity(identity: String, locked: Boolean) {
+        val key = LauncherApps.keyFor(identity)
+        if (key != null) {
+            preferences.setLauncherAppLocked(key, locked)
+        } else {
+            preferences.setAppLocked(identity, locked)
+            // Unlocking also drops a legacy bare-package lock for the
+            // same app, so a verified unlock never leaves the entry
+            // still asking for a PIN.
+            if (!locked && '/' in identity) {
+                preferences.setAppLocked(identity.substringBefore('/'), false)
+            }
+        }
     }
 
     /**
@@ -2573,7 +2681,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             "expense" -> setShowExpenseManager(true)
             "backup" -> setShowBackupRestore(true)
             "wallpapers" -> setShowWallpapers(true)
-            "low_battery" -> setShowLowBattery(true)
+            "low_battery", "appearance", "themes", "automatics" -> setShowAppearance(true)
         }
     }
 

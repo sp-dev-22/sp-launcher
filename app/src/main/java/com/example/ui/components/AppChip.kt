@@ -55,7 +55,7 @@ fun AppFavoriteChip(
                 onLongClick = onLongClick
             )
             .padding(horizontal = 18.dp, vertical = 12.dp)
-            .testTag("app_favorite_chip_${app.packageName}"),
+            .testTag("app_favorite_chip_${app.id}"),
         contentAlignment = Alignment.Center
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

@@ -2,26 +2,18 @@ package com.example.ui.screens
 
 import android.app.TimePickerDialog
 import android.content.Context
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -46,19 +38,19 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * Settings > Low Battery Mode (v1.36.0, FUTURE_UPDATES §25).
+ * The Low Battery Mode section of the Appearance screen (v1.41.0;
+ * before that Settings > Low Battery Mode, v1.36.0 §25).
  *
- * Its own section, separate from Automatics (user, 2026-12-07):
- * separate Battery-trigger and Timer-trigger toggles (v1.38.0, §32),
- * the mode's current status, and a
- * manual turn on/off now control. When the mode turns on, the
- * wallpaper goes off (colours fall back to neutral), Day Mode switches
- * to Night Mode, Diwali animations turn off and
- * Automatics turn off; when it turns off, everything is restored
- * exactly as it was. Both changes show a notification.
+ * Separate Battery-trigger and Timer-trigger toggles (v1.38.0, §32),
+ * the mode's current status, and a manual turn on/off now control.
+ * When the mode turns on, the wallpaper goes off (colours fall back
+ * to neutral), Day Mode switches to Night Mode, Diwali animations
+ * turn off and Automatics turn off; when it turns off, everything is
+ * restored exactly as it was. Both changes show a notification.
+ * Behaviour untouched by the Appearance merge — only its home moved.
  */
 @Composable
-fun LowBatteryScreen(
+fun LowBatterySection(
     batteryTrigger: Boolean,
     onToggleBatteryTrigger: (Boolean) -> Unit,
     timerTrigger: Boolean,
@@ -73,10 +65,7 @@ fun LowBatteryScreen(
     currentBatteryPercent: Int,
     isCharging: Boolean,
     onSetManual: (Boolean) -> Unit,
-    onBack: () -> Unit
 ) {
-    val context = LocalContext.current
-    val scrollState = rememberScrollState()
     // Slider position while dragging; committed on release so the
     // trigger does not flap through every value in between.
     var sliderPercent by remember(batteryPercent) {
@@ -85,26 +74,9 @@ fun LowBatteryScreen(
 
     Column(
         modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .verticalScroll(scrollState)
-            .testTag("low_battery_screen")
+            .fillMaxWidth()
+            .testTag("low_battery_section")
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp, horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack, modifier = Modifier.testTag("low_battery_back_btn")) {
-                Icon(Icons.Default.ArrowBack, contentDescription = "Back")
-            }
-            Text(
-                text = "Low Battery Mode",
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        Column(modifier = Modifier.padding(horizontal = 20.dp)) {
             Text(
                 text = "When it turns on: no wallpaper (neutral colours), Night Mode, " +
                     "Diwali animations off and Automatics off. When it turns " +
@@ -231,8 +203,6 @@ fun LowBatteryScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(36.dp))
-        }
     }
 }
 

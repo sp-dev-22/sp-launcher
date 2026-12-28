@@ -117,9 +117,16 @@ fun DrawerScreen(
     var editTab by remember { mutableStateOf<CustomTab?>(null) }
 
     val tabIds = remember(customTabs) { customTabs.map { it.id }.toSet() }
+    // v1.41.0: an entry's tab is stored under its identity
+    // ("package/activity"); a legacy bare-package assignment belongs
+    // to the package's main entry only, so a dual-icon app's second
+    // icon starts unassigned and can take its own tab.
+    fun tabIdFor(app: AppInfo): String? =
+        customTabAssignments[app.id]
+            ?: if (app.isMainEntry) customTabAssignments[app.packageName] else null
     // Apps with no (live) custom tab — the All Apps tab's contents.
     val unassignedApps = remember(apps, customTabAssignments, tabIds) {
-        apps.filter { customTabAssignments[it.packageName] !in tabIds }
+        apps.filter { tabIdFor(it) !in tabIds }
     }
     val showAllAppsTab = customTabs.isNotEmpty()
     // The tab actually shown: the picked one when it still exists,
@@ -137,7 +144,7 @@ fun DrawerScreen(
         if (customTabs.isEmpty()) emptyList()
         else {
             val sections = customTabs.mapNotNull { tab ->
-                val inTab = apps.filter { customTabAssignments[it.packageName] == tab.id }
+                val inTab = apps.filter { tabIdFor(it) == tab.id }
                 if (inTab.isEmpty()) null else tab.name to inTab
             }
             if (unassignedApps.isEmpty()) sections
@@ -149,7 +156,7 @@ fun DrawerScreen(
         when {
             customTabs.isEmpty() -> apps
             effectiveTabId == ALL_APPS_TAB_ID -> apps
-            else -> apps.filter { customTabAssignments[it.packageName] == effectiveTabId }
+            else -> apps.filter { tabIdFor(it) == effectiveTabId }
         }
     }
     // Grid state + section start indices for the jump chips. Each
@@ -401,25 +408,31 @@ fun DrawerScreen(
                                         .testTag("drawer_section_header_$sectionIndex")
                                 )
                             }
-                            items(sectionApps, key = { it.packageName }) { app ->
+                            items(sectionApps, key = { it.id }) { app ->
                                 AppDrawerItem(
                                     app = app,
                                     isDarkTheme = isDarkTheme,
                                     onClick = { onAppClick(app) },
                                     onLongClick = { onAppLongClick(app) },
-                                    isLocked = app.packageName in lockedApps,
+                                    // Legacy lock = bare package: it covers
+                                    // every icon of the app (no bypass via
+                                    // the second icon); a new lock is per
+                                    // entry identity.
+                                    isLocked = app.id in lockedApps ||
+                                        app.packageName in lockedApps,
                                     badgeCount = badgeCounts[app.packageName] ?: 0
                                 )
                             }
                         }
                     } else {
-                        items(visibleApps, key = { it.packageName }) { app ->
+                        items(visibleApps, key = { it.id }) { app ->
                             AppDrawerItem(
                                 app = app,
                                 isDarkTheme = isDarkTheme,
                                 onClick = { onAppClick(app) },
                                 onLongClick = { onAppLongClick(app) },
-                                isLocked = app.packageName in lockedApps,
+                                isLocked = app.id in lockedApps ||
+                                    app.packageName in lockedApps,
                                 badgeCount = badgeCounts[app.packageName] ?: 0
                             )
                         }

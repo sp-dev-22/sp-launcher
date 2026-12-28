@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.util.LruCache
@@ -31,11 +32,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Loads and caches the real launcher icon of an installed app.
+ * Loads and caches the real launcher icon of an installed app entry.
  *
- * Icons are decoded once per package at a small size and kept in an [LruCache], so scrolling the
- * drawer does not hit the package manager for the same icon again. Everything happens off the
- * main thread: [iconFor] suspends on [Dispatchers.IO].
+ * Icons are decoded once per entry (v1.41.0: a dual-icon app's two
+ * icons can differ, so the cache key is the entry identity, not the
+ * package) at a small size and kept in an [LruCache], so scrolling
+ * the drawer does not hit the package manager for the same icon
+ * again. Everything happens off the main thread: [iconFor] suspends
+ * on [Dispatchers.IO].
  */
 object AppIconLoader {
 
@@ -45,14 +49,32 @@ object AppIconLoader {
         override fun sizeOf(key: String, value: ImageBitmap): Int = 1
     }
 
-    /** Icon for [packageName], or null when the app has none (or was uninstalled). */
-    suspend fun iconFor(context: Context, packageName: String, sizePx: Int): ImageBitmap? {
-        val key = "$packageName@$sizePx"
+    /**
+     * Icon for one entry, or null when it has none (or was
+     * uninstalled). [activityName] picks that activity's own icon
+     * (v1.41.0 dual icons); blank or missing falls back to the
+     * application icon, exactly as before.
+     */
+    suspend fun iconFor(
+        context: Context,
+        packageName: String,
+        activityName: String,
+        sizePx: Int
+    ): ImageBitmap? {
+        val key = "$packageName/$activityName@$sizePx"
         cache.get(key)?.let { return it }
         val bitmap = withContext(Dispatchers.IO) {
             try {
                 val pm = context.packageManager
-                val drawable = pm.getApplicationIcon(packageName)
+                val drawable = if (activityName.isNotBlank()) {
+                    try {
+                        pm.getActivityIcon(ComponentName(packageName, activityName))
+                    } catch (_: Exception) {
+                        pm.getApplicationIcon(packageName)
+                    }
+                } else {
+                    pm.getApplicationIcon(packageName)
+                }
                 // getApplicationIcon may return a drawable with no intrinsic size; a fallback
                 // size keeps toBitmap() from throwing.
                 val w = if (drawable.intrinsicWidth > 0) drawable.intrinsicWidth else sizePx
@@ -68,11 +90,11 @@ object AppIconLoader {
         return bitmap
     }
 
-    /** Drops a package's cached icon (used when the app list is reloaded). */
+    /** Drops a package's cached icons, every entry (used when the app list is reloaded). */
     fun evict(packageName: String) {
         val snapshot = cache.snapshot()
         for (key in snapshot.keys) {
-            if (key.startsWith("$packageName@")) cache.remove(key)
+            if (key.startsWith("$packageName/")) cache.remove(key)
         }
     }
 }
@@ -94,13 +116,15 @@ fun RealAppIcon(
 ) {
     val context = LocalContext.current
     val targetPx = with(androidx.compose.ui.platform.LocalDensity.current) { size.roundToPx() }
-    val iconPackage = if (com.example.data.model.LauncherApps.isLauncherApp(app.packageName)) {
-        context.packageName
-    } else {
-        app.packageName
-    }
-    val icon by produceState<ImageBitmap?>(initialValue = null, iconPackage, targetPx) {
-        value = AppIconLoader.iconFor(context, iconPackage, targetPx)
+    val isLauncherApp = com.example.data.model.LauncherApps.isLauncherApp(app.packageName)
+    val iconPackage = if (isLauncherApp) context.packageName else app.packageName
+    // A Launcher app shows the SP Launcher icon itself (application
+    // icon, no activity); an installed entry shows its own icon.
+    val iconActivity = if (isLauncherApp) "" else app.activityName
+    val icon by produceState<ImageBitmap?>(
+        initialValue = null, iconPackage, iconActivity, targetPx
+    ) {
+        value = AppIconLoader.iconFor(context, iconPackage, iconActivity, targetPx)
     }
 
     val bitmap = icon

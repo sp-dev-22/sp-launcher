@@ -73,6 +73,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.resolveAppIdentity
 import com.example.ui.components.scrollablePopupContent
 import com.example.data.model.ContactEntry
 import com.example.data.model.DeviceFile
@@ -85,6 +86,9 @@ import com.example.util.PhoneNumbers
 import com.example.util.SearchHit
 import com.example.util.SearchKind
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
  * The SP Assistant (v1.12): one search box over apps, contacts, files, checklist, notes,
@@ -191,11 +195,30 @@ fun SearchScreen(
         if (filesOn && (filesGranted || allFilesAccess)) viewModel.searchFiles(query)
     }
 
-    val hits = remember(query, apps, tasks, alerts, courses, cards, contacts, contactsOn, contactsGranted) {
-        GlobalSearch.search(
-            query, apps, tasks, alerts, courses, cards,
-            contacts = if (contactsOn && contactsGranted) contacts else emptyList()
-        )
+    // v1.41.0 search-lag fix: the searchable text (2,290 study
+    // classes included) is lowercased once into an index when the
+    // data changes, off the UI thread — never rebuilt per keystroke
+    // in composition as before. A query then scans the ready index
+    // on a background dispatcher after a short typing debounce, so
+    // typing itself never waits on search. Previous results stay on
+    // screen while the next query runs.
+    var searchIndex by remember { mutableStateOf<GlobalSearch.Index?>(null) }
+    LaunchedEffect(apps, tasks, alerts, courses, cards, contacts, contactsOn, contactsGranted) {
+        val usableContacts =
+            if (contactsOn && contactsGranted) contacts else emptyList()
+        searchIndex = withContext(Dispatchers.Default) {
+            GlobalSearch.index(apps, tasks, alerts, courses, cards, usableContacts)
+        }
+    }
+    var hits by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
+    LaunchedEffect(query, searchIndex) {
+        val index = searchIndex
+        if (query.isBlank() || index == null) {
+            if (query.isBlank()) hits = emptyList()
+            return@LaunchedEffect
+        }
+        delay(100)
+        hits = withContext(Dispatchers.Default) { index.search(query) }
     }
 
     val focusRequester = remember { FocusRequester() }
@@ -397,7 +420,7 @@ fun SearchScreen(
                         SearchRow(hit) {
                             when (hit.kind) {
                                 SearchKind.APP -> {
-                                    val app = apps.firstOrNull { it.packageName == hit.refId }
+                                    val app = apps.resolveAppIdentity(hit.refId)
                                     closeSearch()
                                     if (app != null) viewModel.launchApp(app)
                                 }

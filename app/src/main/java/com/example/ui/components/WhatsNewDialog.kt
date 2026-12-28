@@ -44,7 +44,7 @@ fun WhatsNewDialog(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                WHAT_S_NEW_1_40_0.forEach { line ->
+                WHAT_S_NEW_1_41_0.forEach { line ->
                     Text("- $line", fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -67,6 +67,15 @@ fun WhatsNewDialog(
         }
     )
 }
+
+private val WHAT_S_NEW_1_41_0 = listOf(
+    "Every app icon now shows in the drawer: if an app has two icons (like SP WEB OS and SP Browser), both appear, and each opens its own screen. Favorites, groups, custom tabs, App Lock and search all know the two icons apart — your old favorites and tabs stay on the same icon as before",
+    "Search is fast again: typing no longer waits while thousands of study classes are scanned — results come from a ready index in the background, same results as before",
+    "Favorites bar now has 3 rows: tap the rainbow line to cycle 1, 2, 3 rows — 15 slots in all. The row count you leave it on is remembered",
+    "Appearance: Themes, Automatics and Low Battery Mode are now one screen (Settings > Appearance), in sections. Nothing about how they work has changed — and while Low Battery Mode is on, the screen says plainly that it is overriding wallpaper, Night Mode and animations",
+    "Downloaded wallpapers: long-press a wallpaper (or tap Select) to tick several, then delete them together with one confirmation. Nothing is ever deleted automatically",
+    "Save wallpapers to your gallery: save one, a selection, or all downloaded wallpapers at once into Pictures/SP Launcher — already-saved ones are skipped, never duplicated, and no new permission is asked"
+)
 
 private val WHAT_S_NEW_1_40_0 = listOf(
     "Every Launcher app now has its own Import, Export and Share in its three-dot menu (Settings > Apps) — Study Manager, Study Popups, Goals, Alerts, Checklist, Progress, Focus, Mobile Recharge Manager, Expense Manager and QR Scanner",

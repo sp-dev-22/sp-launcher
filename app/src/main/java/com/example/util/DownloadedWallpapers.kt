@@ -1,5 +1,6 @@
 package com.example.util
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -7,6 +8,8 @@ import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileOutputStream
@@ -213,6 +216,80 @@ object DownloadedWallpapers {
             }
         }
         return null
+    }
+
+    /** Outcome of saving one wallpaper to the gallery (v1.41.0). */
+    enum class GallerySaveResult { SAVED, ALREADY_THERE, FAILED }
+
+    /** Gallery folder (inside Pictures) wallpapers are saved to. */
+    const val GALLERY_FOLDER = "SP Launcher"
+
+    /**
+     * Saves one downloaded wallpaper into the phone gallery, under
+     * Pictures/[GALLERY_FOLDER] (v1.41.0), so it shows in the gallery
+     * app and can be set as the system Home/Lock wallpaper from there.
+     *
+     * Android 10+ scoped storage: inserting into MediaStore needs NO
+     * permission at all — the app owns what it inserts — so no new
+     * dangerous permission is asked. A wallpaper already saved under
+     * the same name in that folder is reported [GallerySaveResult
+     * .ALREADY_THERE] and never duplicated. Below Android 10 the
+     * gallery write would need a storage permission, so it reports
+     * FAILED instead of asking for one. Blocking file IO — call from
+     * an IO dispatcher.
+     */
+    fun saveToGallery(context: Context, filename: String): GallerySaveResult {
+        if (filename.isBlank() || filename.contains('/') || filename.contains('\\')) {
+            return GallerySaveResult.FAILED
+        }
+        val source = file(context, filename)
+        if (!source.exists()) return GallerySaveResult.FAILED
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return GallerySaveResult.FAILED
+        }
+        val resolver = context.contentResolver
+        val relativePath = Environment.DIRECTORY_PICTURES + "/" + GALLERY_FOLDER
+        try {
+            // Already saved by us under this name? (Without a read
+            // permission the query sees only this app's own media,
+            // which is exactly the set that could duplicate.)
+            resolver.query(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Images.Media._ID),
+                MediaStore.Images.Media.RELATIVE_PATH + " = ? AND " +
+                    MediaStore.Images.Media.DISPLAY_NAME + " = ?",
+                arrayOf(relativePath + "/", filename),
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) return GallerySaveResult.ALREADY_THERE
+            }
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, filename)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                put(MediaStore.Images.Media.RELATIVE_PATH, relativePath)
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
+            ) ?: return GallerySaveResult.FAILED
+            try {
+                val output = resolver.openOutputStream(uri)
+                    ?: return GallerySaveResult.FAILED
+                output.use { out ->
+                    source.inputStream().use { input -> input.copyTo(out) }
+                }
+            } catch (_: Exception) {
+                // Half-written gallery entry: remove it, report failure.
+                try { resolver.delete(uri, null, null) } catch (_: Exception) { }
+                return GallerySaveResult.FAILED
+            }
+            values.clear()
+            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+            return GallerySaveResult.SAVED
+        } catch (_: Exception) {
+            return GallerySaveResult.FAILED
+        }
     }
 
     /**

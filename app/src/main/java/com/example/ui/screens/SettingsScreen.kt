@@ -23,7 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
-import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Favorite
@@ -107,10 +106,10 @@ import com.example.util.LauncherExport
 @Composable
 fun SettingsScreen(
     isDarkTheme: Boolean,
-    onOpenThemes: () -> Unit,
+    // v1.41.0: Themes + Automatics + Low Battery Mode, one screen.
+    onOpenAppearance: () -> Unit,
     // v1.34.0: image wallpapers (Settings > Wallpapers).
     onOpenWallpapers: () -> Unit = {},
-    onOpenAutoAnimations: () -> Unit,
     onOpenStudyManager: () -> Unit,
     onOpenAlerts: () -> Unit,
     onOpenTasks: () -> Unit,
@@ -153,9 +152,8 @@ fun SettingsScreen(
     onToggleShowTime: (Boolean) -> Unit = {},
     onToggleShowDate: (Boolean) -> Unit = {},
     onSetDateOpensSystem: (Boolean) -> Unit = {},
-    // v1.36.0 (§25): Settings > Low Battery Mode — its own section,
-    // separate from Automatics.
-    onOpenLowBattery: () -> Unit = {},
+    // v1.41.0: shown on the Appearance row while Low Battery Mode is
+    // overriding Themes/Automatics.
     lowBatteryActive: Boolean = false,
     // v1.36.0 (§23): App Lock for the Launcher's Apps — locked keys and
     // the ⋮ menu Lock/Unlock action (same PIN as drawer apps).
@@ -307,10 +305,17 @@ fun SettingsScreen(
             if (selectedTab == 0) {
                 // ---- Settings tab: the launcher's own settings ----
 
-                // Themes: wallpaper colours + Night Mode (fixed themes gone, v1.37.0)
+                // Appearance (v1.41.0): Themes, Automatics and Low
+                // Battery Mode merged into one screen, in sections.
+                // The three old entries are gone — this is the one
+                // place. While Low Battery Mode is on, the subtitle
+                // says it is overriding the rest.
                 SettingsItemRow(
-                    title = "Themes",
-                    subtitle = "Colours from your wallpaper & Night Mode",
+                    title = "Appearance",
+                    subtitle = if (lowBatteryActive)
+                        "Low Battery Mode is ON — wallpaper off, Night Mode, neutral colours"
+                    else
+                        "Themes, Automatics and Low Battery Mode",
                     icon = {
                         Icon(
                             imageVector = Icons.Default.Palette,
@@ -319,8 +324,8 @@ fun SettingsScreen(
                             modifier = Modifier.size(24.dp)
                         )
                     },
-                    onClick = onOpenThemes,
-                    testTag = "settings_themes"
+                    onClick = onOpenAppearance,
+                    testTag = "settings_appearance"
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -340,47 +345,6 @@ fun SettingsScreen(
                     },
                     onClick = onOpenWallpapers,
                     testTag = "settings_wallpapers"
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Automatics: the schedules (moved off the Themes sheet)
-                SettingsItemRow(
-                    title = "Automatics",
-                    subtitle = "Auto night mode and auto wallpaper change",
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Default.Timer,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    },
-                    onClick = onOpenAutoAnimations,
-                    testTag = "settings_auto_animations"
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Low Battery Mode (v1.36.0, §25): its own section,
-                // separate from Automatics — auto start on the set
-                // battery percentage / time duration, manual on/off.
-                SettingsItemRow(
-                    title = "Low Battery Mode",
-                    subtitle = if (lowBatteryActive)
-                        "ON — wallpaper off, Night Mode, neutral colours"
-                    else
-                        "Auto-starts at a battery % or time — wallpaper and animations off",
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Default.BatteryChargingFull,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    },
-                    onClick = onOpenLowBattery,
-                    testTag = "settings_low_battery"
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))
