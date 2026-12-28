@@ -38,7 +38,7 @@ data class SearchHit(
 object GlobalSearch {
 
     /** One indexed row: the hit it produces plus its ready-to-scan text. */
-    private class Entry(
+    internal class Entry(
         val hit: SearchHit,
         val haystacks: List<String>,
         val digits: String = "",
