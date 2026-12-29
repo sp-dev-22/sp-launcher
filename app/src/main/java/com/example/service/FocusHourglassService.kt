@@ -710,7 +710,7 @@ class HourglassView(context: Context) : View(context) {
                 moveTo(cx - (right - left) / 2f, chamberBottom)
                 lineTo(cx + (right - left) / 2f, chamberBottom)
                 lineTo(cx + halfAtPileTop, pileTopY)
-                quadraticTo(cx, pileTopY - bottomSandH * 0.25f, cx - halfAtPileTop, pileTopY)
+                quadTo(cx, pileTopY - bottomSandH * 0.25f, cx - halfAtPileTop, pileTopY)
                 close()
             }
             canvas.drawPath(path, sandPaint)
