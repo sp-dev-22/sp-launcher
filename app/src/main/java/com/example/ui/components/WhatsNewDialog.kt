@@ -44,7 +44,7 @@ fun WhatsNewDialog(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                WHAT_S_NEW_1_43_0.forEach { line ->
+                WHAT_S_NEW_1_44_0.forEach { line ->
                     Text("- $line", fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -67,6 +67,14 @@ fun WhatsNewDialog(
         }
     )
 }
+
+private val WHAT_S_NEW_1_44_0 = listOf(
+    "Safety update 🛡️: restoring a backup now checks the file first and asks before replacing your data. A wrong or damaged file can no longer wipe the launcher or make it crash again and again",
+    "Hidden apps stay hidden: they no longer show or launch from Favorites or groups, and they come back exactly where they were when you unhide them. An empty Favorites bar also stays empty now",
+    "App Lock is stronger: Calendar, Export, Share and Import can no longer bypass a locked app. PINs are stored with stronger protection, repeated wrong PINs wait a little, and backups never carry your PIN secrets",
+    "Study minutes from Focus are now saved properly and stay after a restart. Study Popup notifications can no longer mark the wrong card",
+    "Auto-backup is safer: the new backup is written and checked before old backups are removed, so a failure cannot leave you with no backup. Expense piggy-bank edits also keep every rupee accounted for"
+)
 
 private val WHAT_S_NEW_1_43_0 = listOf(
     "Focus clock, your choice ⏳🕐: the floating timer now comes in three faces — Hourglass, Digital Clock and Analog Clock. Pick in Focus > FOCUS CLOCK; the same notification (Show/Hide, Close, Change breaks), drag and battery-saving Hide work for all three, and changing style never disturbs a running session",

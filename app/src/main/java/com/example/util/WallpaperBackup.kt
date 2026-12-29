@@ -5,6 +5,7 @@ import android.net.Uri
 import com.example.data.model.ImageWallpapers
 import com.example.data.repository.LauncherPreferences
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -71,6 +72,51 @@ object WallpaperBackup {
         }
     }
 
+
+    /**
+     * Validates a backup and returns metadata for the restore confirmation
+     * dialog, without changing preferences or files. Returns null for an
+     * invalid/wrong file.
+     */
+    fun inspectBackupBytes(
+        prefs: LauncherPreferences,
+        bytes: ByteArray
+    ): LauncherPreferences.BackupInfo? {
+        return try {
+            if (bytes.size < 2 || bytes[0] != 0x50.toByte() || bytes[1] != 0x4B.toByte()) {
+                return prefs.inspectBackup(String(bytes, Charsets.UTF_8))
+            }
+            ZipInputStream(bytes.inputStream()).use { zip ->
+                var entry = zip.nextEntry
+                while (entry != null) {
+                    if (!entry.isDirectory && entry.name == JSON_ENTRY) {
+                        val jsonBytes = readEntryLimited(zip, MAX_ENTRY_BYTES) ?: return null
+                        return prefs.inspectBackup(String(jsonBytes, Charsets.UTF_8))
+                    }
+                    zip.closeEntry()
+                    entry = zip.nextEntry
+                }
+            }
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun readEntryLimited(input: InputStream, maxBytes: Long): ByteArray? {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > maxBytes) return null
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
+    }
+
     /**
      * Restores a backup produced by [buildBackupZip], or a legacy
      * plain-JSON backup. Wallpaper files are written back only for
@@ -94,9 +140,11 @@ object WallpaperBackup {
                 var entry = zip.nextEntry
                 while (entry != null) {
                     if (!entry.isDirectory) {
-                        val data = zip.readBytes()
-                        if (data.size.toLong() <= MAX_ENTRY_BYTES) {
+                        val data = readEntryLimited(zip, MAX_ENTRY_BYTES)
+                        if (data != null) {
                             entries[entry.name] = data
+                        } else if (entry.name == JSON_ENTRY) {
+                            return false
                         }
                     }
                     zip.closeEntry()

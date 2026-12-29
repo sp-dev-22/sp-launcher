@@ -94,9 +94,14 @@ class StudyPopupReceiver : BroadcastReceiver() {
 
     private fun showBack(context: Context, id: String) {
         val prefs = LauncherPreferences.getInstance(context)
-        val card = prefs.flashcardBank.value.firstOrNull { it.id == id }
-            ?: prefs.flashcardBank.value.firstOrNull { !it.locked }
-            ?: return
+        // Exact ID only: a stale notification (card deleted or already
+        // mastered since the front was shown) must never reveal a
+        // different card. Cancel it and reveal nothing.
+        val card = prefs.flashcardBank.value.firstOrNull { id.isNotBlank() && it.id == id && !it.locked }
+        if (card == null) {
+            NotificationManagerCompat.from(context).cancel(NOTIF_CARD)
+            return
+        }
         val truePi = actionPi(context, ACTION_TRUE, card.id, 2)
         val falsePi = actionPi(context, ACTION_FALSE, card.id, 3)
         val notif = NotificationCompat.Builder(context, CHANNEL_ID)
@@ -115,9 +120,13 @@ class StudyPopupReceiver : BroadcastReceiver() {
 
     private fun mark(context: Context, id: String, correct: Boolean) {
         val prefs = LauncherPreferences.getInstance(context)
-        val card = prefs.flashcardBank.value.firstOrNull { it.id == id }
-            ?: prefs.flashcardBank.value.firstOrNull { !it.locked }
-            ?: return
+        // Exact ID only, same rule as showBack: a missing, deleted or
+        // already-mastered card marks nothing — never another card.
+        val card = prefs.flashcardBank.value.firstOrNull { id.isNotBlank() && it.id == id && !it.locked }
+        if (card == null) {
+            NotificationManagerCompat.from(context).cancel(NOTIF_CARD)
+            return
+        }
         val updated = SpacedRepetition.apply(card, correct)
         prefs.saveFlashcardBank(prefs.flashcardBank.value.map { if (it.id == card.id) updated else it })
         NotificationManagerCompat.from(context).cancel(NOTIF_CARD)

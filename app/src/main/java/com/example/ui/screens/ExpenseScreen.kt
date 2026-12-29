@@ -344,7 +344,7 @@ private data class ConfirmState(
 // expense moves its full amount to the Gullak as a skipped spend.
 
 /** Moves [amount] from [fromWalletId] into the Gullak; null when invalid. */
-private fun moveToGullak(
+internal fun moveToGullak(
     state: ExpenseState,
     amount: Int,
     source: String,
@@ -357,6 +357,9 @@ private fun moveToGullak(
     val g = state.gullakWallet ?: return null
     if (amt <= 0) return null
     val from = fromWalletId ?: state.normalWallets().firstOrNull()?.id ?: return null
+    // The source must be a real normal wallet — never the Gullak itself
+    // and never a missing wallet, or money would be invented.
+    if (state.normalWallets().none { it.id == from }) return null
     val tx = ExpenseTx(
         id = uid("t"), type = "transfer", title = "To piggy bank",
         amount = amt, from = from, to = g.id, date = date, note = note, source = source
@@ -372,7 +375,7 @@ private fun moveToGullak(
 }
 
 /** Takes [amount] out of the Gullak into [toWalletId]; null when invalid. */
-private fun takeFromGullak(
+internal fun takeFromGullak(
     state: ExpenseState,
     amount: Int,
     toWalletId: String,
@@ -381,6 +384,7 @@ private fun takeFromGullak(
 ): ExpenseState? {
     val g = state.gullakWallet ?: return null
     if (amount <= 0) return null
+    if (state.normalWallets().none { it.id == toWalletId }) return null
     val tx = ExpenseTx(
         id = uid("t"), type = "transfer", title = "Out of piggy bank",
         amount = amount, from = g.id, to = toWalletId, date = date, note = note, source = "withdraw"
@@ -396,7 +400,7 @@ private fun takeFromGullak(
 }
 
 /** Removes every Gullak entry (and its transfer) born from [txId]. */
-private fun removeGullakForTx(state: ExpenseState, txId: String): ExpenseState {
+internal fun removeGullakForTx(state: ExpenseState, txId: String): ExpenseState {
     val kill = state.gullak.entries.filter { it.txId == txId || it.srcTxId == txId }
     if (kill.isEmpty()) return state
     val txIds = kill.mapNotNull { it.txId }.toSet()
@@ -406,13 +410,42 @@ private fun removeGullakForTx(state: ExpenseState, txId: String): ExpenseState {
     )
 }
 
-private fun deleteExpenseTx(state: ExpenseState, txId: String): ExpenseState {
+/** The Gullak entry whose transfer is [txId], if this transfer is a Gullak movement. */
+internal fun gullakEntryForTx(state: ExpenseState, txId: String): GullakEntry? =
+    state.gullak.entries.firstOrNull { it.txId == txId }
+
+/**
+ * True for a transfer the Gullak system created (manual add/take-out,
+ * refused-skip, save-on-item): it has a linked [GullakEntry] and/or moves
+ * money into or out of the Gullak wallet. Editing one directly would
+ * desync the entry history from the transfer, so the sheet blocks it.
+ */
+internal fun isSystemGullakTransfer(state: ExpenseState, tx: ExpenseTx): Boolean {
+    if (tx.type != "transfer") return false
+    if (gullakEntryForTx(state, tx.id) != null) return true
+    val gullakId = state.gullakWallet?.id ?: return false
+    return tx.from == gullakId || tx.to == gullakId
+}
+
+/**
+ * A transfer born from another entry (refused-skip / save-on-item) must
+ * not be deleted on its own — its source entry would keep the refused /
+ * saved status with no money in the Gullak. Delete or edit the source
+ * entry instead. Everything else (including a standalone Gullak
+ * add/take-out, whose entry is removed with it) can be deleted.
+ */
+internal fun canDeleteExpenseTx(state: ExpenseState, tx: ExpenseTx): Boolean =
+    gullakEntryForTx(state, tx.id)?.srcTxId == null
+
+internal fun deleteExpenseTx(state: ExpenseState, txId: String): ExpenseState {
+    val tx = state.txs.firstOrNull { it.id == txId } ?: return state
+    if (!canDeleteExpenseTx(state, tx)) return state
     val cleaned = removeGullakForTx(state, txId)
     return cleaned.copy(txs = cleaned.txs.filterNot { it.id == txId })
 }
 
 /** Refuse / un-refuse an expense (full amount goes to the Gullak as a skip). */
-private fun toggleRefuseExpense(state: ExpenseState, txId: String): ExpenseState {
+internal fun toggleRefuseExpense(state: ExpenseState, txId: String): ExpenseState {
     val t = state.txs.firstOrNull { it.id == txId } ?: return state
     if (t.type != "expense") return state
     return if (!t.refused) {
@@ -420,7 +453,10 @@ private fun toggleRefuseExpense(state: ExpenseState, txId: String): ExpenseState
             txs = state.txs.map { if (it.id == txId) it.copy(refused = true) else it }
         )
         next = removeGullakForTx(next, txId)
-        moveToGullak(next, t.amount, "skip", t.wallet, "Refused: ${t.title}", t.date, txId) ?: next
+        // If the skip transfer cannot be created, change nothing at all —
+        // a refused expense without its Gullak transfer desyncs balances.
+        moveToGullak(next, t.amount, "skip", t.wallet, "Refused: ${t.title}", t.date, txId)
+            ?: state
     } else {
         var next = state.copy(
             txs = state.txs.map { if (it.id == txId) it.copy(refused = false) else it }
@@ -430,8 +466,59 @@ private fun toggleRefuseExpense(state: ExpenseState, txId: String): ExpenseState
             moveToGullak(
                 next, t.saveAmount, "save-on-item", t.wallet,
                 "${t.title} — saved ${inr(t.saveAmount)}", t.date, txId
-            ) ?: next
+            ) ?: state
         } else next
+    }
+}
+
+/**
+ * Edits an expense/income entry and rebuilds its Gullak linkage in the
+ * same state, or null when the edit cannot be applied consistently
+ * (missing entry, a transfer, or the Gullak transfer cannot be created)
+ * — in which case the caller must save nothing.
+ *
+ * A refused expense keeps exactly one Gullak movement: the full edited
+ * amount as a "skip" from the edited wallet on the edited date. Its
+ * saveAmount is recorded on the entry but never moved separately, or the
+ * saved part would be counted twice. A normal expense moves only its
+ * saveAmount ("save-on-item"); the item cost leaves the wallet directly.
+ */
+internal fun editExpenseTx(
+    state: ExpenseState,
+    editingId: String,
+    title: String,
+    amount: Int,
+    walletId: String,
+    tagId: String,
+    date: String,
+    note: String,
+    itemAmount: Int
+): ExpenseState? {
+    val editing = state.txs.firstOrNull { it.id == editingId } ?: return null
+    if (editing.type == "transfer") return null
+    val cleanTitle = title.trim()
+    val itemInt = if (editing.type == "expense") itemAmount else 0
+    val saveAmount =
+        if (editing.type == "expense" && itemInt > 0 && amount > itemInt) amount - itemInt else 0
+    var next = removeGullakForTx(state, editing.id)
+    next = next.copy(
+        txs = next.txs.map {
+            if (it.id == editing.id) it.copy(
+                title = cleanTitle, amount = amount, wallet = walletId,
+                tag = tagId, date = date, note = note.trim(),
+                itemAmount = itemInt, saveAmount = saveAmount
+            ) else it
+        }
+    )
+    return when {
+        editing.refused && editing.type == "expense" -> moveToGullak(
+            next, amount, "skip", walletId, "Refused: $cleanTitle", date, editing.id
+        )
+        saveAmount > 0 -> moveToGullak(
+            next, saveAmount, "save-on-item", walletId,
+            "$cleanTitle — saved ${inr(saveAmount)}", date, editing.id
+        )
+        else -> next
     }
 }
 
@@ -1320,6 +1407,70 @@ private fun ExpenseTxSheet(
     val saveAmount = if (type == "expense" && itemInt > 0 && amountInt > itemInt) amountInt - itemInt else 0
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    // A Gullak system transfer (add / take-out / refused-skip /
+    // save-on-item) is never edited directly: its amount, date and route
+    // must stay in step with its piggy bank record. A standalone one can
+    // be deleted (record removed with it); one born from another entry
+    // is changed only through that entry.
+    if (editing != null && isSystemGullakTransfer(state, editing)) {
+        val linked = gullakEntryForTx(state, editing.id)
+        val canDelete = canDeleteExpenseTx(state, editing)
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = sheetState,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .scrollablePopupContent(SHEET_MAX_HEIGHT_FRACTION)
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp)
+            ) {
+                Text(
+                    text = "Piggy bank transfer",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "${inr(editing.amount)} · ${prettyDateShort(editing.date)}" +
+                        (if (editing.note.isNotBlank()) " · ${editing.note}" else ""),
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = if (linked?.srcTxId != null) {
+                        "This transfer was created automatically from another entry, " +
+                            "so it cannot be edited or deleted here. Edit that entry, " +
+                            "or undo its refused/saved status, and this transfer will " +
+                            "update with it."
+                    } else {
+                        "This is a piggy bank transfer, so it cannot be edited here — " +
+                            "its amount and date must stay in step with your piggy bank " +
+                            "record. You can delete it below and add a fresh one from " +
+                            "the Piggy Bank tab."
+                    },
+                    fontSize = 13.sp
+                )
+                if (canDelete) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    OutlinedButton(
+                        onClick = { onRequestDelete(editing) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Delete", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                Spacer(modifier = Modifier.height(9.dp))
+                OutlinedButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
+                    Text("Close")
+                }
+            }
+        }
+        return
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -1412,7 +1563,17 @@ private fun ExpenseTxSheet(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    if (saveAmount > 0) {
+                    if (editing?.refused == true && amountInt > 0) {
+                        // Refused: the full amount moves as a skipped spend;
+                        // the saved part is never moved a second time.
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            "${inr(amountInt)} will stay in your piggy bank as a refused spend",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    } else if (saveAmount > 0) {
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             "${inr(saveAmount)} will go to your piggy bank automatically",
@@ -1547,6 +1708,14 @@ private fun ExpenseTxSheet(
                             onToast("Pick two different wallets")
                             return@Button
                         }
+                        // Only normal wallets here — piggy bank transfers
+                        // are system transfers and never reach this save.
+                        if (state.normalWallets().none { it.id == fromId } ||
+                            state.normalWallets().none { it.id == toId }
+                        ) {
+                            onToast("Pick two wallets")
+                            return@Button
+                        }
                         if (editing != null) {
                             val next = state.copy(
                                 txs = state.txs.map {
@@ -1583,21 +1752,15 @@ private fun ExpenseTxSheet(
                         return@Button
                     }
                     if (editing != null) {
-                        var next = removeGullakForTx(state, editing.id)
-                        next = next.copy(
-                            txs = next.txs.map {
-                                if (it.id == editing.id) it.copy(
-                                    title = title.trim(), amount = amountInt, wallet = walletId,
-                                    tag = tagId, date = date, note = note.trim(),
-                                    itemAmount = itemInt, saveAmount = saveAmount, type = type
-                                ) else it
-                            }
+                        // Rebuilds the refused-skip / save-on-item Gullak
+                        // transfer with the edited values, or nothing.
+                        val next = editExpenseTx(
+                            state, editing.id, title, amountInt, walletId,
+                            tagId, date, note, itemInt
                         )
-                        if (saveAmount > 0) {
-                            next = moveToGullak(
-                                next, saveAmount, "save-on-item", walletId,
-                                "$title — saved ${inr(saveAmount)}", date, editing.id
-                            ) ?: next
+                        if (next == null) {
+                            onToast("Could not update — check the wallet and try again")
+                            return@Button
                         }
                         onSave(next)
                         onToast("Updated")
@@ -1609,10 +1772,15 @@ private fun ExpenseTxSheet(
                         )
                         var next = state.copy(txs = state.txs + tx)
                         if (saveAmount > 0) {
-                            next = moveToGullak(
+                            val moved = moveToGullak(
                                 next, saveAmount, "save-on-item", walletId,
-                                "$title — saved ${inr(saveAmount)}", date, tx.id
-                            ) ?: next
+                                "${title.trim()} — saved ${inr(saveAmount)}", date, tx.id
+                            )
+                            if (moved == null) {
+                                onToast("Could not save — check the wallet and try again")
+                                return@Button
+                            }
+                            next = moved
                         }
                         onSave(next)
                         if (saveAmount > 0) onToast("${inr(saveAmount)} saved into your piggy bank")
@@ -1625,16 +1793,30 @@ private fun ExpenseTxSheet(
             if (editing != null && editing.type != "transfer") {
                 Spacer(modifier = Modifier.height(9.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    OutlinedButton(
-                        onClick = { onRequestRefuse(editing) },
-                        modifier = Modifier.weight(1f)
-                    ) { Text(if (editing.refused) "Undo refuse" else "Mark refused", fontSize = 13.sp) }
+                    // Only an expense can be refused.
+                    if (editing.type == "expense") {
+                        OutlinedButton(
+                            onClick = { onRequestRefuse(editing) },
+                            modifier = Modifier.weight(1f)
+                        ) { Text(if (editing.refused) "Undo refuse" else "Mark refused", fontSize = 13.sp) }
+                    }
                     OutlinedButton(
                         onClick = { onRequestDelete(editing) },
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("Delete", fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
                     }
+                }
+            }
+            if (editing != null && editing.type == "transfer") {
+                // Manual wallet transfer (piggy bank transfers returned
+                // earlier): deleting it touches no Gullak record.
+                Spacer(modifier = Modifier.height(9.dp))
+                OutlinedButton(
+                    onClick = { onRequestDelete(editing) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Delete", fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
                 }
             }
             Spacer(modifier = Modifier.height(9.dp))

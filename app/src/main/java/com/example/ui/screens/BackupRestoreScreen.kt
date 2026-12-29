@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -42,8 +43,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.repository.LauncherPreferences
 import com.example.ui.LauncherViewModel
 import com.example.util.FileIo
+import com.example.util.WallpaperBackup
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -56,6 +59,8 @@ fun BackupRestoreScreen(
 ) {
     val context = LocalContext.current
     var message by remember { mutableStateOf<String?>(null) }
+    var pendingRestoreBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var pendingRestoreInfo by remember { mutableStateOf<LauncherPreferences.BackupInfo?>(null) }
 
     val autoBackup by viewModel.autoBackupEnabled.collectAsState()
     val backupFolder by viewModel.backupFolderUri.collectAsState()
@@ -100,12 +105,22 @@ fun BackupRestoreScreen(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            // v1.35.1: read bytes — a ZIP backup, or a legacy JSON one.
+            // Read and validate first; nothing changes until the user
+            // confirms the replacement warning below.
             val bytes = FileIo.readBytes(context, uri)
-            message = when {
-                bytes == null -> "Could not read the selected file."
-                viewModel.restoreBackupBytes(bytes) -> "Restore complete — your data is back."
-                else -> "That file is not a valid SP Launcher backup."
+            if (bytes == null) {
+                message = "Could not read the selected file."
+            } else {
+                val info = WallpaperBackup.inspectBackupBytes(
+                    LauncherPreferences.getInstance(context),
+                    bytes
+                )
+                if (info == null) {
+                    message = "That file is not a valid SP Launcher backup."
+                } else {
+                    pendingRestoreBytes = bytes
+                    pendingRestoreInfo = info
+                }
             }
         }
     }
@@ -263,5 +278,52 @@ fun BackupRestoreScreen(
                 fontSize = 13.sp
             )
         }
+    }
+
+    val restoreBytes = pendingRestoreBytes
+    val restoreInfo = pendingRestoreInfo
+    if (restoreBytes != null && restoreInfo != null) {
+        val dateText = restoreInfo.exportedAtMillis?.let {
+            SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date(it))
+        } ?: "Unknown date"
+        val versionText = restoreInfo.formatVersion?.let { "Backup format $it" }
+            ?: "Legacy backup format"
+        AlertDialog(
+            onDismissRequest = {
+                pendingRestoreBytes = null
+                pendingRestoreInfo = null
+            },
+            title = { Text("Restore this backup?") },
+            text = {
+                Text(
+                    "$dateText\n$versionText\n\n" +
+                        "This will replace your current SP Launcher settings and data. " +
+                        "Your current PINs stay unchanged. This cannot be undone."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingRestoreBytes = null
+                        pendingRestoreInfo = null
+                        message = if (viewModel.restoreBackupBytes(restoreBytes)) {
+                            "Restore complete — your data is back."
+                        } else {
+                            "Restore failed. Your current data was kept."
+                        }
+                    },
+                    modifier = Modifier.testTag("restore_confirm_btn")
+                ) { Text("Restore") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        pendingRestoreBytes = null
+                        pendingRestoreInfo = null
+                    },
+                    modifier = Modifier.testTag("restore_cancel_btn")
+                ) { Text("Cancel") }
+            }
+        )
     }
 }

@@ -580,7 +580,8 @@ fun SearchScreen(
                 closeSearch()
                 viewModel.setShowHiddenApps(true)
             },
-            checkPin = { viewModel.checkVaultPin(it) }
+            checkPin = { viewModel.checkVaultPin(it) },
+            pinRetryRemainingMs = { viewModel.vaultPinRetryRemainingMs() }
         )
     }
 }
@@ -588,16 +589,29 @@ fun SearchScreen(
 /**
  * The vault door (v1.15.0): the old `vault <pin>` / `apps <pin>` search commands are
  * gone, so Hidden Apps now asks for the four-digit PIN here. The PIN itself is the
- * same one the vault always used (default 1234, changeable inside Hidden Apps).
+ * same one the vault always used, changeable inside Hidden Apps; only its
+ * salted hash is stored (v1.44.0).
  */
 @Composable
 private fun VaultPinDialog(
     onDismiss: () -> Unit,
     onUnlock: () -> Unit,
-    checkPin: (String) -> Boolean
+    checkPin: (String) -> Boolean,
+    pinRetryRemainingMs: () -> Long = { 0L }
 ) {
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    // Failed-attempt throttling countdown (held by the ViewModel,
+    // so dismissing and reopening this dialog does not reset it).
+    // Fingerprint below is never throttled.
+    var retrySeconds by remember { mutableStateOf(0L) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val remaining = pinRetryRemainingMs()
+            retrySeconds = (remaining + 999L) / 1000L
+            delay(if (remaining > 0L) 250L else 500L)
+        }
+    }
     val context = LocalContext.current
     val activity = context as? Activity
     // Fingerprint (v1.17.0): offered only when the device can do a biometric
@@ -638,6 +652,15 @@ private fun VaultPinDialog(
                         modifier = Modifier.testTag("vault_fingerprint_btn")
                     ) { Text("Use fingerprint") }
                 }
+                if (retrySeconds > 0L) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        "Too many wrong PINs. Try again in ${retrySeconds}s" +
+                            if (fingerprintAvailable) ", or use your fingerprint." else ".",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
                 error?.let {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
@@ -650,6 +673,7 @@ private fun VaultPinDialog(
                     if (checkPin(pin)) onUnlock()
                     else error = "Wrong PIN — try again."
                 },
+                enabled = retrySeconds <= 0L,
                 modifier = Modifier.testTag("vault_pin_unlock_btn")
             ) { Text("Unlock") }
         },

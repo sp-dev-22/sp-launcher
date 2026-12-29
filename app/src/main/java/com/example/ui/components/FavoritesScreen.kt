@@ -90,11 +90,27 @@ fun FavoritesScreen(
     var creatingGroup by remember { mutableStateOf(false) }
     var fullMessage by remember { mutableStateOf(false) }
 
+    // v1.44.0: [allApps] contains every Launcher app plus the
+    // non-hidden installed apps — never a hidden installed app. A
+    // stored slot that does not resolve here (a hidden app, or a
+    // ghost) is therefore not shown by name or icon anywhere on
+    // this screen, but it stays in favoriteOrder untouched, so
+    // saving never drops it and unhiding restores it. Group counts
+    // likewise count only members that resolve here.
+    fun visibleGroupCount(group: AppGroup): Int =
+        group.packages.count { allApps.resolveAppIdentity(it) != null }
+
     fun labelFor(slot: String): String = if (FavoriteSlots.isGroup(slot)) {
-        groupMap[FavoriteSlots.groupId(slot)]?.let { "${it.packages.size} apps" } ?: "Group"
+        groupMap[FavoriteSlots.groupId(slot)]?.let { "${visibleGroupCount(it)} apps" }
+            ?: "Group"
     } else {
-        allApps.resolveAppIdentity(slot)?.label ?: slot
+        allApps.resolveAppIdentity(slot)?.label ?: "App"
     }
+
+    val visibleFavoriteSlots = favoriteOrder.filter { slot ->
+        FavoriteSlots.isGroup(slot) || allApps.resolveAppIdentity(slot) != null
+    }
+    val hasUnshownSlots = visibleFavoriteSlots.size != favoriteOrder.size
 
     fun addSlot(slot: String) {
         if (favoriteOrder.contains(slot)) return
@@ -178,21 +194,39 @@ fun FavoritesScreen(
                 }
             }
 
-            if (favoriteOrder.isEmpty()) {
+            if (hasUnshownSlots) {
                 item {
                     Text(
-                        text = "No favorites yet. Tick apps below, or make a group.",
+                        text = "Some favorites are not shown here. They stay in your bar.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            if (visibleFavoriteSlots.isEmpty()) {
+                item {
+                    Text(
+                        text = if (favoriteOrder.isEmpty())
+                            "No favorites yet. Tick apps below, or make a group."
+                        else
+                            "Tick apps below, or make a group.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
                     )
                 }
             } else {
-                itemsIndexed(favoriteOrder, key = { _, slot -> slot }) { index, slot ->
+                itemsIndexed(visibleFavoriteSlots, key = { _, slot -> slot }) { _, slot ->
+                    // Dragging moves within the full stored order
+                    // (unshown slots keep their places relative to
+                    // the rest as far as one step allows).
                     val drag = rememberDragStep(stepPx) { dir ->
-                        val target = index + dir
-                        if (target in favoriteOrder.indices) {
-                            val moved = favoriteOrder.removeAt(index)
+                        val current = favoriteOrder.indexOf(slot)
+                        val target = current + dir
+                        if (current >= 0 && target in favoriteOrder.indices) {
+                            val moved = favoriteOrder.removeAt(current)
                             favoriteOrder.add(target, moved)
                         }
                     }
@@ -285,7 +319,7 @@ fun FavoritesScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Group · ${group.packages.size} apps",
+                        text = "Group · ${visibleGroupCount(group)} apps",
                         style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
                         color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.weight(1f)
@@ -417,23 +451,46 @@ private fun GroupEditorDialog(
     onSave: (List<String>) -> Unit,
     onDismiss: () -> Unit
 ) {
-    // Count installed apps only (v1.18.0): a stored package whose app was
-    // uninstalled is a ghost — it never appears in the picker, so it must not
-    // occupy one of the four slots or inflate the "N / 4 selected" count.
-    // (Pruning normally removes ghosts at uninstall time; this is the safety
-    // net for any that slip through, e.g. from a backup restore.)
+    // Stored members that do not resolve in [allApps] — a hidden
+    // installed app (never listed here, v1.44.0) or a ghost — are
+    // preserved exactly as stored: editing the group must not
+    // silently drop them, so unhiding restores the member. They
+    // still occupy one of the four places. Launcher-app members
+    // resolve normally, because [allApps] includes the Launcher
+    // apps, so they show, tick and save like any other member.
+    val preserved = remember {
+        (existing?.packages ?: emptyList())
+            .filter { allApps.resolveAppIdentity(it) == null }
+            .distinct()
+    }
     val selected = remember {
         mutableStateListOf<String>().apply {
             // Stored members may be legacy bare package names: resolve
             // each to its entry identity so the tick lands on the main
-            // entry, and saving writes identities from now on. Ghosts
-            // (uninstalled apps) resolve to nothing and drop out.
+            // entry, and saving writes identities from now on.
             addAll(
                 (existing?.packages ?: emptyList())
                     .mapNotNull { allApps.resolveAppIdentity(it)?.id }
                     .distinct()
             )
         }
+    }
+    val totalSelected = preserved.size + selected.size
+
+    fun saveSelection() {
+        // Keep the original member order: preserved members stay
+        // where they were, ticked members keep their places, and
+        // newly ticked apps go last.
+        val existingPackages = existing?.packages ?: emptyList()
+        val keptInOrder = existingPackages.filter { stored ->
+            stored in preserved ||
+                allApps.resolveAppIdentity(stored)?.id in selected
+        }
+        val keptIds = keptInOrder
+            .mapNotNull { allApps.resolveAppIdentity(it)?.id }
+            .toSet()
+        val added = selected.filter { it !in keptIds }
+        onSave((keptInOrder + added).distinct())
     }
 
     AlertDialog(
@@ -452,16 +509,25 @@ private fun GroupEditorDialog(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    "${selected.size} / ${FavoriteSlots.MAX_APPS_PER_GROUP} selected",
+                    "$totalSelected / ${FavoriteSlots.MAX_APPS_PER_GROUP} selected",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.primary
                 )
+                if (preserved.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        "Some apps in this group are not shown here. " +
+                            "They stay in the group.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                    )
+                }
                 Spacer(modifier = Modifier.height(6.dp))
                 LazyColumn(modifier = Modifier.heightIn(max = 260.dp)) {
                     items(allApps, key = { it.id }) { app ->
                         val isSelected = selected.contains(app.id)
-                        val full = selected.size >= FavoriteSlots.MAX_APPS_PER_GROUP && !isSelected
+                        val full = totalSelected >= FavoriteSlots.MAX_APPS_PER_GROUP && !isSelected
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -478,7 +544,7 @@ private fun GroupEditorDialog(
                                 enabled = !full,
                                 onCheckedChange = { checked ->
                                     if (checked) {
-                                        if (selected.size < FavoriteSlots.MAX_APPS_PER_GROUP) {
+                                        if (totalSelected < FavoriteSlots.MAX_APPS_PER_GROUP) {
                                             selected.add(app.id)
                                         }
                                     } else {
@@ -501,7 +567,7 @@ private fun GroupEditorDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { if (selected.isNotEmpty()) onSave(selected.toList()) },
+                onClick = { if (totalSelected > 0) saveSelection() },
                 modifier = Modifier.testTag("group_save_btn")
             ) { Text("Save") }
         },

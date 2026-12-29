@@ -87,15 +87,25 @@ fun FavoritesBar(
     // legacy bare-package slot resolves to the package's main entry,
     // so old favorites keep showing the same icon. Group members
     // resolve the same way.
+    //
+    // v1.44.0: [apps] never contains hidden installed apps (the
+    // caller filters them; Launcher apps always stay), so a hidden
+    // app's slot simply does not resolve here and is not drawn —
+    // the stored slot/group is untouched and unhiding restores it.
+    // A group whose members are all hidden/unresolved is likewise
+    // not drawn at all, instead of showing an empty "0 apps" slot
+    // that gives the group away.
     val slots = remember(favorites, apps, groups) {
         favorites.mapNotNull { slot ->
             if (FavoriteSlots.isGroup(slot)) {
                 val group = groupMap[FavoriteSlots.groupId(slot)] ?: return@mapNotNull null
+                val groupApps = group.packages.mapNotNull { apps.resolveAppIdentity(it) }
+                if (groupApps.isEmpty()) return@mapNotNull null
                 BarSlot(
                     key = slot,
                     app = null,
                     group = group,
-                    groupApps = group.packages.mapNotNull { apps.resolveAppIdentity(it) }
+                    groupApps = groupApps
                 )
             } else {
                 val app = apps.resolveAppIdentity(slot) ?: return@mapNotNull null

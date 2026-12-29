@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.widget.Toast
@@ -118,6 +119,58 @@ sealed interface AppLockDialog {
 
     /** Change the PIN — current PIN first, then the new one twice. */
     data object ChangePin : AppLockDialog
+
+    /**
+     * A locked Launcher app's data action (Export JSON / Share PDF /
+     * Import, or its Home-widget toggle) was asked from Settings —
+     * verify the PIN (or fingerprint), then run exactly that one
+     * pending action. [actionLabel] completes "Enter PIN to …",
+     * e.g. "export data from". The action itself is held by the
+     * ViewModel, never in this state, and dismissing drops it.
+     */
+    data class VerifyToRunLauncherDataAction(
+        val key: String,
+        val label: String,
+        val actionLabel: String
+    ) : AppLockDialog
+}
+
+/**
+ * Failed-PIN throttling (v1.44.0 safety batch): the first two wrong
+ * PINs are free (typos), then an escalating wait — 5s, 10s, 20s,
+ * 40s, capped at 60s — before the next PIN is even checked. Held in
+ * the ViewModel, so dismissing and reopening a dialog does not reset
+ * it; it resets on a correct PIN (or a fingerprint success, which
+ * never waits). In-memory only: killing the process clears it, but
+ * the stored PIN is a salted slow hash, so this is a speed bump on
+ * top of that, not the only defence. Never a permanent lockout.
+ */
+private class PinThrottle {
+    private var failures = 0
+    private var retryAtElapsed = 0L
+
+    fun remainingMs(): Long =
+        (retryAtElapsed - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+
+    fun recordFailure() {
+        failures++
+        val delaySeconds = when (failures) {
+            1, 2 -> 0L
+            3 -> 5L
+            4 -> 10L
+            5 -> 20L
+            6 -> 40L
+            else -> 60L
+        }
+        if (delaySeconds > 0L) {
+            retryAtElapsed = SystemClock.elapsedRealtime() + delaySeconds * 1000L
+        }
+    }
+
+    fun reset() {
+        failures = 0
+        retryAtElapsed = 0L
+    }
 }
 
 class LauncherViewModel(application: Application) : AndroidViewModel(application) {
@@ -307,7 +360,26 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _appLockDialog = MutableStateFlow<AppLockDialog?>(null)
     val appLockDialog: StateFlow<AppLockDialog?> = _appLockDialog.asStateFlow()
 
+    // The one locked-app data action waiting on PIN/fingerprint
+    // verification (see AppLockDialog.VerifyToRunLauncherDataAction).
+    // Cleared on dismiss, so cancelling never runs it.
+    private var pendingLauncherDataAction: (() -> Unit)? = null
+    private var pendingLauncherDataKeepAllowance = false
+
+    // Failed-PIN throttling for the App Lock PIN and the vault PIN.
+    // Separate counters: guessing one must not lock out the other.
+    private val appLockPinThrottle = PinThrottle()
+    private val vaultPinThrottle = PinThrottle()
+
+    /** Milliseconds until the next App Lock PIN will be checked (0 = now). */
+    fun appLockPinRetryRemainingMs(): Long = appLockPinThrottle.remainingMs()
+
+    /** Milliseconds until the next vault PIN will be checked (0 = now). */
+    fun vaultPinRetryRemainingMs(): Long = vaultPinThrottle.remainingMs()
+
     fun dismissAppLockDialog() {
+        pendingLauncherDataAction = null
+        pendingLauncherDataKeepAllowance = false
         _appLockDialog.value = null
     }
 
@@ -697,7 +769,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val flashcardBank = preferences.flashcardBank
     val popupSettings = preferences.popupSettings
     val hiddenApps = preferences.hiddenApps
-    val vaultPin = preferences.vaultPin
+    // No vault PIN exposure (v1.44.0): only its salted hash is stored,
+    // and the UI can only ask checkVaultPin() — never read the PIN.
     val autoBackupEnabled = preferences.autoBackupEnabled
     val backupFolderUri = preferences.backupFolderUri
     val lastBackupMillis = preferences.lastBackupMillis
@@ -924,9 +997,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     // Filtered apps for the App Drawer (search only)
     val filteredApps: StateFlow<List<AppInfo>> =
-        combine(_installedApps, _searchQuery) { apps, query ->
-            if (query.isBlank()) apps
-            else apps.filter { it.label.contains(query, ignoreCase = true) }
+        combine(_installedApps, _searchQuery, preferences.hiddenApps) { apps, query, hidden ->
+            // Hidden installed apps never surface here either (a legacy
+            // bare-package hidden entry hides every icon of the package).
+            val visible = apps.filter { it.id !in hidden && it.packageName !in hidden }
+            if (query.isBlank()) visible
+            else visible.filter { it.label.contains(query, ignoreCase = true) }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // What the drawer and search actually show (hidden apps removed).
@@ -944,8 +1020,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     // looked up in LauncherApps, never in the package manager, and a
     // legacy bare-package favorite resolves to the main entry).
     val favoriteAppInfos: StateFlow<List<AppInfo>> =
-        combine(_installedApps, favorites) { apps, favIds ->
-            val all = apps + LauncherApps.appInfos
+        combine(_installedApps, favorites, preferences.hiddenApps) { apps, favIds, hidden ->
+            // A hidden installed app must not show through its stored
+            // favorite slot (legacy bare-package hidden entries count).
+            // The slot itself is kept, so unhiding brings it back.
+            // Launcher apps are not hidden installed apps and always
+            // resolve.
+            val visibleInstalled =
+                apps.filter { it.id !in hidden && it.packageName !in hidden }
+            val all = visibleInstalled + LauncherApps.appInfos
             favIds.mapNotNull { all.resolveAppIdentity(it) }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -1099,28 +1182,44 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 apps.flatMap { listOf(it.id, it.packageName) }.toSet()
             )
 
-            if (favorites.value.isEmpty() && apps.isNotEmpty()) {
-                val preferredKeywords = listOf("phone", "message", "camera", "gallery", "chrome", "browser", "whatsapp", "music", "contact", "file")
-                val seed = mutableListOf<String>()
-
-                for (kw in preferredKeywords) {
-                    val match = apps.firstOrNull {
-                        it.label.contains(kw, ignoreCase = true) || it.packageName.contains(kw, ignoreCase = true)
+            // Seed the bar exactly once (v1.44.0): favoritesSeeded is
+            // the one-time flag, so a bar the user deliberately emptied
+            // stays empty on every refresh/return instead of being
+            // re-seeded. An existing user's non-empty bar counts as
+            // already seeded. An empty app scan decides nothing — the
+            // next load retries.
+            if (!preferences.favoritesSeeded.value && apps.isNotEmpty()) {
+                if (favorites.value.isNotEmpty()) {
+                    preferences.setFavoritesSeeded(true)
+                } else {
+                    // Never seed a hidden app into the bar.
+                    val hidden = preferences.hiddenApps.value
+                    val seedable = apps.filter {
+                        it.id !in hidden && it.packageName !in hidden
                     }
-                    if (match != null && !seed.contains(match.id)) {
-                        seed.add(match.id)
-                    }
-                }
+                    val preferredKeywords = listOf("phone", "message", "camera", "gallery", "chrome", "browser", "whatsapp", "music", "contact", "file")
+                    val seed = mutableListOf<String>()
 
-                if (seed.size < 6) {
-                    for (app in apps) {
-                        if (!seed.contains(app.id)) {
-                            seed.add(app.id)
-                            if (seed.size >= 8) break
+                    for (kw in preferredKeywords) {
+                        val match = seedable.firstOrNull {
+                            it.label.contains(kw, ignoreCase = true) || it.packageName.contains(kw, ignoreCase = true)
+                        }
+                        if (match != null && !seed.contains(match.id)) {
+                            seed.add(match.id)
                         }
                     }
+
+                    if (seed.size < 6) {
+                        for (app in seedable) {
+                            if (!seed.contains(app.id)) {
+                                seed.add(app.id)
+                                if (seed.size >= 8) break
+                            }
+                        }
+                    }
+                    preferences.saveFavorites(seed)
+                    preferences.setFavoritesSeeded(true)
                 }
-                preferences.saveFavorites(seed)
             }
         }
     }
@@ -1620,27 +1719,32 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     // Calendar: open a screen from an event, and clear an event
     // ---------------------------------------------------------------------
 
-    /** The calendar overlay closes first, so the target screen is not drawn underneath it. */
+    /**
+     * The calendar overlay closes first, so the target screen is not drawn
+     * underneath it. The target opens through its guarded setter, so a
+     * locked Launcher app still asks for the PIN (v1.44.0: these used to
+     * set the booleans directly and bypass App Lock).
+     */
     fun openStudyManagerFromCalendar() {
         _showCalendar.value = false
-        _showStudyManager.value = true
+        setShowStudyManager(true)
     }
 
     fun openStudyPopupsFromCalendar() {
         _showCalendar.value = false
-        _showStudyPopups.value = true
+        setShowStudyPopups(true)
     }
 
     /** The Alerts screen owns note reminders. */
     fun openAlertsFromCalendar() {
         _showCalendar.value = false
-        _showAlertsScreen.value = true
+        setShowAlertsScreen(true)
     }
 
     /** The Tasks screen owns task due dates and reminders. */
     fun openTasksFromCalendar() {
         _showCalendar.value = false
-        _showTasksScreen.value = true
+        setShowTasksScreen(true)
     }
 
     /** Hides one event from the calendar. The item itself is untouched. */
@@ -1705,13 +1809,25 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun setVaultPin(pin: String) {
         val digits = pin.filter { it.isDigit() }.take(4)
         if (digits.length != 4) return
+        // Stored only as a salted hash by preferences (v1.44.0).
         preferences.setVaultPin(digits)
+        vaultPinThrottle.reset()
     }
 
-    /** True when [typed] is the vault PIN. Spaces and stray characters are ignored. */
+    /**
+     * True when [typed] is the vault PIN. Spaces and stray characters
+     * are ignored. Verification (and legacy-plaintext migration) is
+     * preferences' job; this adds failed-attempt throttling, shared
+     * by the search-screen vault door and the change-PIN dialog, so
+     * dismissing/reopening either does not reset the wait.
+     */
     fun checkVaultPin(typed: String): Boolean {
+        if (vaultPinThrottle.remainingMs() > 0L) return false
         val digits = typed.filter { it.isDigit() }
-        return digits.isNotEmpty() && digits == preferences.vaultPin.value.filter { it.isDigit() }
+        if (digits.length != 4) return false
+        val ok = preferences.checkVaultPin(digits)
+        if (ok) vaultPinThrottle.reset() else vaultPinThrottle.recordFailure()
+        return ok
     }
 
     /** Hidden entries, resolved to full [AppInfo]s (used by the LAUNCH tab). */
@@ -1746,13 +1862,33 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     // Smart App Launching (no usage limits any more — just launch, unless the app is locked)
-    fun launchApp(app: AppInfo) {
+    fun launchApp(app: AppInfo) = launchAppInternal(app, allowHidden = false)
+
+    /**
+     * The vault's Launch tab (behind the vault PIN): the one place a
+     * hidden installed app may be started without unhiding it. App
+     * Lock still applies on top.
+     */
+    fun launchHiddenAppFromVault(app: AppInfo) =
+        launchAppInternal(app, allowHidden = true)
+
+    private fun launchAppInternal(app: AppInfo, allowHidden: Boolean) {
         // v1.26.0: a Launcher app is not an installed app — its tap opens
-        // its screen inside this launcher (Ai Chats opens the AI chat in
-        // one tap), never through the PackageManager.
+        // its screen inside this launcher, never through the
+        // PackageManager. Launcher apps are never hidden installed
+        // apps, so the hidden guard below never blocks them.
         LauncherApps.entryFor(app.packageName)?.let { entry ->
             openDeepLink(entry.screen)
             return
+        }
+        // Second defence (v1.44.0): a hidden installed app must not
+        // launch from the favorites bar, a group sheet, search or any
+        // other surface that still holds its AppInfo — only the vault
+        // Launch tab may start it. A legacy bare-package hidden entry
+        // hides (and blocks) every icon of the package.
+        if (!allowHidden) {
+            val hidden = preferences.hiddenApps.value
+            if (app.id in hidden || app.packageName in hidden) return
         }
         // Locked by entry identity, or by a legacy bare-package lock
         // (which covers every icon of the app — no bypass through a
@@ -1765,8 +1901,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         appRepository.launchApp(app)
     }
 
-    /** Called by the PIN dialog after a correct PIN for a launch. */
-    fun launchLockedApp(app: AppInfo) {
+    /** Called after a correct PIN/fingerprint for a launch. Internal only. */
+    private fun launchLockedApp(app: AppInfo) {
         _appLockDialog.value = null
         appRepository.launchApp(app)
     }
@@ -1832,14 +1968,111 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun saveAppLockPinAndLock(pin: String, packageName: String) {
         if (!AppLock.isValidPin(pin)) return
         preferences.setAppLockPinHash(AppLock.hashPin(pin))
+        appLockPinThrottle.reset()
         setLockedIdentity(packageName, true)
         _appLockDialog.value = null
         offerUndo("App locked") { setLockedIdentity(packageName, false) }
     }
 
-    /** True when the typed PIN matches the stored hash. */
-    fun verifyAppLockPin(pin: String): Boolean =
-        AppLock.pinMatches(pin, preferences.appLockPinHash.value)
+    /**
+     * True when the typed PIN matches the stored hash. Failed
+     * attempts are throttled (see [PinThrottle]); during the wait no
+     * PIN is checked at all. A correct PIN against a legacy hash
+     * upgrades the stored hash to the current salted slow KDF —
+     * only a typed PIN can do this, a fingerprint cannot.
+     */
+    fun verifyAppLockPin(pin: String): Boolean {
+        if (appLockPinThrottle.remainingMs() > 0L) return false
+        if (!AppLock.isValidPin(pin)) return false
+        val stored = preferences.appLockPinHash.value
+        val ok = AppLock.pinMatches(pin, stored)
+        if (ok) {
+            if (AppLock.needsUpgrade(stored)) {
+                preferences.setAppLockPinHash(AppLock.hashPin(pin))
+            }
+            appLockPinThrottle.reset()
+        } else {
+            appLockPinThrottle.recordFailure()
+        }
+        return ok
+    }
+
+    /**
+     * Runs a Launcher app's data action (Export JSON / Share PDF /
+     * Import / Home-widget toggle from Settings), asking for the App
+     * Lock PIN/fingerprint first when that app is locked (v1.44.0:
+     * these used to run with no verification at all, so a locked
+     * app's data could be exported or overwritten from Settings).
+     * Unlocked apps run at once. Dismissing the dialog drops the
+     * pending action — it never runs unverified, and the export
+     * payload / import file picker is only reached inside [action],
+     * i.e. after verification.
+     */
+    fun requestLauncherDataAction(
+        key: String,
+        label: String,
+        actionLabel: String,
+        // True only for Import: its allowance must survive until the
+        // file picker returns and the merge runs (or is cancelled).
+        // Every other action consumes/clears it synchronously, so no
+        // allowance is ever left lying around for a later lock.
+        keepAllowance: Boolean = false,
+        action: () -> Unit
+    ) {
+        if (key in preferences.lockedLauncherApps.value) {
+            pendingLauncherDataAction = action
+            pendingLauncherDataKeepAllowance = keepAllowance
+            _appLockDialog.value = AppLockDialog.VerifyToRunLauncherDataAction(
+                key = key,
+                label = label,
+                actionLabel = actionLabel
+            )
+        } else {
+            allowedLauncherDataKey = key
+            try {
+                action()
+            } finally {
+                if (!keepAllowance && allowedLauncherDataKey == key) {
+                    allowedLauncherDataKey = null
+                }
+            }
+        }
+    }
+
+    /**
+     * The verified action will not produce/consume data after all
+     * (e.g. the import file picker was cancelled) — drop its
+     * one-shot allowance so no free pass is left lying around.
+     */
+    fun cancelLauncherDataAction(key: String) {
+        if (allowedLauncherDataKey == key) allowedLauncherDataKey = null
+    }
+
+    // One-shot allowance for launcherExportPayload/importLauncherAppData:
+    // set only when a data action starts (unlocked, or just verified),
+    // consumed by the payload/import call it was granted for.
+    private var allowedLauncherDataKey: String? = null
+
+    /** Runs the pending data action exactly once, after verification. */
+    private fun runPendingLauncherDataAction(
+        dialog: AppLockDialog.VerifyToRunLauncherDataAction
+    ) {
+        val action = pendingLauncherDataAction
+        val keepAllowance = pendingLauncherDataKeepAllowance
+        pendingLauncherDataAction = null
+        pendingLauncherDataKeepAllowance = false
+        _appLockDialog.value = null
+        if (action != null) {
+            allowedLauncherDataKey = dialog.key
+            try {
+                action()
+            } finally {
+                if (!keepAllowance && allowedLauncherDataKey == dialog.key) {
+                    allowedLauncherDataKey = null
+                }
+            }
+        }
+    }
 
     /**
      * Submits a typed PIN for the verify dialog that is up (launch or unlock).
@@ -1861,6 +2094,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             is AppLockDialog.VerifyToOpenLauncherApp -> {
                 if (!verifyAppLockPin(pin)) return false
                 openLauncherAppAfterVerify(d)
+                true
+            }
+            is AppLockDialog.VerifyToRunLauncherDataAction -> {
+                if (!verifyAppLockPin(pin)) return false
+                runPendingLauncherDataAction(d)
                 true
             }
             else -> false
@@ -1887,7 +2125,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
      * a verify dialog is up; anything else returns false.
      */
     fun submitAppLockBiometric(): Boolean {
-        return when (val d = _appLockDialog.value) {
+        // Fingerprint is never throttled, and a good scan clears any
+        // PIN wait. It cannot upgrade a legacy PIN hash (no PIN typed).
+        val handled = when (val d = _appLockDialog.value) {
             is AppLockDialog.VerifyToLaunch -> {
                 launchLockedApp(d.app)
                 true
@@ -1900,8 +2140,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 openLauncherAppAfterVerify(d)
                 true
             }
+            is AppLockDialog.VerifyToRunLauncherDataAction -> {
+                runPendingLauncherDataAction(d)
+                true
+            }
             else -> false
         }
+        if (handled) appLockPinThrottle.reset()
+        return handled
     }
 
     /** Unlocks after a verified PIN (drawer app or Launcher app). */
@@ -1916,6 +2162,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         if (!AppLock.isValidPin(newPin)) return
         val oldHash = preferences.appLockPinHash.value
         preferences.setAppLockPinHash(AppLock.hashPin(newPin))
+        appLockPinThrottle.reset()
         _appLockDialog.value = null
         offerUndo("PIN changed") { preferences.setAppLockPinHash(oldHash) }
     }
@@ -1930,25 +2177,32 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun launcherExportPayload(
         key: String,
         format: LauncherExport.Format
-    ): LauncherExport.Payload? = when (key) {
-        "study" -> LauncherExport.study(preferences.studyCourses.value, format)
-        "popups" -> LauncherExport.popups(
-            preferences.flashcardBank.value, preferences.popupSettings.value, format
-        )
-        "goals" -> LauncherExport.goals(preferences.goals.value, format)
-        "alerts" -> LauncherExport.alerts(preferences.alerts.value, format)
-        "checklist" -> LauncherExport.checklist(preferences.tasks.value, format)
-        "progress" -> LauncherExport.progress(weekProgress.value, format)
-        "focus" -> LauncherExport.focus(
-            preferences.focusPresets.value, preferences.focusSessions.value, format
-        )
-        "recharge" -> LauncherExport.recharge(preferences.rechargeMembers.value, format)
-        "expense" -> LauncherExport.expense(preferences.expenseState.value, format)
-        "qr_scanner" -> LauncherExport.qrHistory(
-            com.example.ui.screens.QrScanHistory.load(getApplication()),
-            format
-        )
-        else -> null
+    ): LauncherExport.Payload? {
+        // Second defence behind requestLauncherDataAction: a locked
+        // app's payload is only built for the one verified action.
+        val allowed = allowedLauncherDataKey == key
+        if (allowed) allowedLauncherDataKey = null
+        if (!allowed && key in preferences.lockedLauncherApps.value) return null
+        return when (key) {
+            "study" -> LauncherExport.study(preferences.studyCourses.value, format)
+            "popups" -> LauncherExport.popups(
+                preferences.flashcardBank.value, preferences.popupSettings.value, format
+            )
+            "goals" -> LauncherExport.goals(preferences.goals.value, format)
+            "alerts" -> LauncherExport.alerts(preferences.alerts.value, format)
+            "checklist" -> LauncherExport.checklist(preferences.tasks.value, format)
+            "progress" -> LauncherExport.progress(weekProgress.value, format)
+            "focus" -> LauncherExport.focus(
+                preferences.focusPresets.value, preferences.focusSessions.value, format
+            )
+            "recharge" -> LauncherExport.recharge(preferences.rechargeMembers.value, format)
+            "expense" -> LauncherExport.expense(preferences.expenseState.value, format)
+            "qr_scanner" -> LauncherExport.qrHistory(
+                com.example.ui.screens.QrScanHistory.load(getApplication()),
+                format
+            )
+            else -> null
+        }
     }
 
     /**
@@ -1959,6 +2213,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
      * nothing: the merge is computed fully before anything is saved.
      */
     fun importLauncherAppData(key: String, raw: String): String {
+        // Second defence behind requestLauncherDataAction: importing
+        // into a locked app needs the one verified allowance, which
+        // this call consumes whether the merge succeeds or not.
+        val allowed = allowedLauncherDataKey == key
+        if (allowed) allowedLauncherDataKey = null
+        if (!allowed && key in preferences.lockedLauncherApps.value) {
+            val label = LauncherApps.BY_KEY[key]?.label ?: key
+            return "Import failed: $label is locked"
+        }
         if (raw.length > 10 * 1024 * 1024) {
             return "Import failed: that file is too large"
         }

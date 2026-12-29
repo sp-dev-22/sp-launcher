@@ -30,6 +30,7 @@ import com.example.data.model.TaskItem
 import com.example.data.model.GoalItem
 import com.example.data.model.MovieReward
 import com.example.data.model.ComedyMovies
+import com.example.util.AppLock
 import com.example.util.DailyFocus
 import com.example.data.model.GoalType
 import com.example.data.model.TaskPriority
@@ -44,7 +45,56 @@ class LauncherPreferences private constructor(context: Context) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("focus_launcher_prefs", Context.MODE_PRIVATE)
 
+    // Defensive typed reads: a wrong-typed stored value (for example from a
+    // damaged restore) must fall back to the default, never crash-loop the
+    // launcher. These read prefs.all and check the runtime type instead of
+    // using SharedPreferences' throwing typed getters.
+    private fun safeBoolean(key: String, default: Boolean): Boolean =
+        prefs.all[key] as? Boolean ?: default
+
+    private fun safeInt(key: String, default: Int): Int = when (val value = prefs.all[key]) {
+        is Int -> value
+        is Long -> value.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+        else -> default
+    }
+
+    private fun safeLong(key: String, default: Long): Long = when (val value = prefs.all[key]) {
+        is Long -> value
+        is Int -> value.toLong()
+        else -> default
+    }
+
+    private fun safeString(key: String, default: String?): String? =
+        prefs.all[key] as? String ?: default
+
+    private fun safeStringSet(key: String, default: Set<String>): Set<String> {
+        val value = prefs.all[key] as? Set<*> ?: return default
+        return value.filterIsInstance<String>().toSet()
+    }
+
+    /**
+     * Migrates the vault PIN from legacy plaintext (or the old default when
+     * it was never changed) to a salted slow hash. Runs before the StateFlows
+     * initialise, so no plaintext is exposed to the UI. Existing users keep
+     * the same PIN; only its storage changes.
+     */
+    private fun migrateVaultPinIfNeeded() {
+        val existingHash = safeString(KEY_VAULT_PIN_HASH, "").orEmpty()
+        val legacyPin = safeString(KEY_VAULT_PIN, null)
+        if (existingHash.isBlank()) {
+            val pin = legacyPin?.filter { it.isDigit() }?.takeIf { it.length == 4 }
+                ?: DEFAULT_VAULT_PIN
+            prefs.edit()
+                .putString(KEY_VAULT_PIN_HASH, AppLock.hashPin(pin))
+                .remove(KEY_VAULT_PIN)
+                .apply()
+        } else if (legacyPin != null) {
+            prefs.edit().remove(KEY_VAULT_PIN).apply()
+        }
+    }
+
     init {
+        migrateVaultPinIfNeeded()
         // The Now/Next strip left in v1.18.0: drop its stored toggle, so no dead
         // pref lingers in the file (or travels in a backup) after the update.
         if (prefs.contains(LEGACY_NOW_NEXT_KEY)) {
@@ -74,7 +124,7 @@ class LauncherPreferences private constructor(context: Context) {
      * on the Date widget opens.
      */
     private fun applyWidgetDefaultsV128() {
-        if (prefs.getBoolean(KEY_WIDGET_DEFAULTS_V128, false)) return
+        if (safeBoolean(KEY_WIDGET_DEFAULTS_V128, false)) return
         prefs.edit()
             .putBoolean(KEY_SHOW_TIME, true)
             .putBoolean(KEY_SHOW_DATE, true)
@@ -85,7 +135,7 @@ class LauncherPreferences private constructor(context: Context) {
     }
 
     private fun readJsonArray(key: String): JSONArray {
-        val raw = prefs.getString(key, null) ?: return JSONArray()
+        val raw = safeString(key, null) ?: return JSONArray()
         return try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
     }
 
@@ -100,7 +150,7 @@ class LauncherPreferences private constructor(context: Context) {
      * so a second launch is a no-op.
      */
     private fun applyMigrationV129(force: Boolean = false) {
-        if (!force && prefs.getBoolean(KEY_MIGRATION_V129, false)) return
+        if (!force && safeBoolean(KEY_MIGRATION_V129, false)) return
         val editor = prefs.edit()
         // Banners + Countdowns -> Alerts (kept in the same alerts_data JSON).
         val homeIds = readJsonArray("ai_home_banner_ids").let { arr ->
@@ -175,7 +225,7 @@ class LauncherPreferences private constructor(context: Context) {
      * it runs from init, before the flows are initialised.
      */
     private fun applyMigrationV133(force: Boolean = false) {
-        if (!force && prefs.getBoolean(KEY_MIGRATION_V133, false)) return
+        if (!force && safeBoolean(KEY_MIGRATION_V133, false)) return
         val editor = prefs.edit()
         var removed = 0
         for (key in REMOVED_FEATURE_KEYS) {
@@ -186,7 +236,7 @@ class LauncherPreferences private constructor(context: Context) {
         }
         // The removed apps' Favorites shortcuts and group entries.
         var prunedFavorites = 0
-        val favRaw = prefs.getString(KEY_FAVORITES, null)
+        val favRaw = safeString(KEY_FAVORITES, null)
         if (favRaw != null) {
             try {
                 val arr = JSONArray(favRaw)
@@ -201,7 +251,7 @@ class LauncherPreferences private constructor(context: Context) {
             }
         }
         var prunedGroups = 0
-        val groupsRaw = prefs.getString(KEY_GROUPS, null)
+        val groupsRaw = safeString(KEY_GROUPS, null)
         if (groupsRaw != null) {
             try {
                 val arr = JSONArray(groupsRaw)
@@ -246,7 +296,7 @@ class LauncherPreferences private constructor(context: Context) {
      * no-op. Live data is never touched.
      */
     private fun applyMigrationV134(force: Boolean = false) {
-        if (!force && prefs.getBoolean(KEY_MIGRATION_V134, false)) return
+        if (!force && safeBoolean(KEY_MIGRATION_V134, false)) return
         val editor = prefs.edit()
         // The CSS keys are in REMOVED_FEATURE_KEYS, so this also covers
         // a restore that re-inserted them — same pattern as V133.
@@ -277,8 +327,8 @@ class LauncherPreferences private constructor(context: Context) {
      * in backups) for ever.
      */
     private fun applyMigrationV1342(force: Boolean = false) {
-        if (!force && prefs.getBoolean(KEY_MIGRATION_V1342, false)) return
-        val selection = prefs.getString(KEY_IMAGE_WALLPAPER_SELECTION, "") ?: ""
+        if (!force && safeBoolean(KEY_MIGRATION_V1342, false)) return
+        val selection = safeString(KEY_IMAGE_WALLPAPER_SELECTION, "") ?: ""
         val editor = prefs.edit()
         if (selection.startsWith("preset:")) {
             editor.putString(KEY_IMAGE_WALLPAPER_SELECTION, "")
@@ -295,7 +345,7 @@ class LauncherPreferences private constructor(context: Context) {
      * restore, same pattern as V134. Live data is never touched.
      */
     private fun applyMigrationV137(force: Boolean = false) {
-        if (!force && prefs.getBoolean(KEY_MIGRATION_V137, false)) return
+        if (!force && safeBoolean(KEY_MIGRATION_V137, false)) return
         val editor = prefs.edit()
         for (key in listOf(KEY_THEME, KEY_AUTO_THEME, KEY_AUTO_THEME_LAST)) {
             if (prefs.contains(key)) editor.remove(key)
@@ -310,10 +360,10 @@ class LauncherPreferences private constructor(context: Context) {
      * forced after backup restore, so an old backup harmonises.
      */
     private fun applyMigrationV138(force: Boolean = false) {
-        if (!force && prefs.getBoolean(KEY_MIGRATION_V138, false)) return
+        if (!force && safeBoolean(KEY_MIGRATION_V138, false)) return
         val editor = prefs.edit()
         if (prefs.contains(KEY_LOW_BATTERY_AUTO_START)) {
-            val old = prefs.getBoolean(KEY_LOW_BATTERY_AUTO_START, true)
+            val old = safeBoolean(KEY_LOW_BATTERY_AUTO_START, true)
             if (!prefs.contains(KEY_LOW_BATTERY_BATTERY_TRIGGER)) {
                 editor.putBoolean(KEY_LOW_BATTERY_BATTERY_TRIGGER, old)
             }
@@ -330,7 +380,7 @@ class LauncherPreferences private constructor(context: Context) {
      * gone (see REMOVED_FEATURE_KEYS), so this uses the raw key strings —
      * the migration still runs for users updating from before v1.29.0. */
     private fun purgeSmsBotRows(editor: SharedPreferences.Editor) {
-        val rawProfiles = prefs.getString("bot_profiles_v123", null)
+        val rawProfiles = safeString("bot_profiles_v123", null)
         if (rawProfiles != null) {
             try {
                 val arr = JSONArray(rawProfiles)
@@ -343,7 +393,7 @@ class LauncherPreferences private constructor(context: Context) {
             } catch (_: Exception) { }
         }
         // Contact states are one JSON object keyed "profileId|phone".
-        val rawStates = prefs.getString("bot_states_v123", null)
+        val rawStates = safeString("bot_states_v123", null)
         if (rawStates != null) {
             try {
                 val obj = JSONObject(rawStates)
@@ -360,7 +410,7 @@ class LauncherPreferences private constructor(context: Context) {
             } catch (_: Exception) { }
         }
         // Duplicate-reply claims are {"key": "profileId|...", "at": ...}.
-        val rawRecent = prefs.getString("bot_recent_v124", null)
+        val rawRecent = safeString("bot_recent_v124", null)
         if (rawRecent != null) {
             try {
                 val arr = JSONArray(rawRecent)
@@ -373,7 +423,7 @@ class LauncherPreferences private constructor(context: Context) {
             } catch (_: Exception) { }
         }
         // Memory rows keyed to "sms" (or blank) belong to the unified bot now.
-        val rawMemory = prefs.getString("bot_memory_v123", null)
+        val rawMemory = safeString("bot_memory_v123", null)
         if (rawMemory != null) {
             try {
                 val arr = JSONArray(rawMemory)
@@ -395,7 +445,7 @@ class LauncherPreferences private constructor(context: Context) {
      */
     private fun rollOverTodayIfNeeded() {
         val today = DailyFocus.dayKey(System.currentTimeMillis())
-        val storedDay = prefs.getString(KEY_TODAY_PICK_DAY, "") ?: ""
+        val storedDay = safeString(KEY_TODAY_PICK_DAY, "") ?: ""
         if (storedDay != today) {
             prefs.edit()
                 .putString(KEY_TODAY_PICK_DAY, today)
@@ -403,7 +453,7 @@ class LauncherPreferences private constructor(context: Context) {
                 .putStringSet(KEY_REWARDED_TASKS, emptySet())
                 .apply()
         }
-        val focusEnd = prefs.getLong(KEY_FOCUS_END, 0L)
+        val focusEnd = safeLong(KEY_FOCUS_END, 0L)
         if (focusEnd > 0L && focusEnd <= System.currentTimeMillis()) {
             prefs.edit()
                 .remove(KEY_FOCUS_TASK)
@@ -413,34 +463,34 @@ class LauncherPreferences private constructor(context: Context) {
         }
     }
 
-    private val _isNightMode = MutableStateFlow(prefs.getBoolean(KEY_NIGHT_MODE, false))
+    private val _isNightMode = MutableStateFlow(safeBoolean(KEY_NIGHT_MODE, false))
     val isNightMode: StateFlow<Boolean> = _isNightMode.asStateFlow()
 
     // Auto night mode: go dark between the window's start and end times.
-    private val _autoNightMode = MutableStateFlow(prefs.getBoolean(KEY_AUTO_NIGHT, false))
+    private val _autoNightMode = MutableStateFlow(safeBoolean(KEY_AUTO_NIGHT, false))
     val autoNightMode: StateFlow<Boolean> = _autoNightMode.asStateFlow()
 
-    private val _nightStartMinutes = MutableStateFlow(prefs.getInt(KEY_NIGHT_START, 19 * 60))
+    private val _nightStartMinutes = MutableStateFlow(safeInt(KEY_NIGHT_START, 19 * 60))
     val nightStartMinutes: StateFlow<Int> = _nightStartMinutes.asStateFlow()
 
-    private val _nightEndMinutes = MutableStateFlow(prefs.getInt(KEY_NIGHT_END, 7 * 60))
+    private val _nightEndMinutes = MutableStateFlow(safeInt(KEY_NIGHT_END, 7 * 60))
     val nightEndMinutes: StateFlow<Int> = _nightEndMinutes.asStateFlow()
 
     // Hidden apps (kept out of the drawer) and the vault PIN (entered as a time).
-    private val _hiddenApps = MutableStateFlow(prefs.getStringSet(KEY_HIDDEN_APPS, emptySet()) ?: emptySet())
+    private val _hiddenApps = MutableStateFlow(safeStringSet(KEY_HIDDEN_APPS, emptySet()) ?: emptySet())
     val hiddenApps: StateFlow<Set<String>> = _hiddenApps.asStateFlow()
 
-    private val _vaultPin = MutableStateFlow(prefs.getString(KEY_VAULT_PIN, "1234") ?: "1234")
-    val vaultPin: StateFlow<String> = _vaultPin.asStateFlow()
+    private val _vaultPinHash = MutableStateFlow(safeString(KEY_VAULT_PIN_HASH, "") ?: "")
+    val vaultPinHash: StateFlow<String> = _vaultPinHash.asStateFlow()
 
-    // App Lock (v1.14.0): one PIN for the whole launcher, stored only as its SHA-256 hash
-    // (see util/AppLock), plus the set of locked package names. The plaintext PIN is
-    // never stored anywhere. Backup exports every pref, so the hash travels with the
-    // user's own backup file — the same trust the plaintext vault PIN already has there.
-    private val _appLockPinHash = MutableStateFlow(prefs.getString(KEY_APP_LOCK_PIN_HASH, "") ?: "")
+    // App Lock (v1.14.0): one PIN for the whole launcher, stored only as a
+    // salted slow hash (see util/AppLock), plus the set of locked package
+    // names. The plaintext PIN is never stored, and secret material is
+    // excluded from whole-backup export/restore.
+    private val _appLockPinHash = MutableStateFlow(safeString(KEY_APP_LOCK_PIN_HASH, "") ?: "")
     val appLockPinHash: StateFlow<String> = _appLockPinHash.asStateFlow()
 
-    private val _lockedApps = MutableStateFlow(prefs.getStringSet(KEY_LOCKED_APPS, emptySet()) ?: emptySet())
+    private val _lockedApps = MutableStateFlow(safeStringSet(KEY_LOCKED_APPS, emptySet()) ?: emptySet())
     val lockedApps: StateFlow<Set<String>> = _lockedApps.asStateFlow()
 
     // App Lock for the Launcher's own apps (v1.36.0, FUTURE_UPDATES §23):
@@ -448,7 +498,7 @@ class LauncherPreferences private constructor(context: Context) {
     // the drawer apps above. A separate set, so drawer pruning can never
     // touch it and AppLockScreen can list the two kinds apart.
     private val _lockedLauncherApps =
-        MutableStateFlow(prefs.getStringSet(KEY_LOCKED_LAUNCHER_APPS, emptySet()) ?: emptySet())
+        MutableStateFlow(safeStringSet(KEY_LOCKED_LAUNCHER_APPS, emptySet()) ?: emptySet())
     val lockedLauncherApps: StateFlow<Set<String>> = _lockedLauncherApps.asStateFlow()
 
     // Custom Tabs in the app drawer (v1.36.0, FUTURE_UPDATES §26): the
@@ -469,42 +519,42 @@ class LauncherPreferences private constructor(context: Context) {
     // so a reboot or app restart keeps the mode correct.
     // v1.38.0 (§32): separate Battery / Timer trigger toggles (master gone).
     private val _lowBatteryBatteryTrigger =
-        MutableStateFlow(prefs.getBoolean(KEY_LOW_BATTERY_BATTERY_TRIGGER, true))
+        MutableStateFlow(safeBoolean(KEY_LOW_BATTERY_BATTERY_TRIGGER, true))
     val lowBatteryBatteryTrigger: StateFlow<Boolean> = _lowBatteryBatteryTrigger.asStateFlow()
 
     private val _lowBatteryTimerTrigger =
-        MutableStateFlow(prefs.getBoolean(KEY_LOW_BATTERY_TIMER_TRIGGER, true))
+        MutableStateFlow(safeBoolean(KEY_LOW_BATTERY_TIMER_TRIGGER, true))
     val lowBatteryTimerTrigger: StateFlow<Boolean> = _lowBatteryTimerTrigger.asStateFlow()
 
     // v1.38.0 (§33): System Alerts master toggle + cooldown stamps.
     private val _systemAlertsEnabled =
-        MutableStateFlow(prefs.getBoolean(KEY_SYSTEM_ALERTS, true))
+        MutableStateFlow(safeBoolean(KEY_SYSTEM_ALERTS, true))
     val systemAlertsEnabled: StateFlow<Boolean> = _systemAlertsEnabled.asStateFlow()
 
     // v1.38.0 (§21): added system widgets, JSON [{id,pkg,cls}].
     private val _systemWidgets =
-        MutableStateFlow(prefs.getString(KEY_SYSTEM_WIDGETS, "[]") ?: "[]")
+        MutableStateFlow(safeString(KEY_SYSTEM_WIDGETS, "[]") ?: "[]")
     val systemWidgetsJson: StateFlow<String> = _systemWidgets.asStateFlow()
 
     private val _lowBatteryPercent =
-        MutableStateFlow(prefs.getInt(KEY_LOW_BATTERY_PERCENT, 30))
+        MutableStateFlow(safeInt(KEY_LOW_BATTERY_PERCENT, 30))
     val lowBatteryPercent: StateFlow<Int> = _lowBatteryPercent.asStateFlow()
 
     private val _lowBatteryStartMinutes =
-        MutableStateFlow(prefs.getInt(KEY_LOW_BATTERY_START, 22 * 60))
+        MutableStateFlow(safeInt(KEY_LOW_BATTERY_START, 22 * 60))
     val lowBatteryStartMinutes: StateFlow<Int> = _lowBatteryStartMinutes.asStateFlow()
 
     private val _lowBatteryEndMinutes =
-        MutableStateFlow(prefs.getInt(KEY_LOW_BATTERY_END, 5 * 60))
+        MutableStateFlow(safeInt(KEY_LOW_BATTERY_END, 5 * 60))
     val lowBatteryEndMinutes: StateFlow<Int> = _lowBatteryEndMinutes.asStateFlow()
 
     private val _lowBatteryActive =
-        MutableStateFlow(prefs.getBoolean(KEY_LOW_BATTERY_ACTIVE, false))
+        MutableStateFlow(safeBoolean(KEY_LOW_BATTERY_ACTIVE, false))
     val lowBatteryActive: StateFlow<Boolean> = _lowBatteryActive.asStateFlow()
 
     /** True when the user turned the mode on by hand (auto checks leave it alone). */
     private val _lowBatteryManual =
-        MutableStateFlow(prefs.getBoolean(KEY_LOW_BATTERY_MANUAL, false))
+        MutableStateFlow(safeBoolean(KEY_LOW_BATTERY_MANUAL, false))
     val lowBatteryManual: StateFlow<Boolean> = _lowBatteryManual.asStateFlow()
 
     /**
@@ -513,22 +563,22 @@ class LauncherPreferences private constructor(context: Context) {
      * mode does not bounce straight back on at the next check.
      */
     private val _lowBatteryManualOff =
-        MutableStateFlow(prefs.getBoolean(KEY_LOW_BATTERY_MANUAL_OFF, false))
+        MutableStateFlow(safeBoolean(KEY_LOW_BATTERY_MANUAL_OFF, false))
     val lowBatteryManualOff: StateFlow<Boolean> = _lowBatteryManualOff.asStateFlow()
 
     // Animations (v1.14.0): lighter Diwali effects, OFF by default.
     // Home screen only; theme-free since v1.37.0 (fixed themes gone).
-    private val _diwaliAnimations = MutableStateFlow(prefs.getBoolean(KEY_ANIMATIONS_DIWALI, false))
+    private val _diwaliAnimations = MutableStateFlow(safeBoolean(KEY_ANIMATIONS_DIWALI, false))
     val diwaliAnimations: StateFlow<Boolean> = _diwaliAnimations.asStateFlow()
 
     // Auto-backup (a daily JSON written into a folder the user picks, via SAF).
-    private val _autoBackupEnabled = MutableStateFlow(prefs.getBoolean(KEY_AUTO_BACKUP, false))
+    private val _autoBackupEnabled = MutableStateFlow(safeBoolean(KEY_AUTO_BACKUP, false))
     val autoBackupEnabled: StateFlow<Boolean> = _autoBackupEnabled.asStateFlow()
 
-    private val _backupFolderUri = MutableStateFlow(prefs.getString(KEY_BACKUP_URI, null))
+    private val _backupFolderUri = MutableStateFlow(safeString(KEY_BACKUP_URI, null))
     val backupFolderUri: StateFlow<String?> = _backupFolderUri.asStateFlow()
 
-    private val _lastBackupMillis = MutableStateFlow(prefs.getLong(KEY_LAST_BACKUP, 0L))
+    private val _lastBackupMillis = MutableStateFlow(safeLong(KEY_LAST_BACKUP, 0L))
     val lastBackupMillis: StateFlow<Long> = _lastBackupMillis.asStateFlow()
 
     // ---- Image wallpapers (v1.34.0): the selection — "" = no image,
@@ -537,7 +587,7 @@ class LauncherPreferences private constructor(context: Context) {
     // pre-sets are gone — a stored "preset:<id>" is cleared to "" by
     // applyMigrationV1342.) See ImageWallpapers.kt.
     private val _imageWallpaperSelection =
-        MutableStateFlow(prefs.getString(KEY_IMAGE_WALLPAPER_SELECTION, "") ?: "")
+        MutableStateFlow(safeString(KEY_IMAGE_WALLPAPER_SELECTION, "") ?: "")
     val imageWallpaperSelection: StateFlow<String> = _imageWallpaperSelection.asStateFlow()
 
     // v1.34.1: website wallpapers downloaded into the launcher — the file
@@ -551,7 +601,7 @@ class LauncherPreferences private constructor(context: Context) {
 
     // v1.33.0 cleanup note (see applyMigrationV133): what the upgrade
     // removed, shown once in the What's New popup.
-    private val _cleanupNote = MutableStateFlow(prefs.getString(KEY_CLEANUP_NOTE, "") ?: "")
+    private val _cleanupNote = MutableStateFlow(safeString(KEY_CLEANUP_NOTE, "") ?: "")
     val cleanupNote: StateFlow<String> = _cleanupNote.asStateFlow()
 
     // Favourites bar slots: an app identity ("package/activity" since
@@ -561,6 +611,18 @@ class LauncherPreferences private constructor(context: Context) {
     // 3 rows x 5), apps and groups together.
     private val _favorites = MutableStateFlow(loadFavorites())
     val favorites: StateFlow<List<String>> = _favorites.asStateFlow()
+
+    // One-time Favorites seeding guard: once true, an intentionally empty
+    // bar stays empty. Existing installs with favorites are already seeded.
+    private val _favoritesSeeded = MutableStateFlow(
+        safeBoolean(KEY_FAVORITES_SEEDED, _favorites.value.isNotEmpty())
+    )
+    val favoritesSeeded: StateFlow<Boolean> = _favoritesSeeded.asStateFlow()
+
+    fun setFavoritesSeeded(seeded: Boolean) {
+        prefs.edit().putBoolean(KEY_FAVORITES_SEEDED, seeded).apply()
+        _favoritesSeeded.value = seeded
+    }
 
     // v1.41.0: how many favourites rows show — the rainbow line cycles
     // 1 -> 2 -> 3 -> 1. Persisted, so the chosen row count survives a
@@ -576,8 +638,8 @@ class LauncherPreferences private constructor(context: Context) {
 
     private fun loadFavoritesRows(): Int =
         if (prefs.contains(KEY_FAVORITES_ROWS)) {
-            prefs.getInt(KEY_FAVORITES_ROWS, 1).coerceIn(1, FavoriteSlots.MAX_ROWS)
-        } else if (prefs.getBoolean(KEY_FAVORITES_EXPANDED, false)) {
+            safeInt(KEY_FAVORITES_ROWS, 1).coerceIn(1, FavoriteSlots.MAX_ROWS)
+        } else if (safeBoolean(KEY_FAVORITES_EXPANDED, false)) {
             2
         } else {
             1
@@ -613,7 +675,7 @@ class LauncherPreferences private constructor(context: Context) {
     }
 
     private fun loadRechargeMembers(): List<RechargeMember> =
-        parseRechargeMembers(prefs.getString(KEY_RECHARGE_MEMBERS, null))
+        parseRechargeMembers(safeString(KEY_RECHARGE_MEMBERS, null))
 
     private val _expenseState = MutableStateFlow(loadExpenseState())
     val expenseState: StateFlow<ExpenseState> = _expenseState.asStateFlow()
@@ -624,10 +686,10 @@ class LauncherPreferences private constructor(context: Context) {
     }
 
     private fun loadExpenseState(): ExpenseState =
-        parseExpenseState(prefs.getString(KEY_EXPENSE_STATE, null)) ?: ExpenseState()
+        parseExpenseState(safeString(KEY_EXPENSE_STATE, null)) ?: ExpenseState()
 
     fun isWebAppMigrationAttempted(): Boolean =
-        prefs.getBoolean(KEY_WEBAPP_MIGRATION_DONE, false)
+        safeBoolean(KEY_WEBAPP_MIGRATION_DONE, false)
 
     fun setWebAppMigrationAttempted() {
         prefs.edit().putBoolean(KEY_WEBAPP_MIGRATION_DONE, true).apply()
@@ -665,59 +727,59 @@ class LauncherPreferences private constructor(context: Context) {
     // never get their wallpaper changed on its own. Since v1.37.0 each
     // step also re-colours the launcher from the new wallpaper.
     private val _autoWallpaperMode =
-        MutableStateFlow(prefs.getString(KEY_AUTO_WALLPAPER_MODE, "off") ?: "off")
+        MutableStateFlow(safeString(KEY_AUTO_WALLPAPER_MODE, "off") ?: "off")
     val autoWallpaperMode: StateFlow<String> = _autoWallpaperMode.asStateFlow()
 
-    private val _showTime = MutableStateFlow(prefs.getBoolean(KEY_SHOW_TIME, true))
+    private val _showTime = MutableStateFlow(safeBoolean(KEY_SHOW_TIME, true))
     val showTime: StateFlow<Boolean> = _showTime.asStateFlow()
 
     // SP Assistant (v1.12) source toggles, from Search > three-dot menu > Search Settings.
     // All default ON; the permissions behind Contacts and Files are still asked lazily.
-    private val _searchContacts = MutableStateFlow(prefs.getBoolean(KEY_SEARCH_CONTACTS, true))
+    private val _searchContacts = MutableStateFlow(safeBoolean(KEY_SEARCH_CONTACTS, true))
     val searchContacts: StateFlow<Boolean> = _searchContacts.asStateFlow()
 
-    private val _searchFiles = MutableStateFlow(prefs.getBoolean(KEY_SEARCH_FILES, true))
+    private val _searchFiles = MutableStateFlow(safeBoolean(KEY_SEARCH_FILES, true))
     val searchFiles: StateFlow<Boolean> = _searchFiles.asStateFlow()
 
-    private val _searchCalc = MutableStateFlow(prefs.getBoolean(KEY_SEARCH_CALC, true))
+    private val _searchCalc = MutableStateFlow(safeBoolean(KEY_SEARCH_CALC, true))
     val searchCalc: StateFlow<Boolean> = _searchCalc.asStateFlow()
 
-    private val _searchWeb = MutableStateFlow(prefs.getBoolean(KEY_SEARCH_WEB, true))
+    private val _searchWeb = MutableStateFlow(safeBoolean(KEY_SEARCH_WEB, true))
     val searchWeb: StateFlow<Boolean> = _searchWeb.asStateFlow()
 
-    private val _searchVoice = MutableStateFlow(prefs.getBoolean(KEY_SEARCH_VOICE, true))
+    private val _searchVoice = MutableStateFlow(safeBoolean(KEY_SEARCH_VOICE, true))
     val searchVoice: StateFlow<Boolean> = _searchVoice.asStateFlow()
 
     // Home search bar (v1.13): the search box also lives on the Home screen, above
     // the favorites bar. Shown by default; hidden from Search Settings.
-    private val _searchHomeBar = MutableStateFlow(prefs.getBoolean(KEY_SEARCH_HOME_BAR, true))
+    private val _searchHomeBar = MutableStateFlow(safeBoolean(KEY_SEARCH_HOME_BAR, true))
     val searchHomeBar: StateFlow<Boolean> = _searchHomeBar.asStateFlow()
 
-    private val _showDate = MutableStateFlow(prefs.getBoolean(KEY_SHOW_DATE, true))
+    private val _showDate = MutableStateFlow(safeBoolean(KEY_SHOW_DATE, true))
     val showDate: StateFlow<Boolean> = _showDate.asStateFlow()
 
     // Date widget tap target (v1.15.0): false = the in-app Calendar (the default, as
     // before), true = the system Calendar app. Set under Widgets > "Date opens".
-    private val _dateOpensSystem = MutableStateFlow(prefs.getBoolean(KEY_DATE_OPENS_SYSTEM, false))
+    private val _dateOpensSystem = MutableStateFlow(safeBoolean(KEY_DATE_OPENS_SYSTEM, false))
     val dateOpensSystem: StateFlow<Boolean> = _dateOpensSystem.asStateFlow()
 
-    private val _showAlerts = MutableStateFlow(prefs.getBoolean(KEY_SHOW_ALERTS, true))
+    private val _showAlerts = MutableStateFlow(safeBoolean(KEY_SHOW_ALERTS, true))
     val showAlerts: StateFlow<Boolean> = _showAlerts.asStateFlow()
 
-    private val _showTasks = MutableStateFlow(prefs.getBoolean(KEY_SHOW_TASKS, true))
+    private val _showTasks = MutableStateFlow(safeBoolean(KEY_SHOW_TASKS, true))
     val showTasks: StateFlow<Boolean> = _showTasks.asStateFlow()
 
-    private val _showStudyDue = MutableStateFlow(prefs.getBoolean(KEY_SHOW_STUDY_DUE, true))
+    private val _showStudyDue = MutableStateFlow(safeBoolean(KEY_SHOW_STUDY_DUE, true))
     val showStudyDue: StateFlow<Boolean> = _showStudyDue.asStateFlow()
 
     // Goals (regular activity tracker) and their Home widget toggle
-    private val _showGoalsWidget = MutableStateFlow(prefs.getBoolean(KEY_SHOW_GOALS, true))
+    private val _showGoalsWidget = MutableStateFlow(safeBoolean(KEY_SHOW_GOALS, true))
     val showGoalsWidget: StateFlow<Boolean> = _showGoalsWidget.asStateFlow()
 
     // What's New popup (v1.17.0): the versionCode the popup was last shown for.
     // 0 means "never shown" — a fresh install, or an update from a version older
     // than 1.17.0 (see hasPreExistingData: user data tells the two apart).
-    private val _lastShownVersionCode = MutableStateFlow(prefs.getInt(KEY_LAST_SHOWN_VERSION, 0))
+    private val _lastShownVersionCode = MutableStateFlow(safeInt(KEY_LAST_SHOWN_VERSION, 0))
     val lastShownVersionCode: StateFlow<Int> = _lastShownVersionCode.asStateFlow()
 
     private val _goals = MutableStateFlow(loadGoals())
@@ -726,7 +788,7 @@ class LauncherPreferences private constructor(context: Context) {
     // Calendar events the user cleared. Keyed by "<kind>:<id>:<dayStartMillis>" so a cleared
     // item stays hidden on that day only, and reappears if its date is moved.
     private val _clearedCalendarEvents =
-        MutableStateFlow(prefs.getStringSet(KEY_CLEARED_CALENDAR, emptySet()) ?: emptySet())
+        MutableStateFlow(safeStringSet(KEY_CLEARED_CALENDAR, emptySet()) ?: emptySet())
     val clearedCalendarEvents: StateFlow<Set<String>> = _clearedCalendarEvents.asStateFlow()
 
     private val _alerts = MutableStateFlow(loadAlerts())
@@ -744,23 +806,23 @@ class LauncherPreferences private constructor(context: Context) {
     val todayPicks: StateFlow<List<String>> = _todayPicks.asStateFlow()
 
     /** The local day ("yyyy-MM-dd") [_todayPicks] belongs to. A new day starts empty. */
-    private val _todayPickDay = MutableStateFlow(prefs.getString(KEY_TODAY_PICK_DAY, "") ?: "")
+    private val _todayPickDay = MutableStateFlow(safeString(KEY_TODAY_PICK_DAY, "") ?: "")
     val todayPickDay: StateFlow<String> = _todayPickDay.asStateFlow()
 
-    private val _streakCount = MutableStateFlow(prefs.getInt(KEY_STREAK_COUNT, 0))
+    private val _streakCount = MutableStateFlow(safeInt(KEY_STREAK_COUNT, 0))
     val streakCount: StateFlow<Int> = _streakCount.asStateFlow()
 
     /** The best streak ever reached — kept when the current one breaks. */
-    private val _streakBest = MutableStateFlow(prefs.getInt(KEY_STREAK_BEST, 0))
+    private val _streakBest = MutableStateFlow(safeInt(KEY_STREAK_BEST, 0))
     val streakBest: StateFlow<Int> = _streakBest.asStateFlow()
 
     /** The last day all of today's picks were finished, "yyyy-MM-dd" ("" = never). */
-    private val _streakLastDay = MutableStateFlow(prefs.getString(KEY_STREAK_LAST_DAY, "") ?: "")
+    private val _streakLastDay = MutableStateFlow(safeString(KEY_STREAK_LAST_DAY, "") ?: "")
     val streakLastDay: StateFlow<String> = _streakLastDay.asStateFlow()
 
     /** Task ids that already unlocked a film today, so a re-tick never pays twice. */
     private val _rewardedTaskIds =
-        MutableStateFlow(prefs.getStringSet(KEY_REWARDED_TASKS, emptySet()) ?: emptySet())
+        MutableStateFlow(safeStringSet(KEY_REWARDED_TASKS, emptySet()) ?: emptySet())
     val rewardedTaskIds: StateFlow<Set<String>> = _rewardedTaskIds.asStateFlow()
 
     /** Every film handed out so far (newest last) — the "not twice in a week" memory. */
@@ -768,13 +830,13 @@ class LauncherPreferences private constructor(context: Context) {
     val movieHistory: StateFlow<List<MovieReward>> = _movieHistory.asStateFlow()
 
     /** The focus timer's task, its end time and its length. Null id = no timer. */
-    private val _focusTaskId = MutableStateFlow(prefs.getString(KEY_FOCUS_TASK, null))
+    private val _focusTaskId = MutableStateFlow(safeString(KEY_FOCUS_TASK, null))
     val focusTaskId: StateFlow<String?> = _focusTaskId.asStateFlow()
 
-    private val _focusEndsAtMillis = MutableStateFlow(prefs.getLong(KEY_FOCUS_END, 0L))
+    private val _focusEndsAtMillis = MutableStateFlow(safeLong(KEY_FOCUS_END, 0L))
     val focusEndsAtMillis: StateFlow<Long> = _focusEndsAtMillis.asStateFlow()
 
-    private val _focusMinutes = MutableStateFlow(prefs.getInt(KEY_FOCUS_MINUTES, 0))
+    private val _focusMinutes = MutableStateFlow(safeInt(KEY_FOCUS_MINUTES, 0))
     val focusMinutes: StateFlow<Int> = _focusMinutes.asStateFlow()
 
     // Study Manager tree (Course > Subject > Topic > Class)
@@ -816,14 +878,14 @@ class LauncherPreferences private constructor(context: Context) {
     private val _activeFocusSession = MutableStateFlow(loadActiveFocusSession())
     val activeFocusSession: StateFlow<ActiveFocusSession?> = _activeFocusSession.asStateFlow()
 
-    private val _hourglassOn = MutableStateFlow(prefs.getBoolean(KEY_HOURGLASS_ON, false))
+    private val _hourglassOn = MutableStateFlow(safeBoolean(KEY_HOURGLASS_ON, false))
     val hourglassOn: StateFlow<Boolean> = _hourglassOn.asStateFlow()
 
-    private val _hourglassLarge = MutableStateFlow(prefs.getBoolean(KEY_HOURGLASS_LARGE, false))
+    private val _hourglassLarge = MutableStateFlow(safeBoolean(KEY_HOURGLASS_LARGE, false))
     val hourglassLarge: StateFlow<Boolean> = _hourglassLarge.asStateFlow()
 
     private val _hourglassShowTime =
-        MutableStateFlow(prefs.getBoolean(KEY_HOURGLASS_SHOW_TIME, true))
+        MutableStateFlow(safeBoolean(KEY_HOURGLASS_SHOW_TIME, true))
     val hourglassShowTime: StateFlow<Boolean> = _hourglassShowTime.asStateFlow()
 
     /**
@@ -832,19 +894,19 @@ class LauncherPreferences private constructor(context: Context) {
      * sessions; changing it never touches the running timer.
      */
     private val _focusClockStyle =
-        MutableStateFlow(prefs.getString(KEY_FOCUS_CLOCK_STYLE, "hourglass") ?: "hourglass")
+        MutableStateFlow(safeString(KEY_FOCUS_CLOCK_STYLE, "hourglass") ?: "hourglass")
     val focusClockStyle: StateFlow<String> = _focusClockStyle.asStateFlow()
 
     private val _hero2027Applied =
-        MutableStateFlow(prefs.getBoolean(KEY_HERO_2027_APPLIED, false))
+        MutableStateFlow(safeBoolean(KEY_HERO_2027_APPLIED, false))
     val hero2027Applied: StateFlow<Boolean> = _hero2027Applied.asStateFlow()
 
     private val _greeting2027Shown =
-        MutableStateFlow(prefs.getBoolean(KEY_GREETING_2027_SHOWN, false))
+        MutableStateFlow(safeBoolean(KEY_GREETING_2027_SHOWN, false))
     val greeting2027Shown: StateFlow<Boolean> = _greeting2027Shown.asStateFlow()
 
     private val _cyber2027Notified =
-        MutableStateFlow(prefs.getBoolean(KEY_CYBER_2027_NOTIFIED, false))
+        MutableStateFlow(safeBoolean(KEY_CYBER_2027_NOTIFIED, false))
     val cyber2027Notified: StateFlow<Boolean> = _cyber2027Notified.asStateFlow()
 
     fun setNightMode(enabled: Boolean) {
@@ -871,11 +933,30 @@ class LauncherPreferences private constructor(context: Context) {
     }
 
     fun setVaultPin(pin: String) {
-        prefs.edit().putString(KEY_VAULT_PIN, pin).apply()
-        _vaultPin.value = pin
+        val hash = AppLock.hashPin(pin)
+        prefs.edit()
+            .putString(KEY_VAULT_PIN_HASH, hash)
+            .remove(KEY_VAULT_PIN)
+            .apply()
+        _vaultPinHash.value = hash
     }
 
-    /** Stores the App Lock PIN's SHA-256 hash (never the PIN itself). Empty means no PIN yet. */
+    /** Verifies the vault PIN against its salted hash, migrating legacy storage if needed. */
+    fun checkVaultPin(pin: String): Boolean {
+        val digits = pin.filter { it.isDigit() }
+        if (digits.length != 4) return false
+        if (_vaultPinHash.value.isBlank()) {
+            migrateVaultPinIfNeeded()
+            _vaultPinHash.value = safeString(KEY_VAULT_PIN_HASH, "") ?: ""
+        }
+        val ok = AppLock.pinMatches(digits, _vaultPinHash.value)
+        if (ok && AppLock.needsUpgrade(_vaultPinHash.value)) {
+            setVaultPin(digits)
+        }
+        return ok
+    }
+
+    /** Stores the App Lock PIN hash (never the PIN itself). Empty means no PIN yet. */
     fun setAppLockPinHash(hash: String) {
         prefs.edit().putString(KEY_APP_LOCK_PIN_HASH, hash).apply()
         _appLockPinHash.value = hash
@@ -899,7 +980,7 @@ class LauncherPreferences private constructor(context: Context) {
     // ---- Custom Tabs (v1.36.0, §26) ----
 
     private fun loadCustomTabs(): List<CustomTab> {
-        val raw = prefs.getString(KEY_CUSTOM_TABS, null) ?: return emptyList()
+        val raw = safeString(KEY_CUSTOM_TABS, null) ?: return emptyList()
         return try {
             val arr = JSONArray(raw)
             buildList {
@@ -928,7 +1009,7 @@ class LauncherPreferences private constructor(context: Context) {
     }
 
     private fun loadCustomTabAssignments(): Map<String, String> {
-        val raw = prefs.getString(KEY_CUSTOM_TAB_ASSIGNMENTS, null) ?: return emptyMap()
+        val raw = safeString(KEY_CUSTOM_TAB_ASSIGNMENTS, null) ?: return emptyMap()
         return try {
             val obj = JSONObject(raw)
             val map = mutableMapOf<String, String>()
@@ -1050,13 +1131,13 @@ class LauncherPreferences private constructor(context: Context) {
     }
 
     /** Generic cooldown stamp for System Alerts (§33). */
-    fun alertLastMillis(key: String): Long = prefs.getLong("alert_last_$key", 0L)
+    fun alertLastMillis(key: String): Long = safeLong("alert_last_$key", 0L)
 
     fun setAlertLastMillis(key: String, value: Long) {
         prefs.edit().putLong("alert_last_$key", value).apply()
     }
 
-    fun updateNotifiedVersion(): String = prefs.getString(KEY_UPDATE_NOTIFIED, "") ?: ""
+    fun updateNotifiedVersion(): String = safeString(KEY_UPDATE_NOTIFIED, "") ?: ""
 
     fun setUpdateNotifiedVersion(v: String) {
         prefs.edit().putString(KEY_UPDATE_NOTIFIED, v).apply()
@@ -1092,7 +1173,7 @@ class LauncherPreferences private constructor(context: Context) {
     }
 
     /** The pre-mode snapshot JSON, or null when the mode is off. */
-    fun lowBatterySnapshot(): String? = prefs.getString(KEY_LOW_BATTERY_SNAPSHOT, null)
+    fun lowBatterySnapshot(): String? = safeString(KEY_LOW_BATTERY_SNAPSHOT, null)
 
     fun setLowBatterySnapshot(snapshot: String?) {
         val editor = prefs.edit()
@@ -1218,7 +1299,7 @@ class LauncherPreferences private constructor(context: Context) {
     }
 
     private fun loadWidgetVisibility(): Map<String, Boolean> {
-        val raw = prefs.getString(KEY_WIDGET_VIS, null) ?: return emptyMap()
+        val raw = safeString(KEY_WIDGET_VIS, null) ?: return emptyMap()
         return try {
             val obj = JSONObject(raw)
             val map = mutableMapOf<String, Boolean>()
@@ -1270,7 +1351,7 @@ class LauncherPreferences private constructor(context: Context) {
     }
 
     private fun loadFocusPresets(): List<FocusPreset> {
-        val raw = prefs.getString(KEY_FOCUS_PRESETS, null) ?: return FocusPreset.defaults()
+        val raw = safeString(KEY_FOCUS_PRESETS, null) ?: return FocusPreset.defaults()
         return try {
             val array = JSONArray(raw)
             val list = mutableListOf<FocusPreset>()
@@ -1352,7 +1433,7 @@ class LauncherPreferences private constructor(context: Context) {
     }
 
     private fun loadActiveFocusSession(): ActiveFocusSession? {
-        val raw = prefs.getString(KEY_ACTIVE_FOCUS_SESSION, null) ?: return null
+        val raw = safeString(KEY_ACTIVE_FOCUS_SESSION, null) ?: return null
         return try {
             val o = JSONObject(raw)
             val total = o.optInt("totalMinutes", 0)
@@ -1400,7 +1481,7 @@ class LauncherPreferences private constructor(context: Context) {
 
     /** Saved overlay position in pixels; -1 = never placed (use a corner). */
     fun hourglassPosition(): Pair<Int, Int> =
-        prefs.getInt(KEY_HOURGLASS_X, -1) to prefs.getInt(KEY_HOURGLASS_Y, -1)
+        safeInt(KEY_HOURGLASS_X, -1) to safeInt(KEY_HOURGLASS_Y, -1)
 
     fun saveHourglassPosition(x: Int, y: Int) {
         prefs.edit().putInt(KEY_HOURGLASS_X, x).putInt(KEY_HOURGLASS_Y, y).apply()
@@ -1422,7 +1503,7 @@ class LauncherPreferences private constructor(context: Context) {
     }
 
     private fun loadFocusSessions(): List<FocusSession> {
-        val raw = prefs.getString(KEY_FOCUS_SESSIONS, null) ?: return emptyList()
+        val raw = safeString(KEY_FOCUS_SESSIONS, null) ?: return emptyList()
         return try {
             val array = JSONArray(raw)
             val list = mutableListOf<FocusSession>()
@@ -1793,7 +1874,7 @@ class LauncherPreferences private constructor(context: Context) {
     }
 
     /** When the auto rotation last stepped to a new wallpaper (epoch millis); 0 means never. */
-    fun lastAutoWallpaperMillis(): Long = prefs.getLong(KEY_AUTO_WALLPAPER_LAST, 0L)
+    fun lastAutoWallpaperMillis(): Long = safeLong(KEY_AUTO_WALLPAPER_LAST, 0L)
 
     fun setLastAutoWallpaperMillis(value: Long) {
         prefs.edit().putLong(KEY_AUTO_WALLPAPER_LAST, value).apply()
@@ -1949,11 +2030,11 @@ class LauncherPreferences private constructor(context: Context) {
         if (_todayPickDay.value == today) return
         rollOverTodayIfNeeded()
         _todayPicks.value = loadTodayPicks()
-        _todayPickDay.value = prefs.getString(KEY_TODAY_PICK_DAY, "") ?: today
-        _rewardedTaskIds.value = prefs.getStringSet(KEY_REWARDED_TASKS, emptySet()) ?: emptySet()
-        _focusTaskId.value = prefs.getString(KEY_FOCUS_TASK, null)
-        _focusEndsAtMillis.value = prefs.getLong(KEY_FOCUS_END, 0L)
-        _focusMinutes.value = prefs.getInt(KEY_FOCUS_MINUTES, 0)
+        _todayPickDay.value = safeString(KEY_TODAY_PICK_DAY, "") ?: today
+        _rewardedTaskIds.value = safeStringSet(KEY_REWARDED_TASKS, emptySet()) ?: emptySet()
+        _focusTaskId.value = safeString(KEY_FOCUS_TASK, null)
+        _focusEndsAtMillis.value = safeLong(KEY_FOCUS_END, 0L)
+        _focusMinutes.value = safeInt(KEY_FOCUS_MINUTES, 0)
     }
 
     /** Saves the running focus timer. A null [taskId] clears it. */
@@ -2071,7 +2152,7 @@ class LauncherPreferences private constructor(context: Context) {
     }
 
     private fun loadGroups(): List<AppGroup> {
-        val raw = prefs.getString(KEY_GROUPS, null) ?: return emptyList()
+        val raw = safeString(KEY_GROUPS, null) ?: return emptyList()
         return try {
             val array = JSONArray(raw)
             val list = mutableListOf<AppGroup>()
@@ -2094,7 +2175,7 @@ class LauncherPreferences private constructor(context: Context) {
     }
 
     private fun loadFavorites(): List<String> {
-        val raw = prefs.getString(KEY_FAVORITES, null) ?: return emptyList()
+        val raw = safeString(KEY_FAVORITES, null) ?: return emptyList()
         return try {
             val array = JSONArray(raw)
             val list = mutableListOf<String>()
@@ -2108,7 +2189,7 @@ class LauncherPreferences private constructor(context: Context) {
     }
 
     private fun loadTasks(): List<TaskItem> {
-        val raw = prefs.getString(KEY_TASKS, null)
+        val raw = safeString(KEY_TASKS, null)
         if (raw == null) {
             return emptyList()
         }
@@ -2139,7 +2220,7 @@ class LauncherPreferences private constructor(context: Context) {
     }
 
     private fun loadTodayPicks(): List<String> {
-        val raw = prefs.getString(KEY_TODAY_PICKS, null) ?: return emptyList()
+        val raw = safeString(KEY_TODAY_PICKS, null) ?: return emptyList()
         return try {
             val array = JSONArray(raw)
             val list = mutableListOf<String>()
@@ -2154,7 +2235,7 @@ class LauncherPreferences private constructor(context: Context) {
     }
 
     private fun loadMovieHistory(): List<MovieReward> {
-        val raw = prefs.getString(KEY_MOVIE_HISTORY, null) ?: return emptyList()
+        val raw = safeString(KEY_MOVIE_HISTORY, null) ?: return emptyList()
         return try {
             val array = JSONArray(raw)
             val list = mutableListOf<MovieReward>()
@@ -2175,7 +2256,7 @@ class LauncherPreferences private constructor(context: Context) {
     }
 
     private fun loadGoals(): List<GoalItem> {
-        val raw = prefs.getString(KEY_GOALS, null) ?: return emptyList()
+        val raw = safeString(KEY_GOALS, null) ?: return emptyList()
         return try {
             val array = JSONArray(raw)
             val list = mutableListOf<GoalItem>()
@@ -2208,7 +2289,7 @@ class LauncherPreferences private constructor(context: Context) {
     }
 
     private fun loadAlerts(): List<AlertItem> {
-        val raw = prefs.getString(KEY_ALERTS, null)
+        val raw = safeString(KEY_ALERTS, null)
         if (raw == null) {
             return emptyList()
         }
@@ -2485,6 +2566,7 @@ class LauncherPreferences private constructor(context: Context) {
         put("name", topic.name)
         topic.deadlineMillis?.let { put("deadlineMillis", it) }
         topic.alertMillis?.let { put("alertMillis", it) }
+        put("studiedMinutes", topic.studiedMinutes.coerceAtLeast(0))
         val classes = JSONArray()
         for (clazz in topic.classes) classes.put(studyClassToJson(clazz))
         put("classes", classes)
@@ -2497,10 +2579,11 @@ class LauncherPreferences private constructor(context: Context) {
         clazz.deadlineMillis?.let { put("deadlineMillis", it) }
         clazz.alertMillis?.let { put("alertMillis", it) }
         clazz.completedAtMillis?.let { put("completedAtMillis", it) }
+        put("studiedMinutes", clazz.studiedMinutes.coerceAtLeast(0))
     }
 
     private fun loadStudyCourses(): List<StudyCourse> {
-        val raw = prefs.getString(KEY_STUDY_DATA, null) ?: return emptyList()
+        val raw = safeString(KEY_STUDY_DATA, null) ?: return emptyList()
         return try {
             val array = JSONArray(raw)
             val list = mutableListOf<StudyCourse>()
@@ -2542,7 +2625,8 @@ class LauncherPreferences private constructor(context: Context) {
             name = obj.optString("name", "Topic"),
             classes = classes,
             deadlineMillis = if (obj.has("deadlineMillis")) obj.optLong("deadlineMillis") else null,
-            alertMillis = if (obj.has("alertMillis")) obj.optLong("alertMillis") else null
+            alertMillis = if (obj.has("alertMillis")) obj.optLong("alertMillis") else null,
+            studiedMinutes = obj.optInt("studiedMinutes", 0).coerceAtLeast(0)
         )
     }
 
@@ -2552,7 +2636,8 @@ class LauncherPreferences private constructor(context: Context) {
         isCompleted = obj.optBoolean("isCompleted", false),
         deadlineMillis = if (obj.has("deadlineMillis")) obj.optLong("deadlineMillis") else null,
         alertMillis = if (obj.has("alertMillis")) obj.optLong("alertMillis") else null,
-        completedAtMillis = if (obj.has("completedAtMillis")) obj.optLong("completedAtMillis") else null
+        completedAtMillis = if (obj.has("completedAtMillis")) obj.optLong("completedAtMillis") else null,
+        studiedMinutes = obj.optInt("studiedMinutes", 0).coerceAtLeast(0)
     )
 
     fun renameStudyCourse(courseId: String, name: String) {
@@ -2732,7 +2817,7 @@ class LauncherPreferences private constructor(context: Context) {
     }
 
     private fun loadTimeTable(): TimeTableSettings {
-        val raw = prefs.getString(KEY_TIMETABLE, null) ?: return TimeTableSettings()
+        val raw = safeString(KEY_TIMETABLE, null) ?: return TimeTableSettings()
         return try {
             val obj = JSONObject(raw)
             val ssObj = obj.optJSONObject("subjectSettings")
@@ -2829,7 +2914,7 @@ class LauncherPreferences private constructor(context: Context) {
     }
 
     private fun loadFlashcardBank(): List<FlashcardItem> {
-        val raw = prefs.getString(KEY_FLASHCARD_BANK, null) ?: return emptyList()
+        val raw = safeString(KEY_FLASHCARD_BANK, null) ?: return emptyList()
         return try {
             val arr = JSONArray(raw)
             val list = mutableListOf<FlashcardItem>()
@@ -2853,7 +2938,7 @@ class LauncherPreferences private constructor(context: Context) {
     }
 
     private fun loadPopupSettings(): StudyPopupSettings {
-        val raw = prefs.getString(KEY_POPUP_SETTINGS, null) ?: return StudyPopupSettings()
+        val raw = safeString(KEY_POPUP_SETTINGS, null) ?: return StudyPopupSettings()
         return try {
             val o = JSONObject(raw)
             val decksArr = o.optJSONArray("disabledDecks") ?: JSONArray()
@@ -2942,20 +3027,35 @@ class LauncherPreferences private constructor(context: Context) {
     // Backup & Restore (whole-app export / import)
     // ---------------------------------------------------------------------
 
+    /** Metadata shown before a whole-backup restore is confirmed. */
+    data class BackupInfo(
+        val formatVersion: Int?,
+        val exportedAtMillis: Long?
+    )
+
+    private enum class BackupPrefType { BOOLEAN, INT, LONG, FLOAT, STRING, STRING_SET }
+
+    private data class ValidatedBackup(
+        val info: BackupInfo,
+        val values: Map<String, Any>
+    )
+
     /**
-     * Serialises every stored preference (settings + alerts + tasks + study data ...).
+     * Serialises stored preferences for a whole-app backup.
      *
-     * Format v2: the App-use/limits keys and the old screen-time flag are gone, the
-     * notes data now lives under [KEY_ALERTS] and every alert may carry a reminder.
+     * Secret material (vault/App Lock PIN hashes and any legacy plaintext
+     * vault PIN) is deliberately excluded. A restore preserves the current
+     * device's secrets instead of importing secrets from a file.
      */
     fun exportAllData(): String {
         val data = JSONObject()
         for ((key, value) in prefs.all) {
+            if (key in SECRET_KEYS) continue
             when (value) {
                 is Boolean, is Int, is Long, is Float, is String -> data.put(key, value)
                 is Set<*> -> {
                     val array = JSONArray()
-                    value.forEach { array.put(it) }
+                    value.filterIsInstance<String>().forEach { array.put(it) }
                     data.put(key, array)
                 }
                 else -> Unit
@@ -2969,165 +3069,296 @@ class LauncherPreferences private constructor(context: Context) {
         return root.toString(2)
     }
 
-    /** Restores a backup produced by [exportAllData]. Returns true on success. */
-    fun importAllData(json: String): Boolean {
+    /** Validates a backup and returns its metadata, without changing anything. */
+    fun inspectBackup(json: String): BackupInfo? = validateBackup(json)?.info
+
+    private fun validateBackup(json: String): ValidatedBackup? {
         return try {
             val root = JSONObject(json)
-            val data = root.optJSONObject("prefs") ?: return false
-            // v1.42.0: device state and one-time 2027 flags are not backup
-            // data — a restore must not resurrect a running timer, re-apply
-            // the hero wallpaper, or re-show the greeting/notification.
-            val preserved = DEVICE_STATE_KEYS.mapNotNull { key ->
-                if (prefs.contains(key)) key to prefs.all[key] else null
+            if (root.has("app")) {
+                val app = root.opt("app")
+                if (app !is String || app != "SP Launcher") return null
             }
-            val editor = prefs.edit().clear()
+            val formatVersion: Int? = if (root.has("formatVersion")) {
+                val raw = root.opt("formatVersion")
+                val parsed = integralNumber(raw) ?: return null
+                if (parsed !in 1L..3L) return null
+                parsed.toInt()
+            } else {
+                null
+            }
+            val exportedAt: Long? = if (root.has("exportedAt")) {
+                integralNumber(root.opt("exportedAt"))?.takeIf { it > 0L }
+            } else {
+                null
+            }
+            val data = root.optJSONObject("prefs") ?: return null
+            val values = linkedMapOf<String, Any>()
+            var recognizedRestoreKeys = 0
             val keys = data.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
-                // The Now/Next strip left in v1.18.0: never restore its dead toggle.
-                if (key == LEGACY_NOW_NEXT_KEY) continue
-                // v1.42.0: device state / one-time flags never come from a backup.
-                if (key in DEVICE_STATE_KEYS) continue
-                // v1.33.0: removed-feature keys (bot/AI/notification texts/
-                // banners/countdowns/suggestion) are never restored.
-                if (key in REMOVED_FEATURE_KEYS) continue
-                // v1.37.0 (§30): fixed themes are gone. An old backup's
-                // theme key / auto-theme settings are skipped, never
-                // restored — the backup's wallpaper (restored below)
-                // simply becomes the colours, so an old backup settles
-                // in instead of crashing or reviving a dead palette.
-                if (key == KEY_THEME || key == KEY_AUTO_THEME ||
-                    key == KEY_AUTO_THEME_LAST
-                ) continue
-                when (val value = data.get(key)) {
-                    is Boolean -> editor.putBoolean(key, value)
-                    is Int -> editor.putInt(key, value)
-                    is Long -> editor.putLong(key, value)
-                    is Double -> editor.putFloat(key, value.toFloat())
-                    is String -> editor.putString(key, value)
-                    is JSONArray -> {
-                        val set = mutableSetOf<String>()
-                        for (i in 0 until value.length()) set.add(value.getString(i))
-                        editor.putStringSet(key, set)
-                    }
-                    else -> Unit
+                val raw = data.opt(key)
+                if (raw == null || raw == JSONObject.NULL) return null
+
+                // Secrets and device state are never taken from a backup.
+                // Removed/legacy keys are recognized for compatibility but
+                // are not restored; migrations handle any live conversion.
+                if (key in SECRET_KEYS || key in DEVICE_STATE_KEYS ||
+                    key in REMOVED_FEATURE_KEYS || key == LEGACY_NOW_NEXT_KEY ||
+                    key == KEY_THEME || key == KEY_AUTO_THEME || key == KEY_AUTO_THEME_LAST
+                ) {
+                    val expected = backupPrefType(key)
+                    if (expected != null && !isValidBackupValue(key, raw, expected)) return null
+                    continue
                 }
+
+                val expected = backupPrefType(key) ?: continue // unknown future key: ignore safely
+                if (!isValidBackupValue(key, raw, expected)) return null
+                values[key] = convertBackupValue(raw, expected)
+                recognizedRestoreKeys++
             }
-            // v1.42.0: put the preserved device state back over whatever
-            // the backup carried for those keys.
-            for ((key, value) in preserved) {
-                when (value) {
-                    is Boolean -> editor.putBoolean(key, value)
-                    is Int -> editor.putInt(key, value)
-                    is Long -> editor.putLong(key, value)
-                    is String -> editor.putString(key, value)
-                    else -> Unit
-                }
+            if (recognizedRestoreKeys == 0) return null
+            ValidatedBackup(BackupInfo(formatVersion, exportedAt), values)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun integralNumber(raw: Any?): Long? = when (raw) {
+        is Int -> raw.toLong()
+        is Long -> raw
+        is Double -> if (raw.isFinite() && raw % 1.0 == 0.0 &&
+            raw >= Long.MIN_VALUE.toDouble() && raw <= Long.MAX_VALUE.toDouble()
+        ) raw.toLong() else null
+        else -> null
+    }
+
+    private fun isValidBackupValue(key: String, raw: Any, type: BackupPrefType): Boolean =
+        when (type) {
+            BackupPrefType.BOOLEAN -> raw is Boolean
+            BackupPrefType.INT -> integralNumber(raw)?.let {
+                it in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()
+            } == true
+            BackupPrefType.LONG -> integralNumber(raw) != null
+            BackupPrefType.FLOAT -> when (raw) {
+                is Int, is Long -> true
+                is Double -> raw.isFinite()
+                else -> false
             }
-            editor.apply()
-            // v1.29.0: a restore re-inserts the deleted banner/countdown/
-            // suggestion keys verbatim, so the migration runs forced here
-            // even if it already ran once on this install.
-            applyMigrationV129(force = true)
-            // v1.33.0: a restore re-inserts the deleted bot/AI/notification-
-            // text keys too — purge them as well (the denylist above already
-            // skipped them; this also prunes removed apps from Favorites).
-            applyMigrationV133(force = true)
-            // v1.34.1: a restore re-inserts the deleted CSS wallpaper keys
-            // too — purge them as well.
-            applyMigrationV134(force = true)
-            // v1.34.2: a restore re-inserts a "preset:<id>" wallpaper
-            // selection too — clear it to None (the pre-sets are gone).
-            applyMigrationV1342(force = true)
-            // v1.37.0: fixed-theme keys from an old backup were skipped
-            // above; this also purges any that slipped in another way.
-            applyMigrationV137(force = true)
-            applyMigrationV138(force = true)
-            reloadAll()
+            BackupPrefType.STRING -> raw is String && isValidJsonStringPref(key, raw)
+            BackupPrefType.STRING_SET -> raw is JSONArray &&
+                (0 until raw.length()).all { raw.opt(it) is String }
+        }
+
+    private fun convertBackupValue(raw: Any, type: BackupPrefType): Any = when (type) {
+        BackupPrefType.BOOLEAN -> raw as Boolean
+        BackupPrefType.INT -> integralNumber(raw)!!.toInt()
+        BackupPrefType.LONG -> integralNumber(raw)!!
+        BackupPrefType.FLOAT -> when (raw) {
+            is Int -> raw.toFloat()
+            is Long -> raw.toFloat()
+            else -> (raw as Double).toFloat()
+        }
+        BackupPrefType.STRING -> raw as String
+        BackupPrefType.STRING_SET -> {
+            val array = raw as JSONArray
+            (0 until array.length()).map { array.getString(it) }.toSet()
+        }
+    }
+
+    private fun isValidJsonStringPref(key: String, value: String): Boolean {
+        if (value.isBlank()) return true
+        return try {
+            when (key) {
+                in JSON_ARRAY_STRING_KEYS -> JSONArray(value)
+                in JSON_OBJECT_STRING_KEYS -> JSONObject(value)
+                else -> return true
+            }
             true
         } catch (_: Exception) {
             false
         }
     }
 
+    private fun backupPrefType(key: String): BackupPrefType? {
+        if (key.startsWith("alert_last_")) return BackupPrefType.LONG
+        return when (key) {
+            in BOOLEAN_BACKUP_KEYS -> BackupPrefType.BOOLEAN
+            in INT_BACKUP_KEYS -> BackupPrefType.INT
+            in LONG_BACKUP_KEYS -> BackupPrefType.LONG
+            in STRING_SET_BACKUP_KEYS -> BackupPrefType.STRING_SET
+            in STRING_BACKUP_KEYS -> BackupPrefType.STRING
+            else -> null
+        }
+    }
+
+    private fun snapshotPrefs(): Map<String, Any?> = prefs.all.mapValues { (_, value) ->
+        if (value is Set<*>) value.filterIsInstance<String>().toSet() else value
+    }
+
+    private fun writePrefsSnapshot(snapshot: Map<String, Any?>): Boolean {
+        val editor = prefs.edit().clear()
+        for ((key, value) in snapshot) {
+            when (value) {
+                is Boolean -> editor.putBoolean(key, value)
+                is Int -> editor.putInt(key, value)
+                is Long -> editor.putLong(key, value)
+                is Float -> editor.putFloat(key, value)
+                is String -> editor.putString(key, value)
+                is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
+                else -> Unit
+            }
+        }
+        return editor.commit()
+    }
+
+    /**
+     * Restores a backup produced by [exportAllData].
+     *
+     * The file is fully validated before anything is cleared. Current
+     * device state and PIN secrets are preserved. If migration/reload
+     * fails after applying, the pre-restore snapshot is written back.
+     */
+    fun importAllData(json: String): Boolean {
+        val validated = validateBackup(json) ?: return false
+        val snapshot = snapshotPrefs()
+        val preserved = (DEVICE_STATE_KEYS + SECRET_KEYS).mapNotNull { key ->
+            if (prefs.contains(key)) key to prefs.all[key] else null
+        }.toMap()
+
+        return try {
+            val editor = prefs.edit().clear()
+            for ((key, value) in validated.values) {
+                when (value) {
+                    is Boolean -> editor.putBoolean(key, value)
+                    is Int -> editor.putInt(key, value)
+                    is Long -> editor.putLong(key, value)
+                    is Float -> editor.putFloat(key, value)
+                    is String -> editor.putString(key, value)
+                    is Set<*> -> editor.putStringSet(
+                        key,
+                        value.filterIsInstance<String>().toSet()
+                    )
+                    else -> Unit
+                }
+            }
+            for ((key, value) in preserved) {
+                when (value) {
+                    is Boolean -> editor.putBoolean(key, value)
+                    is Int -> editor.putInt(key, value)
+                    is Long -> editor.putLong(key, value)
+                    is Float -> editor.putFloat(key, value)
+                    is String -> editor.putString(key, value)
+                    is Set<*> -> editor.putStringSet(
+                        key,
+                        value.filterIsInstance<String>().toSet()
+                    )
+                    else -> Unit
+                }
+            }
+            if (!editor.commit()) throw IllegalStateException("Restore commit failed")
+
+            applyMigrationV129(force = true)
+            applyMigrationV133(force = true)
+            applyMigrationV134(force = true)
+            applyMigrationV1342(force = true)
+            applyMigrationV137(force = true)
+            applyMigrationV138(force = true)
+            migrateVaultPinIfNeeded()
+            reloadAll()
+            true
+        } catch (_: Exception) {
+            try {
+                writePrefsSnapshot(snapshot)
+                reloadAll()
+            } catch (_: Exception) {
+                // Defensive reads in reloadAll should prevent a crash loop;
+                // the snapshot write above is the rollback attempt.
+            }
+            false
+        }
+    }
+
     /** Re-reads every preference into its StateFlow after a bulk import. */
     private fun reloadAll() {
-        _isNightMode.value = prefs.getBoolean(KEY_NIGHT_MODE, false)
-        _autoNightMode.value = prefs.getBoolean(KEY_AUTO_NIGHT, false)
-        _nightStartMinutes.value = prefs.getInt(KEY_NIGHT_START, 19 * 60)
-        _nightEndMinutes.value = prefs.getInt(KEY_NIGHT_END, 7 * 60)
-        _hiddenApps.value = prefs.getStringSet(KEY_HIDDEN_APPS, emptySet()) ?: emptySet()
-        _vaultPin.value = prefs.getString(KEY_VAULT_PIN, "1234") ?: "1234"
-        _appLockPinHash.value = prefs.getString(KEY_APP_LOCK_PIN_HASH, "") ?: ""
-        _lockedApps.value = prefs.getStringSet(KEY_LOCKED_APPS, emptySet()) ?: emptySet()
+        _isNightMode.value = safeBoolean(KEY_NIGHT_MODE, false)
+        _autoNightMode.value = safeBoolean(KEY_AUTO_NIGHT, false)
+        _nightStartMinutes.value = safeInt(KEY_NIGHT_START, 19 * 60)
+        _nightEndMinutes.value = safeInt(KEY_NIGHT_END, 7 * 60)
+        _hiddenApps.value = safeStringSet(KEY_HIDDEN_APPS, emptySet()) ?: emptySet()
+        _vaultPinHash.value = safeString(KEY_VAULT_PIN_HASH, "") ?: ""
+        _appLockPinHash.value = safeString(KEY_APP_LOCK_PIN_HASH, "") ?: ""
+        _lockedApps.value = safeStringSet(KEY_LOCKED_APPS, emptySet()) ?: emptySet()
         // v1.36.0: locked Launcher apps, custom tabs and Low Battery Mode
         // all travel in a backup like every other preference.
         _lockedLauncherApps.value =
-            prefs.getStringSet(KEY_LOCKED_LAUNCHER_APPS, emptySet()) ?: emptySet()
+            safeStringSet(KEY_LOCKED_LAUNCHER_APPS, emptySet()) ?: emptySet()
         _customTabs.value = loadCustomTabs()
         _customTabAssignments.value = loadCustomTabAssignments()
         _lowBatteryBatteryTrigger.value =
-            prefs.getBoolean(KEY_LOW_BATTERY_BATTERY_TRIGGER, true)
+            safeBoolean(KEY_LOW_BATTERY_BATTERY_TRIGGER, true)
         _lowBatteryTimerTrigger.value =
-            prefs.getBoolean(KEY_LOW_BATTERY_TIMER_TRIGGER, true)
-        _systemAlertsEnabled.value = prefs.getBoolean(KEY_SYSTEM_ALERTS, true)
-        _systemWidgets.value = prefs.getString(KEY_SYSTEM_WIDGETS, "[]") ?: "[]"
-        _lowBatteryPercent.value = prefs.getInt(KEY_LOW_BATTERY_PERCENT, 30)
-        _lowBatteryStartMinutes.value = prefs.getInt(KEY_LOW_BATTERY_START, 22 * 60)
-        _lowBatteryEndMinutes.value = prefs.getInt(KEY_LOW_BATTERY_END, 5 * 60)
-        _lowBatteryActive.value = prefs.getBoolean(KEY_LOW_BATTERY_ACTIVE, false)
-        _lowBatteryManual.value = prefs.getBoolean(KEY_LOW_BATTERY_MANUAL, false)
-        _lowBatteryManualOff.value = prefs.getBoolean(KEY_LOW_BATTERY_MANUAL_OFF, false)
-        _diwaliAnimations.value = prefs.getBoolean(KEY_ANIMATIONS_DIWALI, false)
-        _autoBackupEnabled.value = prefs.getBoolean(KEY_AUTO_BACKUP, false)
-        _backupFolderUri.value = prefs.getString(KEY_BACKUP_URI, null)
-        _lastBackupMillis.value = prefs.getLong(KEY_LAST_BACKUP, 0L)
+            safeBoolean(KEY_LOW_BATTERY_TIMER_TRIGGER, true)
+        _systemAlertsEnabled.value = safeBoolean(KEY_SYSTEM_ALERTS, true)
+        _systemWidgets.value = safeString(KEY_SYSTEM_WIDGETS, "[]") ?: "[]"
+        _lowBatteryPercent.value = safeInt(KEY_LOW_BATTERY_PERCENT, 30)
+        _lowBatteryStartMinutes.value = safeInt(KEY_LOW_BATTERY_START, 22 * 60)
+        _lowBatteryEndMinutes.value = safeInt(KEY_LOW_BATTERY_END, 5 * 60)
+        _lowBatteryActive.value = safeBoolean(KEY_LOW_BATTERY_ACTIVE, false)
+        _lowBatteryManual.value = safeBoolean(KEY_LOW_BATTERY_MANUAL, false)
+        _lowBatteryManualOff.value = safeBoolean(KEY_LOW_BATTERY_MANUAL_OFF, false)
+        _diwaliAnimations.value = safeBoolean(KEY_ANIMATIONS_DIWALI, false)
+        _autoBackupEnabled.value = safeBoolean(KEY_AUTO_BACKUP, false)
+        _backupFolderUri.value = safeString(KEY_BACKUP_URI, null)
+        _lastBackupMillis.value = safeLong(KEY_LAST_BACKUP, 0L)
         _favorites.value = loadFavorites()
+        _favoritesSeeded.value = safeBoolean(KEY_FAVORITES_SEEDED, _favorites.value.isNotEmpty())
         _favoritesRows.value = loadFavoritesRows()
         _groups.value = loadGroups()
-        _showTime.value = prefs.getBoolean(KEY_SHOW_TIME, true)
-        _searchContacts.value = prefs.getBoolean(KEY_SEARCH_CONTACTS, true)
-        _searchFiles.value = prefs.getBoolean(KEY_SEARCH_FILES, true)
-        _searchCalc.value = prefs.getBoolean(KEY_SEARCH_CALC, true)
-        _searchWeb.value = prefs.getBoolean(KEY_SEARCH_WEB, true)
-        _searchVoice.value = prefs.getBoolean(KEY_SEARCH_VOICE, true)
-        _searchHomeBar.value = prefs.getBoolean(KEY_SEARCH_HOME_BAR, true)
-        _showDate.value = prefs.getBoolean(KEY_SHOW_DATE, true)
-        _dateOpensSystem.value = prefs.getBoolean(KEY_DATE_OPENS_SYSTEM, false)
-        _showAlerts.value = prefs.getBoolean(KEY_SHOW_ALERTS, true)
-        _showTasks.value = prefs.getBoolean(KEY_SHOW_TASKS, true)
-        _showStudyDue.value = prefs.getBoolean(KEY_SHOW_STUDY_DUE, true)
-        _showGoalsWidget.value = prefs.getBoolean(KEY_SHOW_GOALS, true)
-        _lastShownVersionCode.value = prefs.getInt(KEY_LAST_SHOWN_VERSION, 0)
+        _showTime.value = safeBoolean(KEY_SHOW_TIME, true)
+        _searchContacts.value = safeBoolean(KEY_SEARCH_CONTACTS, true)
+        _searchFiles.value = safeBoolean(KEY_SEARCH_FILES, true)
+        _searchCalc.value = safeBoolean(KEY_SEARCH_CALC, true)
+        _searchWeb.value = safeBoolean(KEY_SEARCH_WEB, true)
+        _searchVoice.value = safeBoolean(KEY_SEARCH_VOICE, true)
+        _searchHomeBar.value = safeBoolean(KEY_SEARCH_HOME_BAR, true)
+        _showDate.value = safeBoolean(KEY_SHOW_DATE, true)
+        _dateOpensSystem.value = safeBoolean(KEY_DATE_OPENS_SYSTEM, false)
+        _showAlerts.value = safeBoolean(KEY_SHOW_ALERTS, true)
+        _showTasks.value = safeBoolean(KEY_SHOW_TASKS, true)
+        _showStudyDue.value = safeBoolean(KEY_SHOW_STUDY_DUE, true)
+        _showGoalsWidget.value = safeBoolean(KEY_SHOW_GOALS, true)
+        _lastShownVersionCode.value = safeInt(KEY_LAST_SHOWN_VERSION, 0)
         _goals.value = loadGoals()
         _clearedCalendarEvents.value =
-            prefs.getStringSet(KEY_CLEARED_CALENDAR, emptySet()) ?: emptySet()
+            safeStringSet(KEY_CLEARED_CALENDAR, emptySet()) ?: emptySet()
         _alerts.value = loadAlerts()
         _tasks.value = loadTasks()
         // Aaj ka Task (v1.19.4) travels in a backup like everything else.
         _todayPicks.value = loadTodayPicks()
-        _todayPickDay.value = prefs.getString(KEY_TODAY_PICK_DAY, "") ?: ""
-        _streakCount.value = prefs.getInt(KEY_STREAK_COUNT, 0)
-        _streakBest.value = prefs.getInt(KEY_STREAK_BEST, 0)
-        _streakLastDay.value = prefs.getString(KEY_STREAK_LAST_DAY, "") ?: ""
-        _rewardedTaskIds.value = prefs.getStringSet(KEY_REWARDED_TASKS, emptySet()) ?: emptySet()
+        _todayPickDay.value = safeString(KEY_TODAY_PICK_DAY, "") ?: ""
+        _streakCount.value = safeInt(KEY_STREAK_COUNT, 0)
+        _streakBest.value = safeInt(KEY_STREAK_BEST, 0)
+        _streakLastDay.value = safeString(KEY_STREAK_LAST_DAY, "") ?: ""
+        _rewardedTaskIds.value = safeStringSet(KEY_REWARDED_TASKS, emptySet()) ?: emptySet()
         _movieHistory.value = loadMovieHistory()
-        _focusTaskId.value = prefs.getString(KEY_FOCUS_TASK, null)
-        _focusEndsAtMillis.value = prefs.getLong(KEY_FOCUS_END, 0L)
-        _focusMinutes.value = prefs.getInt(KEY_FOCUS_MINUTES, 0)
+        _focusTaskId.value = safeString(KEY_FOCUS_TASK, null)
+        _focusEndsAtMillis.value = safeLong(KEY_FOCUS_END, 0L)
+        _focusMinutes.value = safeInt(KEY_FOCUS_MINUTES, 0)
         // v1.29.0: countdowns and banners are gone — their data migrates
         // to Alerts in applyMigrationV129().
         // v1.33.0: Auto Reply/AI Chats/Notification Texts are gone — their
         // data is purged by applyMigrationV133(), nothing to reload.
         // v1.34.1: CSS wallpapers are gone — their data is purged by
         // applyMigrationV134(), nothing to reload.
-        _cleanupNote.value = prefs.getString(KEY_CLEANUP_NOTE, "") ?: ""
+        _cleanupNote.value = safeString(KEY_CLEANUP_NOTE, "") ?: ""
         // v1.34.0: the image wallpaper selection travels in a backup too.
         _imageWallpaperSelection.value =
-            prefs.getString(KEY_IMAGE_WALLPAPER_SELECTION, "") ?: ""
+            safeString(KEY_IMAGE_WALLPAPER_SELECTION, "") ?: ""
         // v1.34.1: downloaded website wallpapers + auto wallpaper mode too.
         _downloadedWallpapers.value = loadDownloadedWallpapers()
-        _autoWallpaperMode.value = prefs.getString(KEY_AUTO_WALLPAPER_MODE, "off") ?: "off"
+        _autoWallpaperMode.value = safeString(KEY_AUTO_WALLPAPER_MODE, "off") ?: "off"
         _studyCourses.value = loadStudyCourses()
         _timeTable.value = loadTimeTable()
         _flashcardBank.value = loadFlashcardBank()
@@ -3142,13 +3373,13 @@ class LauncherPreferences private constructor(context: Context) {
         _focusPresets.value = loadFocusPresets()
         _focusSessions.value = loadFocusSessions()
         _activeFocusSession.value = loadActiveFocusSession()
-        _hourglassOn.value = prefs.getBoolean(KEY_HOURGLASS_ON, false)
-        _hourglassLarge.value = prefs.getBoolean(KEY_HOURGLASS_LARGE, false)
-        _hourglassShowTime.value = prefs.getBoolean(KEY_HOURGLASS_SHOW_TIME, true)
-        _focusClockStyle.value = prefs.getString(KEY_FOCUS_CLOCK_STYLE, "hourglass") ?: "hourglass"
-        _hero2027Applied.value = prefs.getBoolean(KEY_HERO_2027_APPLIED, false)
-        _greeting2027Shown.value = prefs.getBoolean(KEY_GREETING_2027_SHOWN, false)
-        _cyber2027Notified.value = prefs.getBoolean(KEY_CYBER_2027_NOTIFIED, false)
+        _hourglassOn.value = safeBoolean(KEY_HOURGLASS_ON, false)
+        _hourglassLarge.value = safeBoolean(KEY_HOURGLASS_LARGE, false)
+        _hourglassShowTime.value = safeBoolean(KEY_HOURGLASS_SHOW_TIME, true)
+        _focusClockStyle.value = safeString(KEY_FOCUS_CLOCK_STYLE, "hourglass") ?: "hourglass"
+        _hero2027Applied.value = safeBoolean(KEY_HERO_2027_APPLIED, false)
+        _greeting2027Shown.value = safeBoolean(KEY_GREETING_2027_SHOWN, false)
+        _cyber2027Notified.value = safeBoolean(KEY_CYBER_2027_NOTIFIED, false)
         // v1.28.0: the native Recharge / Expense data travels in a backup too.
         // (Smart App Suggestion left in v1.29.0 — nothing to reload.)
         _rechargeMembers.value = loadRechargeMembers()
@@ -3184,6 +3415,8 @@ class LauncherPreferences private constructor(context: Context) {
         private const val KEY_NIGHT_END = "night_end_minutes"
         private const val KEY_HIDDEN_APPS = "hidden_apps"
         private const val KEY_VAULT_PIN = "vault_pin"
+        private const val KEY_VAULT_PIN_HASH = "vault_pin_hash_v144"
+        private const val DEFAULT_VAULT_PIN = "1234"
         private const val KEY_APP_LOCK_PIN_HASH = "app_lock_pin_hash"
         private const val KEY_LOCKED_APPS = "locked_apps"
         // v1.36.0: App Lock for the Launcher's own apps (locked keys),
@@ -3215,6 +3448,7 @@ class LauncherPreferences private constructor(context: Context) {
         // v1.26.0: favorites bar expanded (2 rows) or collapsed (1 row).
         private const val KEY_FAVORITES_EXPANDED = "favorites_expanded_v126"
         private const val KEY_FAVORITES_ROWS = "favorites_rows_v141"
+        private const val KEY_FAVORITES_SEEDED = "favorites_seeded_v144"
         private const val KEY_SHOW_TIME = "show_time"
         private const val KEY_SEARCH_CONTACTS = "search_contacts"
         private const val KEY_SEARCH_FILES = "search_files"
@@ -3278,6 +3512,91 @@ class LauncherPreferences private constructor(context: Context) {
             KEY_ACTIVE_FOCUS_SESSION, KEY_HOURGLASS_ON, KEY_HOURGLASS_X,
             KEY_HOURGLASS_Y, KEY_HERO_2027_APPLIED, KEY_GREETING_2027_SHOWN,
             KEY_CYBER_2027_NOTIFIED
+        )
+
+        /** Secret material: never exported and never restored from a file. */
+        private val SECRET_KEYS = setOf(
+            KEY_VAULT_PIN, KEY_VAULT_PIN_HASH, KEY_APP_LOCK_PIN_HASH
+        )
+
+        private val BOOLEAN_BACKUP_KEYS = setOf(
+            KEY_NIGHT_MODE, KEY_AUTO_NIGHT, KEY_LOW_BATTERY_AUTO_START,
+            KEY_LOW_BATTERY_BATTERY_TRIGGER, KEY_LOW_BATTERY_TIMER_TRIGGER,
+            KEY_SYSTEM_ALERTS, KEY_LOW_BATTERY_ACTIVE, KEY_LOW_BATTERY_MANUAL,
+            KEY_LOW_BATTERY_MANUAL_OFF, KEY_ANIMATIONS_DIWALI,
+            KEY_DATE_OPENS_SYSTEM, KEY_AUTO_BACKUP, KEY_FAVORITES_EXPANDED,
+            KEY_FAVORITES_SEEDED, KEY_SHOW_TIME, KEY_SEARCH_CONTACTS,
+            KEY_SEARCH_FILES, KEY_SEARCH_CALC, KEY_SEARCH_WEB, KEY_SEARCH_VOICE,
+            KEY_SEARCH_HOME_BAR, KEY_SHOW_DATE, KEY_SHOW_ALERTS, KEY_SHOW_TASKS,
+            KEY_SHOW_STUDY_DUE, KEY_SHOW_GOALS, KEY_HOURGLASS_ON,
+            KEY_HOURGLASS_LARGE, KEY_HOURGLASS_SHOW_TIME, KEY_HERO_2027_APPLIED,
+            KEY_GREETING_2027_SHOWN, KEY_CYBER_2027_NOTIFIED,
+            KEY_MIGRATION_V129, KEY_MIGRATION_V133, KEY_MIGRATION_V134,
+            KEY_MIGRATION_V137, KEY_MIGRATION_V138, KEY_MIGRATION_V1342,
+            KEY_WEBAPP_MIGRATION_DONE, KEY_WIDGET_DEFAULTS_V128,
+            "ai_banner_notify", "suggestions_enabled_v128", "ai_enabled", "ai_memory_migrated_v131",
+            LEGACY_NOW_NEXT_KEY
+        )
+
+        private val INT_BACKUP_KEYS = setOf(
+            KEY_NIGHT_START, KEY_NIGHT_END, KEY_LOW_BATTERY_PERCENT,
+            KEY_LOW_BATTERY_START, KEY_LOW_BATTERY_END, KEY_FAVORITES_ROWS,
+            KEY_LAST_SHOWN_VERSION, KEY_STREAK_COUNT, KEY_STREAK_BEST,
+            KEY_FOCUS_MINUTES, KEY_HOURGLASS_X, KEY_HOURGLASS_Y
+        )
+
+        private val LONG_BACKUP_KEYS = setOf(
+            KEY_LAST_BACKUP, KEY_FOCUS_END, KEY_AUTO_WALLPAPER_LAST,
+            KEY_AUTO_THEME_LAST
+        )
+
+        private val STRING_SET_BACKUP_KEYS = setOf(
+            KEY_HIDDEN_APPS, KEY_LOCKED_APPS, KEY_LOCKED_LAUNCHER_APPS,
+            KEY_CLEARED_CALENDAR, KEY_REWARDED_TASKS
+        )
+
+        private val STRING_BACKUP_KEYS = setOf(
+            KEY_VAULT_PIN, KEY_VAULT_PIN_HASH, KEY_APP_LOCK_PIN_HASH,
+            KEY_CUSTOM_TABS, KEY_CUSTOM_TAB_ASSIGNMENTS, KEY_SYSTEM_WIDGETS,
+            KEY_UPDATE_NOTIFIED, KEY_LOW_BATTERY_SNAPSHOT, KEY_BACKUP_URI,
+            KEY_FAVORITES, KEY_ALERTS, KEY_TASKS, KEY_STUDY_DATA, KEY_THEME,
+            KEY_TODAY_PICKS, KEY_TODAY_PICK_DAY, KEY_STREAK_LAST_DAY,
+            KEY_MOVIE_HISTORY, KEY_FOCUS_TASK, KEY_WIDGET_VIS,
+            KEY_FOCUS_PRESETS, KEY_FOCUS_SESSIONS, KEY_ACTIVE_FOCUS_SESSION,
+            KEY_FOCUS_CLOCK_STYLE, KEY_CLEANUP_NOTE,
+            KEY_IMAGE_WALLPAPER_SELECTION, KEY_DOWNLOADED_WALLPAPERS,
+            KEY_AUTO_WALLPAPER_MODE, KEY_RECHARGE_MEMBERS, KEY_EXPENSE_STATE,
+            KEY_GOALS, KEY_TIMETABLE, KEY_FLASHCARD_BANK, KEY_POPUP_SETTINGS,
+            KEY_GROUPS, KEY_AUTO_THEME,
+            "countdowns_data", "ai_banners_data", "ai_active_banner_id",
+            "ai_home_banner_ids", "suggestion_mode_v127",
+            "suggestion_windows_v127", "suggestion_launches_v127",
+            "bot_profiles_v123", "bot_states_v123", "bot_memory_v123",
+            "bot_logs_v123", "bot_recent_v124", "bot_pending_v129",
+            "ai_chat_history", "ai_chat_sessions", "ai_active_session_id",
+            "ai_memory", "ai_system_prompt_v131", "ai_api_key", "ai_model",
+            "ai_contents_v125", "notification_texts_v125",
+            "css_wallpapers_v133", "css_wallpaper_selection_v133"
+        )
+
+        private val JSON_ARRAY_STRING_KEYS = setOf(
+            KEY_CUSTOM_TABS, KEY_SYSTEM_WIDGETS, KEY_FAVORITES, KEY_ALERTS,
+            KEY_TASKS, KEY_STUDY_DATA, KEY_TODAY_PICKS, KEY_MOVIE_HISTORY,
+            KEY_FOCUS_PRESETS, KEY_FOCUS_SESSIONS, KEY_DOWNLOADED_WALLPAPERS,
+            KEY_RECHARGE_MEMBERS, KEY_GOALS, KEY_FLASHCARD_BANK, KEY_GROUPS,
+            "countdowns_data", "ai_banners_data", "ai_home_banner_ids",
+            "suggestion_windows_v127", "suggestion_launches_v127",
+            "bot_profiles_v123", "bot_memory_v123", "bot_logs_v123",
+            "bot_recent_v124", "bot_pending_v129", "ai_chat_history",
+            "ai_chat_sessions", "ai_contents_v125", "notification_texts_v125",
+            "css_wallpapers_v133"
+        )
+
+        private val JSON_OBJECT_STRING_KEYS = setOf(
+            KEY_CUSTOM_TAB_ASSIGNMENTS, KEY_LOW_BATTERY_SNAPSHOT,
+            KEY_WIDGET_VIS, KEY_ACTIVE_FOCUS_SESSION, KEY_EXPENSE_STATE,
+            KEY_TIMETABLE, KEY_POPUP_SETTINGS,
+            "bot_states_v123", "ai_memory"
         )
 
         // v1.28.0: the one-time WebView → native migration flag, the

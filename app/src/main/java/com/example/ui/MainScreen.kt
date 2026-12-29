@@ -111,11 +111,6 @@ fun MainScreen(
     val favoriteAppInfos by viewModel.favoriteAppInfos.collectAsState()
     val favoritePackages by viewModel.favorites.collectAsState()
     val groups by viewModel.groups.collectAsState()
-    // v1.26.0: the favorites picker lists installed apps AND the 11
-    // Launcher apps (Settings > Apps), so any of them can be added to the
-    // bar. The drawer itself is untouched — it still lists only installed
-    // apps (drawerApps below).
-    val pickerApps = remember(allApps) { allApps + LauncherApps.appInfos }
     // v1.41.0: favorites bar rows (1, 2 or 3), cycled by the rainbow line.
     val favoritesRows by viewModel.favoritesRows.collectAsState()
 
@@ -185,6 +180,26 @@ fun MainScreen(
     // are needed here so the Favorites pickers never list them.
     // (v1.29.0: Smart App Suggestion row + settings removed.)
     val hiddenApps by viewModel.hiddenApps.collectAsState()
+    // v1.26.0: the favorites picker lists installed apps AND the
+    // Launcher apps (Settings > Apps), so any of them can be added
+    // to the bar. The drawer itself is untouched — it still lists
+    // only installed apps (drawerApps below).
+    // v1.44.0: hidden installed apps are excluded from this one
+    // list, which feeds both the Home favorites bar (via HomeScreen)
+    // and the Favorites screen/group editor — so a hidden app shows
+    // in neither, while its stored slot/group is preserved and
+    // unhiding restores it. Launcher apps are not hidden installed
+    // apps and always stay resolvable, so stored Launcher-app
+    // favorites/groups display and survive group edits. (Before,
+    // the Favorites screen got installed apps only, so Launcher-app
+    // favorites showed as raw "sp-launcher:…" slots and group edits
+    // silently dropped them.)
+    val pickerApps = remember(allApps, hiddenApps) {
+        (allApps + LauncherApps.appInfos).filter { app ->
+            LauncherApps.isLauncherApp(app.packageName) ||
+                (app.id !in hiddenApps && app.packageName !in hiddenApps)
+        }
+    }
     val showRechargeManager by viewModel.showRechargeManager.collectAsState()
     val showExpenseManager by viewModel.showExpenseManager.collectAsState()
     val rechargeMembers by viewModel.rechargeMembers.collectAsState()
@@ -426,6 +441,17 @@ fun MainScreen(
                             onImportLauncherAppData = { key, text ->
                                 viewModel.importLauncherAppData(key, text)
                             },
+                            // v1.44.0: a locked Launcher app's Export /
+                            // Share / Import (and widget toggle) asks
+                            // for the App Lock PIN/fingerprint first.
+                            onRequestLauncherDataAction = { key, label, actionLabel, keepAllowance, action ->
+                                viewModel.requestLauncherDataAction(
+                                    key, label, actionLabel, keepAllowance, action
+                                )
+                            },
+                            onLauncherDataActionCancelled = { key ->
+                                viewModel.cancelLauncherDataAction(key)
+                            },
                             onOpenSystemWidgets = { viewModel.setShowSystemWidgets(true) },
                             systemAlertsEnabled = systemAlertsEnabled,
                             onToggleSystemAlerts = { viewModel.setSystemAlertsEnabled(it) },
@@ -555,13 +581,11 @@ fun MainScreen(
             }
 
             // Fullscreen Favorites (pick apps + groups, drag to reorder)
-            // v1.27.0: hidden apps never appear in the Favorite Apps picker
-            // or in the group picker (both lists come from this one list).
+            // Hidden apps never appear in the Favorite Apps picker or
+            // in the group picker, and Launcher apps do (pickerApps).
             if (showAddFavoritesScreen) {
                 FavoritesScreen(
-                    allApps = allApps.filter {
-                        it.id !in hiddenApps && it.packageName !in hiddenApps
-                    },
+                    allApps = pickerApps,
                     initialFavorites = favoritePackages,
                     groups = groups,
                     onSave = { newFavorites -> viewModel.reorderFavorites(newFavorites) },
@@ -939,6 +963,7 @@ fun MainScreen(
                     ?: allApps.resolveAppIdentity(dialog.packageName)?.label
                     ?: dialog.packageName
             is AppLockDialog.VerifyToOpenLauncherApp -> dialog.label
+            is AppLockDialog.VerifyToRunLauncherDataAction -> dialog.label
             AppLockDialog.ChangePin -> ""
         }
         val setupPackage = (dialog as? AppLockDialog.SetupPin)?.packageName
@@ -952,7 +977,8 @@ fun MainScreen(
             onVerifyPin = { pin -> viewModel.verifyAppLockPin(pin) },
             onSubmitVerify = { pin -> viewModel.submitAppLockPin(pin) },
             onSubmitBiometric = { viewModel.submitAppLockBiometric() },
-            onChangePin = { pin -> viewModel.changeAppLockPin(pin) }
+            onChangePin = { pin -> viewModel.changeAppLockPin(pin) },
+            pinRetryRemainingMs = { viewModel.appLockPinRetryRemainingMs() }
         )
     }
 

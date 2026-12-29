@@ -172,6 +172,20 @@ fun SettingsScreen(
     exportPayload: (String, LauncherExport.Format) -> LauncherExport.Payload? =
         { _, _ -> null },
     onImportLauncherAppData: (String, String) -> String = { _, _ -> "" },
+    // v1.44.0: gate for a locked Launcher app's data actions. The
+    // action runs at once when the app is unlocked; when it is
+    // locked it runs only after App Lock PIN/fingerprint
+    // verification, and not at all if that dialog is dismissed.
+    // [actionLabel] completes "Enter PIN to …".
+    onRequestLauncherDataAction: (
+        key: String,
+        label: String,
+        actionLabel: String,
+        keepAllowance: Boolean,
+        action: () -> Unit
+    ) -> Unit = { _, _, _, _, action -> action() },
+    // The verified action was abandoned (import picker cancelled).
+    onLauncherDataActionCancelled: (String) -> Unit = {},
     // v1.38.0 (§21/§33): system widgets picker, System Alerts toggle,
     // manual GitHub update check.
     onOpenSystemWidgets: () -> Unit = {},
@@ -220,6 +234,10 @@ fun SettingsScreen(
     ) { uri ->
         val key = pendingImportKey
         pendingImportKey = null
+        if (uri == null && key != null) {
+            // Picker cancelled: drop the one-shot allowance.
+            onLauncherDataActionCancelled(key)
+        }
         if (uri != null && key != null) {
             val text = FileIo.readText(context, uri)
             val message = if (text == null) {
@@ -231,26 +249,40 @@ fun SettingsScreen(
         }
     }
 
-    fun startExport(key: String) {
-        val payload = exportPayload(key, LauncherExport.Format.JSON) ?: return
-        pendingExport = payload
-        jsonExport.launch(payload.fileName)
-    }
-
-    fun startShare(key: String, label: String) {
-        val payload = exportPayload(key, LauncherExport.Format.PDF) ?: return
-        val ok = LauncherExport.share(context, payload, "Share $label")
-        if (!ok) {
-            Toast.makeText(context, "Could not share", Toast.LENGTH_SHORT).show()
+    // Export/Share/Import all go through the App Lock gate: for a
+    // locked Launcher app the payload is generated, the share sheet
+    // opened and the import file picker launched only after PIN/
+    // fingerprint verification — never before it.
+    fun startExport(key: String, label: String) {
+        onRequestLauncherDataAction(key, label, "export data from", false) {
+            val payload = exportPayload(key, LauncherExport.Format.JSON)
+            if (payload != null) {
+                pendingExport = payload
+                jsonExport.launch(payload.fileName)
+            }
         }
     }
 
-    fun startImport(key: String) {
-        pendingImportKey = key
-        // */* on purpose: backup files arriving via WhatsApp/Drive
-        // often carry a generic MIME type; the merge validates the
-        // content and refuses anything that is not this app's backup.
-        jsonImport.launch(arrayOf("*/*"))
+    fun startShare(key: String, label: String) {
+        onRequestLauncherDataAction(key, label, "share data from", false) {
+            val payload = exportPayload(key, LauncherExport.Format.PDF)
+            if (payload != null) {
+                val ok = LauncherExport.share(context, payload, "Share $label")
+                if (!ok) {
+                    Toast.makeText(context, "Could not share", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    fun startImport(key: String, label: String) {
+        onRequestLauncherDataAction(key, label, "import data into", true) {
+            pendingImportKey = key
+            // */* on purpose: backup files arriving via WhatsApp/Drive
+            // often carry a generic MIME type; the merge validates the
+            // content and refuses anything that is not this app's backup.
+            jsonImport.launch(arrayOf("*/*"))
+        }
     }
 
     Column(
@@ -933,7 +965,14 @@ fun SettingsScreen(
                     if (hasWidget) {
                         TextButton(
                             onClick = {
-                                onToggleAppWidget(key)
+                                // Showing a locked app's widget would
+                                // put its data on Home, so this goes
+                                // through the same gate as Export.
+                                onRequestLauncherDataAction(
+                                    key, label, "change the widget for", false
+                                ) {
+                                    onToggleAppWidget(key)
+                                }
                                 launcherActionsKey = null
                             },
                             modifier = Modifier.fillMaxWidth()
@@ -969,7 +1008,7 @@ fun SettingsScreen(
                     if (key != "progress") {
                         TextButton(
                             onClick = {
-                                startImport(key)
+                                startImport(key, label)
                                 launcherActionsKey = null
                             },
                             modifier = Modifier.fillMaxWidth()
@@ -983,7 +1022,7 @@ fun SettingsScreen(
                     }
                     TextButton(
                         onClick = {
-                            startExport(key)
+                            startExport(key, label)
                             launcherActionsKey = null
                         },
                         modifier = Modifier.fillMaxWidth()

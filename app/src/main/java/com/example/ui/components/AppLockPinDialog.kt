@@ -12,6 +12,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,6 +25,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import com.example.ui.AppLockDialog
 import com.example.util.AppLock
 import com.example.util.BiometricHelper
@@ -54,14 +56,41 @@ fun AppLockPinDialog(
     onSubmitVerify: (String) -> Boolean,
     /** Fingerprint success for the launch/unlock dialogs: acts without a PIN. */
     onSubmitBiometric: () -> Boolean,
-    onChangePin: (String) -> Unit
+    onChangePin: (String) -> Unit,
+    /**
+     * Milliseconds until the next PIN will be checked (failed-attempt
+     * throttling, held by the ViewModel so dismiss/reopen does not
+     * reset it). 0 = a PIN can be tried now. Fingerprint is never
+     * throttled.
+     */
+    pinRetryRemainingMs: () -> Long = { 0L }
 ) {
-    var first by remember { mutableStateOf("") }
-    var second by remember { mutableStateOf("") }
-    var third by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
+    // Keyed on the dialog: a different dialog never inherits the
+    // previous one's typed PINs.
+    var first by remember(dialog) { mutableStateOf("") }
+    var second by remember(dialog) { mutableStateOf("") }
+    var third by remember(dialog) { mutableStateOf("") }
+    var error by remember(dialog) { mutableStateOf<String?>(null) }
     // Change PIN: true once a fingerprint scan has verified the current PIN.
-    var biometricVerified by remember { mutableStateOf(false) }
+    var biometricVerified by remember(dialog) { mutableStateOf(false) }
+    // Throttling countdown, polled while the dialog is up.
+    var retrySeconds by remember(dialog) { mutableStateOf(0L) }
+    LaunchedEffect(dialog) {
+        while (true) {
+            val remaining = pinRetryRemainingMs()
+            retrySeconds = (remaining + 999L) / 1000L
+            delay(if (remaining > 0L) 250L else 500L)
+        }
+    }
+    // The wait applies only when a PIN is about to be checked:
+    // setting the first PIN never waits, and a fingerprint-verified
+    // PIN change does not check a PIN either.
+    val pinCheckNeeded = when (dialog) {
+        is AppLockDialog.SetupPin -> false
+        AppLockDialog.ChangePin -> !biometricVerified
+        else -> true
+    }
+    val throttled = pinCheckNeeded && retrySeconds > 0L
     val context = LocalContext.current
     val activity = context as? Activity
     val fingerprintAvailable = BiometricHelper.isAvailable(context)
@@ -88,6 +117,13 @@ fun AppLockPinDialog(
             "This Launcher app is locked. Enter your App Lock PIN or use " +
                 "your fingerprint to open it.",
             "Unlock"
+        )
+        is AppLockDialog.VerifyToRunLauncherDataAction -> Triple(
+            "Enter PIN to ${dialog.actionLabel} $appLabel",
+            "This Launcher app is locked, so this needs your App Lock " +
+                "PIN or your fingerprint first. Nothing happens until " +
+                "you verify.",
+            "Verify"
         )
         AppLockDialog.ChangePin -> Triple(
             "Change PIN",
@@ -121,7 +157,8 @@ fun AppLockPinDialog(
                     }
                     is AppLockDialog.VerifyToLaunch,
                     is AppLockDialog.VerifyToUnlock,
-                    is AppLockDialog.VerifyToOpenLauncherApp -> {
+                    is AppLockDialog.VerifyToOpenLauncherApp,
+                    is AppLockDialog.VerifyToRunLauncherDataAction -> {
                         PinField(
                             value = first,
                             onValueChange = { first = it },
@@ -172,7 +209,8 @@ fun AppLockPinDialog(
                                     when (dialog) {
                                         is AppLockDialog.VerifyToLaunch,
                                         is AppLockDialog.VerifyToUnlock,
-                                        is AppLockDialog.VerifyToOpenLauncherApp -> {
+                                        is AppLockDialog.VerifyToOpenLauncherApp,
+                                        is AppLockDialog.VerifyToRunLauncherDataAction -> {
                                             if (!onSubmitBiometric()) {
                                                 error = "Could not unlock — try again."
                                             }
@@ -186,6 +224,15 @@ fun AppLockPinDialog(
                         },
                         modifier = Modifier.testTag("applock_fingerprint_btn")
                     ) { Text("Use fingerprint") }
+                }
+                if (throttled) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        "Too many wrong PINs. Try again in ${retrySeconds}s" +
+                            if (fingerprintAvailable) ", or use your fingerprint." else ".",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
                 error?.let {
                     Spacer(modifier = Modifier.height(6.dp))
@@ -207,7 +254,8 @@ fun AppLockPinDialog(
                         }
                         is AppLockDialog.VerifyToLaunch,
                         is AppLockDialog.VerifyToUnlock,
-                        is AppLockDialog.VerifyToOpenLauncherApp -> {
+                        is AppLockDialog.VerifyToOpenLauncherApp,
+                        is AppLockDialog.VerifyToRunLauncherDataAction -> {
                             if (onSubmitVerify(first)) {
                                 null
                             } else {
@@ -226,6 +274,7 @@ fun AppLockPinDialog(
                         }
                     }
                 },
+                enabled = !throttled,
                 modifier = Modifier.testTag("applock_pin_confirm")
             ) { Text(confirmLabel) }
         },

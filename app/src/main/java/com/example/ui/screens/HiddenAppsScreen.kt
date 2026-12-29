@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,6 +27,7 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +38,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.components.scrollablePopupContent
@@ -43,6 +47,7 @@ import com.example.data.model.AppInfo
 import com.example.ui.HiddenAppsMode
 import com.example.ui.LauncherViewModel
 import com.example.ui.components.RealAppIcon
+import kotlinx.coroutines.delay
 
 /**
  * The vault, reached from the search screen's menu (Hidden Apps, PIN first).
@@ -153,7 +158,10 @@ fun HiddenAppsScreen(
             }
             LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
                 items(hiddenAppInfos, key = { it.id }) { app ->
-                    HiddenLaunchRow(app = app, onLaunch = { viewModel.launchApp(app) })
+                    HiddenLaunchRow(
+                        app = app,
+                        onLaunch = { viewModel.launchHiddenAppFromVault(app) }
+                    )
                 }
             }
         } else {
@@ -184,10 +192,13 @@ fun HiddenAppsScreen(
 
     if (showChangePin) {
         ChangePinDialog(
-            currentPin = viewModel.vaultPin.value,
+            // The current PIN is only ever verified, never read back:
+            // storage holds a salted hash, not the PIN (v1.44.0).
+            checkCurrentPin = { viewModel.checkVaultPin(it) },
+            pinRetryRemainingMs = { viewModel.vaultPinRetryRemainingMs() },
             onSave = { newPin ->
                 viewModel.setVaultPin(newPin)
-                pinMessage = "PIN changed to $newPin."
+                pinMessage = "PIN changed."
                 showChangePin = false
             },
             onDismiss = { showChangePin = false }
@@ -228,17 +239,28 @@ private fun HiddenLaunchRow(app: AppInfo, onLaunch: () -> Unit) {
  *
  * The old dialog asked for an hour and a minute, which is why a PIN with a leading zero (or a
  * one-digit minute) could be saved but never typed back in. The PIN is now a plain four-digit
- * string, checked against the current one before it is replaced.
+ * string, verified against the stored hash before it is replaced.
  */
 @Composable
 private fun ChangePinDialog(
-    currentPin: String,
+    checkCurrentPin: (String) -> Boolean,
+    pinRetryRemainingMs: () -> Long = { 0L },
     onSave: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     var current by remember { mutableStateOf("") }
     var newPin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    // Failed-attempt throttling countdown (held by the ViewModel,
+    // shared with the vault door, so reopening does not reset it).
+    var retrySeconds by remember { mutableStateOf(0L) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val remaining = pinRetryRemainingMs()
+            retrySeconds = (remaining + 999L) / 1000L
+            delay(if (remaining > 0L) 250L else 500L)
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -255,6 +277,10 @@ private fun ChangePinDialog(
                     onValueChange = { current = it.filter { c -> c.isDigit() }.take(4) },
                     label = { Text("Current PIN") },
                     singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.NumberPassword
+                    ),
                     modifier = Modifier.fillMaxWidth().testTag("pin_current_input")
                 )
                 Spacer(modifier = Modifier.height(8.dp))
@@ -263,8 +289,20 @@ private fun ChangePinDialog(
                     onValueChange = { newPin = it.filter { c -> c.isDigit() }.take(4) },
                     label = { Text("New PIN") },
                     singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.NumberPassword
+                    ),
                     modifier = Modifier.fillMaxWidth().testTag("pin_new_input")
                 )
+                if (retrySeconds > 0L) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        "Too many wrong PINs. Try again in ${retrySeconds}s.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
                 error?.let {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
@@ -275,14 +313,17 @@ private fun ChangePinDialog(
             TextButton(
                 onClick = {
                     error = when {
-                        current != currentPin -> "Current PIN is wrong."
+                        // New PIN first, so a malformed new PIN never
+                        // spends a current-PIN attempt.
                         newPin.length != 4 -> "The new PIN must be four digits."
+                        !checkCurrentPin(current) -> "Current PIN is wrong."
                         else -> {
                             onSave(newPin)
                             null
                         }
                     }
                 },
+                enabled = retrySeconds <= 0L,
                 modifier = Modifier.testTag("pin_save_btn")
             ) { Text("Save") }
         },
