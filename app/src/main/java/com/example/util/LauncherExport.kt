@@ -105,7 +105,14 @@ object LauncherExport {
         sb.append("Popups: ").append(if (settings.enabled) "on" else "off")
             .append(", ").append(clock(settings.startMinutes))
             .append(" to ").append(clock(settings.stopMinutes))
-            .append(", every ").append(settings.intervalMinutes).append(" minutes\n\n")
+            .append(", every ").append(settings.intervalMinutes).append(" minutes")
+            .append(", via ").append(
+                if (settings.delivery == StudyPopupSettings.DELIVERY_OVERLAY) {
+                    "overlay window"
+                } else {
+                    "notification"
+                }
+            ).append("\n\n")
         if (cards.isEmpty()) sb.append("No cards yet.\n")
         for (card in cards) {
             sb.append("- ").append(card.front).append("\n")
@@ -132,6 +139,7 @@ object LauncherExport {
                 put("startMinutes", settings.startMinutes)
                 put("stopMinutes", settings.stopMinutes)
                 put("intervalMinutes", settings.intervalMinutes)
+                put("delivery", settings.delivery)
                 put("disabledDecks", JSONArray(settings.disabledDecks))
             })
             .put("cards", arr)

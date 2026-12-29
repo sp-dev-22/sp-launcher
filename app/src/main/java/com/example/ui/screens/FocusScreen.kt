@@ -55,6 +55,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -96,6 +97,7 @@ fun FocusScreen(
     val hourglassOn by viewModel.hourglassOn.collectAsState()
     val hourglassLarge by viewModel.hourglassLarge.collectAsState()
     val hourglassShowTime by viewModel.hourglassShowTime.collectAsState()
+    val focusClockStyle by viewModel.focusClockStyle.collectAsState()
     val context = LocalContext.current
     val courses by viewModel.studyCourses.collectAsState()
 
@@ -138,6 +140,7 @@ fun FocusScreen(
                 ActiveFocusCard(
                     session = session,
                     hourglassOn = hourglassOn,
+                    clockStyle = focusClockStyle,
                     onPause = { viewModel.pauseFocusSession() },
                     onResume = { viewModel.resumeFocusSession() },
                     onStop = { viewModel.stopFocusSession() },
@@ -165,13 +168,13 @@ fun FocusScreen(
                                 )
                                 Toast.makeText(
                                     context,
-                                    "Allow \"Display over other apps\", then tap Show hourglass again",
+                                    "Allow \"Display over other apps\", then tap Show clock again",
                                     Toast.LENGTH_LONG
                                 ).show()
                             } catch (_: Exception) {
                                 Toast.makeText(
                                     context,
-                                    "Permission screen could not open — hourglass stays in Focus",
+                                    "Permission screen could not open — clock stays in Focus",
                                     Toast.LENGTH_LONG
                                 ).show()
                             }
@@ -181,13 +184,34 @@ fun FocusScreen(
                 Spacer(modifier = Modifier.height(16.dp))
             }
 
-            // Hourglass settings (v1.42.0): size + time label.
+            // Focus clock settings (v1.42.0 hourglass; v1.43.0 style
+            // choice): face + size + time label.
             Text(
-                text = "HOURGLASS",
+                text = "FOCUS CLOCK",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
             )
             Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("Style", fontSize = 13.sp, modifier = Modifier.weight(1f))
+                listOf(
+                    "hourglass" to "⏳ Hourglass",
+                    "digital" to "Digital",
+                    "analog" to "Analog"
+                ).forEach { (value, label) ->
+                    if (focusClockStyle == value) {
+                        Button(onClick = {}) { Text(label, fontSize = 12.sp) }
+                    } else {
+                        OutlinedButton(onClick = { viewModel.setFocusClockStyle(value) }) {
+                            Text(label, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -207,7 +231,7 @@ fun FocusScreen(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Show time left under the hourglass",
+                    "Show time left under the clock",
                     fontSize = 13.sp,
                     modifier = Modifier.weight(1f)
                 )
@@ -218,10 +242,11 @@ fun FocusScreen(
                 )
             }
             Text(
-                text = "Start a session, then tap Show hourglass to float it over " +
-                    "other apps. Drag it anywhere, double-tap to spin it, tap it " +
-                    "to come back here. The notification can hide it to save battery — " +
-                    "the timer keeps running.",
+                text = "Start a session, then tap Show clock to float it over " +
+                    "other apps. Drag it anywhere, tap it to come back here " +
+                    "(double-tap spins the hourglass). The notification can hide " +
+                    "it to save battery — the timer keeps running. Changing the " +
+                    "style never disturbs a running session.",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
             )
@@ -360,6 +385,7 @@ fun FocusScreen(
 private fun ActiveFocusCard(
     session: ActiveFocusSession,
     hourglassOn: Boolean,
+    clockStyle: String,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onStop: () -> Unit,
@@ -451,13 +477,24 @@ private fun ActiveFocusCard(
                     )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
-                // The in-app hourglass: always here, permission or not.
-                HourglassCanvas(
-                    fraction = fraction,
-                    onBreak = onBreak,
-                    paused = paused,
-                    modifier = Modifier.size(width = 64.dp, height = 96.dp)
-                )
+                // The in-app clock preview: always here, permission or
+                // not. Digital needs no preview — the big digits on the
+                // left already are the digital face.
+                when (clockStyle) {
+                    "analog" -> AnalogCanvas(
+                        fraction = fraction,
+                        onBreak = onBreak,
+                        paused = paused,
+                        modifier = Modifier.size(72.dp)
+                    )
+                    "digital" -> Spacer(modifier = Modifier.width(4.dp))
+                    else -> HourglassCanvas(
+                        fraction = fraction,
+                        onBreak = onBreak,
+                        paused = paused,
+                        modifier = Modifier.size(width = 48.dp, height = 72.dp)
+                    )
+                }
             }
             Spacer(modifier = Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -512,8 +549,8 @@ private fun ActiveFocusCard(
                     .fillMaxWidth()
                     .testTag("focus_hourglass_btn")
             ) {
-                Text(if (hourglassOn) "⏳ Hourglass is floating — tap to turn off"
-                else "⏳ Show hourglass over other apps")
+                Text(if (hourglassOn) "Clock is floating — tap to turn off"
+                else "Show clock over other apps")
             }
         }
     }
@@ -551,6 +588,60 @@ private fun HourglassCanvas(
         val neckY = h * 0.50f
         val neckHalf = w * 0.045f
 
+        // The glass outline: two triangles meeting at the neck. All sand
+        // is clipped to it (v1.43.0) so it can never spill outside.
+        val glassPath = Path().apply {
+            moveTo(left, chamberTop)
+            lineTo(right, chamberTop)
+            lineTo(cx + neckHalf, neckY)
+            lineTo(right, chamberBottom)
+            lineTo(left, chamberBottom)
+            lineTo(cx - neckHalf, neckY)
+            close()
+        }
+        val halfW = (right - left) / 2f
+        clipPath(glassPath) {
+            val topSandH = (neckY - chamberTop) * fraction
+            if (topSandH > 1f) {
+                val sandTopY = neckY - topSandH
+                val half = neckHalf + (halfW - neckHalf) * fraction
+                drawPath(
+                    Path().apply {
+                        moveTo(cx - half, sandTopY)
+                        lineTo(cx + half, sandTopY)
+                        lineTo(cx + neckHalf, neckY)
+                        lineTo(cx - neckHalf, neckY)
+                        close()
+                    },
+                    color = sand
+                )
+            }
+            val bottomSandH = (chamberBottom - neckY) * (1f - fraction)
+            if (bottomSandH > 1f) {
+                val pileTopY = chamberBottom - bottomSandH
+                // Pile width follows the bulb width at the pile's height.
+                val half = neckHalf + (halfW - neckHalf) * fraction
+                drawPath(
+                    Path().apply {
+                        moveTo(left, chamberBottom)
+                        lineTo(right, chamberBottom)
+                        lineTo(cx + half, pileTopY)
+                        quadraticBezierTo(cx, pileTopY - bottomSandH * 0.25f, cx - half, pileTopY)
+                        close()
+                    },
+                    color = sand
+                )
+            }
+            if (!paused && fraction > 0.001f) {
+                val bottomSandH = (chamberBottom - neckY) * (1f - fraction)
+                drawLine(
+                    color = sand,
+                    start = Offset(cx, neckY),
+                    end = Offset(cx, chamberBottom - bottomSandH * 1.25f),
+                    strokeWidth = 2.5f
+                )
+            }
+        }
         drawRoundRect(
             color = cap,
             topLeft = Offset(left, h * 0.06f),
@@ -561,63 +652,80 @@ private fun HourglassCanvas(
             topLeft = Offset(left, h * 0.94f - capH),
             size = androidx.compose.ui.geometry.Size(right - left, capH)
         )
-
-        val topSandH = (neckY - chamberTop) * fraction
-        if (topSandH > 1f) {
-            val sandTopY = neckY - topSandH
-            val t = (sandTopY - chamberTop) / (neckY - chamberTop)
-            val half = (right - left) / 2f * (1f - t) + neckHalf * t
-            drawPath(
-                Path().apply {
-                    moveTo(cx - half, sandTopY)
-                    lineTo(cx + half, sandTopY)
-                    lineTo(cx + neckHalf, neckY)
-                    lineTo(cx - neckHalf, neckY)
-                    close()
-                },
-                color = sand
-            )
-        }
-        val bottomSandH = (chamberBottom - neckY) * (1f - fraction)
-        if (bottomSandH > 1f) {
-            val pileTopY = chamberBottom - bottomSandH
-            val t = (chamberBottom - pileTopY) / (chamberBottom - neckY)
-            val half = (right - left) / 2f * t + neckHalf * (1f - t)
-            drawPath(
-                Path().apply {
-                    moveTo(left, chamberBottom)
-                    lineTo(right, chamberBottom)
-                    lineTo(cx + half, pileTopY)
-                    quadraticBezierTo(cx, pileTopY - bottomSandH * 0.25f, cx - half, pileTopY)
-                    close()
-                },
-                color = sand
-            )
-        }
-        if (!paused && fraction > 0.001f) {
-            drawLine(
-                color = sand,
-                start = Offset(cx, neckY),
-                end = Offset(cx, chamberBottom - bottomSandH),
-                strokeWidth = 2.5f
-            )
-        }
-        drawPath(
-            Path().apply {
-                moveTo(left, chamberTop)
-                lineTo(right, chamberTop)
-                lineTo(cx + neckHalf, neckY)
-                lineTo(right, chamberBottom)
-                lineTo(left, chamberBottom)
-                lineTo(cx - neckHalf, neckY)
-                close()
-            },
-            color = glass,
-            style = Stroke(width = 3f)
-        )
+        drawPath(glassPath, color = glass, style = Stroke(width = 3f))
     }
 }
 
+/**
+ * The analog face inside Focus (v1.43.0) — same rules as the floating
+ * one: one full turn of the hand is the whole session (or break).
+ */
+@Composable
+private fun AnalogCanvas(
+    fraction: Float,
+    onBreak: Boolean,
+    paused: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val accent = when {
+        onBreak -> Color(0xFF2DD4BF)
+        paused -> Color(0xFFA0A0AA)
+        else -> Color(0xFFF5B041)
+    }
+    val tick = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+    Canvas(modifier = modifier) {
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val radius = minOf(size.width, size.height) / 2f - 3f
+        if (radius <= 4f) return@Canvas
+        for (i in 0 until 12) {
+            val angle = Math.toRadians((i * 30 - 90).toDouble())
+            val inner = radius * if (i % 3 == 0) 0.78f else 0.86f
+            drawLine(
+                color = tick,
+                start = Offset(
+                    cx + (inner * kotlin.math.cos(angle)).toFloat(),
+                    cy + (inner * kotlin.math.sin(angle)).toFloat()
+                ),
+                end = Offset(
+                    cx + (radius * 0.94f * kotlin.math.cos(angle)).toFloat(),
+                    cy + (radius * 0.94f * kotlin.math.sin(angle)).toFloat()
+                ),
+                strokeWidth = 1.6f
+            )
+        }
+        val elapsed = 1f - fraction
+        drawArc(
+            color = accent,
+            startAngle = -90f,
+            sweepAngle = elapsed * 360f,
+            useCenter = false,
+            topLeft = Offset(cx - radius, cy - radius),
+            size = androidx.compose.ui.geometry.Size(radius * 2, radius * 2),
+            style = Stroke(width = radius * 0.10f)
+        )
+        drawArc(
+            color = tick.copy(alpha = 0.25f),
+            startAngle = -90f + elapsed * 360f,
+            sweepAngle = fraction * 360f,
+            useCenter = false,
+            topLeft = Offset(cx - radius, cy - radius),
+            size = androidx.compose.ui.geometry.Size(radius * 2, radius * 2),
+            style = Stroke(width = radius * 0.10f)
+        )
+        val handAngle = Math.toRadians((-90f + elapsed * 360f).toDouble())
+        drawLine(
+            color = accent,
+            start = Offset(cx, cy),
+            end = Offset(
+                cx + (radius * 0.76f * kotlin.math.cos(handAngle)).toFloat(),
+                cy + (radius * 0.76f * kotlin.math.sin(handAngle)).toFloat()
+            ),
+            strokeWidth = maxOf(2.5f, radius * 0.09f)
+        )
+        drawCircle(color = accent, radius = maxOf(2.5f, radius * 0.10f), center = Offset(cx, cy))
+    }
+}
 @Composable
 private fun PresetRow(
     preset: FocusPreset,

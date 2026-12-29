@@ -19,9 +19,6 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
 import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
@@ -32,9 +29,14 @@ import com.example.data.model.ActiveFocusSession
 import com.example.data.repository.LauncherPreferences
 import com.example.util.FocusTimerController
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.sin
 
 /**
- * Focus hourglass overlay (v1.42.0).
+ * Focus clock overlay (v1.42.0 hourglass; v1.43.0 adds digital and
+ * analog faces on the same system, halves the hourglass, clips the sand
+ * inside the glass and drops vibration entirely).
  *
  * A small draggable hourglass that floats over other apps while a Focus
  * session runs, plus the one fixed (foreground-service) notification that
@@ -55,7 +57,7 @@ class FocusHourglassService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var prefs: LauncherPreferences
     private var windowManager: WindowManager? = null
-    private var hourglassView: HourglassView? = null
+    private var hourglassView: FocusClockView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var overlayVisible = true
     private var menuChange = false
@@ -63,6 +65,7 @@ class FocusHourglassService : Service() {
     private var lastNotificationSecond = -1L
     private var appliedLarge: Boolean? = null
     private var appliedShowTime: Boolean? = null
+    private var appliedStyle: String? = null
 
     private val tick = object : Runnable {
         override fun run() {
@@ -149,7 +152,6 @@ class FocusHourglassService : Service() {
         }
         if (session.isBreak && now >= session.breakEndsAtMillis) {
             FocusTimerController.endBreak(this)
-            vibrate(250L)
             spinHourglass()
             menuChange = false
             session = prefs.activeFocusSession.value ?: return
@@ -159,8 +161,13 @@ class FocusHourglassService : Service() {
             val finished = FocusTimerController.finishIfDue(this)
             if (finished != null) {
                 completing = true
-                vibrate(500L)
-                hourglassView?.updateState(fraction = 0f, mode = HourglassView.Mode.DONE, label = "Done")
+                hourglassView?.updateState(
+                    fraction = 0f,
+                    mode = FocusClockView.Mode.DONE,
+                    label = "Done",
+                    digitalText = "Done",
+                    style = prefs.focusClockStyle.value
+                )
                 // Completion shows in the same fixed notification, then it goes.
                 val manager = getSystemService(NotificationManager::class.java)
                 manager?.notify(NOTIFICATION_ID, buildCompletionNotification(finished))
@@ -179,11 +186,13 @@ class FocusHourglassService : Service() {
                 view.updateState(
                     fraction = sandFraction(session, now),
                     mode = when {
-                        session.isBreak -> HourglassView.Mode.BREAK
-                        session.isPaused -> HourglassView.Mode.PAUSED
-                        else -> HourglassView.Mode.FOCUS
+                        session.isBreak -> FocusClockView.Mode.BREAK
+                        session.isPaused -> FocusClockView.Mode.PAUSED
+                        else -> FocusClockView.Mode.FOCUS
                     },
-                    label = if (prefs.hourglassShowTime.value) remainingLabel(session, now) else ""
+                    label = if (prefs.hourglassShowTime.value) remainingLabel(session, now) else "",
+                    digitalText = remainingLabel(session, now),
+                    style = prefs.focusClockStyle.value
                 )
             }
         }
@@ -210,9 +219,11 @@ class FocusHourglassService : Service() {
         val millis = if (session.isBreak) session.breakRemainingMillis(now)
         else session.focusRemainingMillis(now)
         val totalSeconds = (millis + 999L) / 1000L
-        val minutes = totalSeconds / 60
+        val hours = totalSeconds / 3600
+        val minutes = (totalSeconds % 3600) / 60
         val seconds = totalSeconds % 60
-        return "%d:%02d".format(minutes, seconds)
+        return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds)
+        else "%d:%02d".format(minutes, seconds)
     }
 
     // ------------------------------------------------------------------
@@ -231,9 +242,11 @@ class FocusHourglassService : Service() {
         windowManager = wm
         val large = prefs.hourglassLarge.value
         val showTime = prefs.hourglassShowTime.value
+        val style = prefs.focusClockStyle.value
         appliedLarge = large
         appliedShowTime = showTime
-        val (widthPx, heightPx) = hourglassSizePx(large, showTime)
+        appliedStyle = style
+        val (widthPx, heightPx) = clockSizePx(style, large, showTime)
         val (savedX, savedY) = prefs.hourglassPosition()
         val metrics = resources.displayMetrics
         val params = WindowManager.LayoutParams(
@@ -254,7 +267,7 @@ class FocusHourglassService : Service() {
             y = if (savedY >= 0) savedY.coerceIn(0, (metrics.heightPixels - heightPx).coerceAtLeast(0))
             else dp(120)
         }
-        val view = HourglassView(this)
+        val view = FocusClockView(this)
         view.visibility = if (overlayVisible) View.VISIBLE else View.GONE
         view.setOnTouchListener(OverlayTouchListener())
         try {
@@ -277,29 +290,55 @@ class FocusHourglassService : Service() {
         layoutParams = null
     }
 
-    private fun hourglassSizePx(large: Boolean, showTime: Boolean): Pair<Int, Int> {
-        val widthDp = if (large) 88 else 64
-        val heightDp = (if (large) 128 else 96) + if (showTime) 20 else 0
+    /**
+     * Overlay size per face (v1.43.0). The hourglass is half its v1.42.0
+     * size (32x48 small, 44x64 large, plus a slim time-label strip);
+     * digital is a compact digits pill and analog a small round dial.
+     * The time label adds its strip to hourglass/analog only — digital
+     * already shows the digits, so it never repeats them.
+     */
+    private fun clockSizePx(style: String, large: Boolean, showTime: Boolean): Pair<Int, Int> {
+        val (widthDp, heightDp) = when (style) {
+            "digital" -> if (large) 104 to 46 else 78 to 34
+            "analog" -> {
+                val dial = if (large) 64 else 48
+                dial to dial + if (showTime) 15 else 0
+            }
+            else -> {
+                val w = if (large) 44 else 32
+                val h = if (large) 64 else 48
+                w to h + if (showTime) 15 else 0
+            }
+        }
         return dp(widthDp) to dp(heightDp)
     }
 
     private fun applySizeSettingsIfChanged() {
         val large = prefs.hourglassLarge.value
         val showTime = prefs.hourglassShowTime.value
-        if (large == appliedLarge && showTime == appliedShowTime) return
+        val style = prefs.focusClockStyle.value
+        if (large == appliedLarge && showTime == appliedShowTime && style == appliedStyle) return
         appliedLarge = large
         appliedShowTime = showTime
+        appliedStyle = style
         val params = layoutParams ?: return
-        val (widthPx, heightPx) = hourglassSizePx(large, showTime)
+        val (widthPx, heightPx) = clockSizePx(style, large, showTime)
         params.width = widthPx
         params.height = heightPx
+        // A bigger face must not end up half off the screen.
+        val metrics = resources.displayMetrics
+        params.x = params.x.coerceIn(0, (metrics.widthPixels - widthPx).coerceAtLeast(0))
+        params.y = params.y.coerceIn(0, (metrics.heightPixels - heightPx).coerceAtLeast(0))
         try {
             windowManager?.updateViewLayout(hourglassView, params)
         } catch (_: Exception) {
         }
+        hourglassView?.invalidate()
     }
 
     private fun spinHourglass() {
+        // Only the hourglass face spins; digital/analog just change colour.
+        if (prefs.focusClockStyle.value != "hourglass") return
         hourglassView?.animate()?.rotationBy(360f)?.setDuration(600L)?.start()
     }
 
@@ -402,10 +441,10 @@ class FocusHourglassService : Service() {
             manager.createNotificationChannel(
                 NotificationChannel(
                     CHANNEL_ID,
-                    "Focus hourglass",
+                    "Focus clock",
                     NotificationManager.IMPORTANCE_LOW
                 ).apply {
-                    description = "The fixed controls for the floating Focus hourglass"
+                    description = "The fixed controls for the floating Focus clock"
                     setShowBadge(false)
                 }
             )
@@ -446,7 +485,7 @@ class FocusHourglassService : Service() {
         val title: String
         val text: String
         if (session == null) {
-            title = "Focus hourglass"
+            title = "Focus clock"
             text = "No session running"
         } else {
             val name = session.topic.ifBlank { session.subject.ifBlank { "Focus session" } }
@@ -533,24 +572,6 @@ class FocusHourglassService : Service() {
         )
     }
 
-    private fun vibrate(millis: Long) {
-        try {
-            val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                getSystemService(VibratorManager::class.java)?.defaultVibrator
-            } else {
-                @Suppress("DEPRECATION")
-                getSystemService(Vibrator::class.java)
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vibrator?.vibrate(VibrationEffect.createOneShot(millis, VibrationEffect.DEFAULT_AMPLITUDE))
-            } else {
-                @Suppress("DEPRECATION")
-                vibrator?.vibrate(millis)
-            }
-        } catch (_: Exception) {
-        }
-    }
-
     private fun stopEverything() {
         handler.removeCallbacksAndMessages(null)
         removeOverlay()
@@ -597,19 +618,29 @@ class FocusHourglassService : Service() {
 }
 
 /**
- * The hourglass itself, drawn on a plain Canvas (v1.42.0): top sand drains
- * in proportion to the time left, bottom sand piles up, a thin stream and
- * falling grains show while time is running. Amber for focus, teal for a
- * break, grey when paused, green when done. Redrawn by the service at
- * ~11 fps — never 60 — and not at all while hidden/screen-off/low-battery.
+ * The floating Focus clock itself, drawn on a plain Canvas. Three faces
+ * (v1.43.0) share one state: [fraction] is the time left (1 = just
+ * started, 0 = empty), [mode] picks the colour (amber focus, teal break,
+ * grey paused, green done).
+ *
+ * Hourglass sand rule (the v1.42.0 bug fix): every grain of sand — top
+ * chamber, falling stream, bottom pile — is drawn inside a clip of the
+ * glass outline, and the pile width follows the bulb width at its own
+ * height, so sand can never spill outside the triangular glass into the
+ * rest of the overlay area, in any state.
+ *
+ * Redrawn by the service at ~11 fps — never 60 — and not at all while
+ * hidden/screen-off/low-battery.
  */
-class HourglassView(context: Context) : View(context) {
+class FocusClockView(context: Context) : View(context) {
 
     enum class Mode { FOCUS, BREAK, PAUSED, DONE }
 
     private var fraction = 1f
     private var mode = Mode.FOCUS
     private var label = ""
+    private var digitalText = ""
+    private var style = "hourglass"
     private var phase = 0f
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -619,7 +650,7 @@ class HourglassView(context: Context) : View(context) {
     private val glassPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(230, 240, 240, 245)
         style = Paint.Style.STROKE
-        strokeWidth = 3f
+        strokeWidth = 2.5f
         strokeJoin = Paint.Join.ROUND
     }
     private val capPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -629,7 +660,7 @@ class HourglassView(context: Context) : View(context) {
     private val sandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val streamPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2.5f
+        strokeWidth = 2f
         strokeCap = Paint.Cap.ROUND
     }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -637,13 +668,43 @@ class HourglassView(context: Context) : View(context) {
         textAlign = Paint.Align.CENTER
         typeface = android.graphics.Typeface.DEFAULT_BOLD
     }
+    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(140, 240, 240, 245)
+        style = Paint.Style.STROKE
+        strokeWidth = 1.6f
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val handPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 3f
+        strokeCap = Paint.Cap.ROUND
+    }
 
-    fun updateState(fraction: Float, mode: Mode, label: String) {
+    fun updateState(
+        fraction: Float,
+        mode: Mode,
+        label: String,
+        digitalText: String,
+        style: String
+    ) {
         this.fraction = fraction.coerceIn(0f, 1f)
         this.mode = mode
         this.label = label
+        this.digitalText = digitalText
+        this.style = style
         phase = (phase + 0.16f) % 1f
         invalidate()
+    }
+
+    private fun accentColor(): Int = when (mode) {
+        Mode.FOCUS -> Color.rgb(245, 176, 65)
+        Mode.BREAK -> Color.rgb(45, 212, 191)
+        Mode.PAUSED -> Color.rgb(160, 160, 170)
+        Mode.DONE -> Color.rgb(74, 222, 128)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -651,25 +712,115 @@ class HourglassView(context: Context) : View(context) {
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        val labelH = if (label.isNotEmpty()) h * 0.16f else 0f
+        // Rounded backdrop so the clock reads on any app.
+        canvas.drawRoundRect(RectF(0f, 0f, w, h), min(w, h) * 0.28f, min(w, h) * 0.28f, bgPaint)
+        when (style) {
+            "digital" -> drawDigital(canvas, w, h)
+            "analog" -> drawAnalog(canvas, w, h)
+            else -> drawHourglass(canvas, w, h)
+        }
+    }
+
+    /** Shrinks [labelPaint] text so [text] fits inside [maxWidth]. */
+    private fun fitText(text: String, maxWidth: Float, startSize: Float): Float {
+        labelPaint.textSize = startSize
+        val measured = labelPaint.measureText(text)
+        if (measured > maxWidth && measured > 0f) {
+            labelPaint.textSize = startSize * maxWidth / measured
+        }
+        return labelPaint.textSize
+    }
+
+    private fun drawLabel(canvas: Canvas, w: Float, h: Float, labelH: Float) {
+        if (label.isEmpty() || labelH <= 0f) return
+        labelPaint.color = Color.WHITE
+        fitText(label, w * 0.92f, labelH * 0.82f)
+        canvas.drawText(label, w / 2f, h - labelH * 0.16f, labelPaint)
+    }
+
+    private fun drawDigital(canvas: Canvas, w: Float, h: Float) {
+        val text = digitalText.ifEmpty { label }
+        if (text.isEmpty()) return
+        val sub = when (mode) {
+            Mode.BREAK -> "BREAK"
+            Mode.PAUSED -> "PAUSED"
+            Mode.DONE -> ""
+            Mode.FOCUS -> ""
+        }
+        labelPaint.color = accentColor()
+        if (sub.isEmpty()) {
+            fitText(text, w * 0.9f, h * 0.62f)
+            canvas.drawText(text, w / 2f, h * 0.68f, labelPaint)
+        } else {
+            fitText(text, w * 0.9f, h * 0.52f)
+            canvas.drawText(text, w / 2f, h * 0.58f, labelPaint)
+            labelPaint.color = Color.argb(200, 240, 240, 245)
+            fitText(sub, w * 0.8f, h * 0.24f)
+            canvas.drawText(sub, w / 2f, h * 0.88f, labelPaint)
+        }
+    }
+
+    private fun drawAnalog(canvas: Canvas, w: Float, h: Float) {
+        val labelH = if (label.isNotEmpty()) h * 0.24f else 0f
+        val dialH = h - labelH
+        val cx = w / 2f
+        val cy = dialH / 2f
+        val radius = min(w, dialH) / 2f - 3f
+        if (radius <= 4f) return
+        val accent = accentColor()
+
+        // Hour ticks, light.
+        for (i in 0 until 12) {
+            val angle = Math.toRadians((i * 30 - 90).toDouble())
+            val inner = radius * if (i % 3 == 0) 0.78f else 0.86f
+            canvas.drawLine(
+                cx + (inner * cos(angle)).toFloat(),
+                cy + (inner * sin(angle)).toFloat(),
+                cx + (radius * 0.94f * cos(angle)).toFloat(),
+                cy + (radius * 0.94f * sin(angle)).toFloat(),
+                tickPaint
+            )
+        }
+
+        // Elapsed arc + the hand: one full turn = the whole session
+        // (or the whole break). Hand starts at 12 and moves clockwise.
+        val elapsed = 1f - fraction
+        ringPaint.color = accent
+        ringPaint.strokeWidth = radius * 0.10f
+        val arcRect = RectF(cx - radius, cy - radius, cx + radius, cy + radius)
+        canvas.drawArc(arcRect, -90f, elapsed * 360f, false, ringPaint)
+        // The remaining part of the ring, faint.
+        ringPaint.color = Color.argb(70, 240, 240, 245)
+        canvas.drawArc(arcRect, -90f + elapsed * 360f, fraction * 360f, false, ringPaint)
+
+        val handAngle = Math.toRadians((-90f + elapsed * 360f).toDouble())
+        handPaint.color = accent
+        handPaint.strokeWidth = maxOf(2.5f, radius * 0.09f)
+        canvas.drawLine(
+            cx,
+            cy,
+            cx + (radius * 0.76f * cos(handAngle)).toFloat(),
+            cy + (radius * 0.76f * sin(handAngle)).toFloat(),
+            handPaint
+        )
+        sandPaint.color = accent
+        canvas.drawCircle(cx, cy, maxOf(2.5f, radius * 0.10f), sandPaint)
+
+        drawLabel(canvas, w, h, labelH)
+    }
+
+    private fun drawHourglass(canvas: Canvas, w: Float, h: Float) {
+        val labelH = if (label.isNotEmpty()) h * 0.20f else 0f
         val glassH = h - labelH
         val pad = w * 0.10f
-
-        // Rounded backdrop so the glass reads on any app.
-        canvas.drawRoundRect(RectF(0f, 0f, w, h), w * 0.22f, w * 0.22f, bgPaint)
-
-        val sandColor = when (mode) {
-            Mode.FOCUS -> Color.rgb(245, 176, 65)
-            Mode.BREAK -> Color.rgb(45, 212, 191)
-            Mode.PAUSED -> Color.rgb(160, 160, 170)
-            Mode.DONE -> Color.rgb(74, 222, 128)
-        }
+        val sandColor = accentColor()
         sandPaint.color = sandColor
         streamPaint.color = sandColor
 
         val left = pad
         val right = w - pad
         val cx = w / 2f
+        val halfW = (right - left) / 2f
         val capH = glassH * 0.07f
         val topY = glassH * 0.06f
         val bottomY = glassH * 0.94f
@@ -678,18 +829,27 @@ class HourglassView(context: Context) : View(context) {
         val chamberTop = topY + capH
         val chamberBottom = bottomY - capH
 
-        // Caps.
-        canvas.drawRoundRect(RectF(left, topY, right, topY + capH), capH / 2, capH / 2, capPaint)
-        canvas.drawRoundRect(
-            RectF(left, bottomY - capH, right, bottomY), capH / 2, capH / 2, capPaint
-        )
+        // The glass outline: two triangles meeting at the neck. All sand
+        // is clipped to this path, so it can never leave the glass.
+        val glass = Path().apply {
+            moveTo(left, chamberTop)
+            lineTo(right, chamberTop)
+            lineTo(cx + neckHalf, neckY)
+            lineTo(right, chamberBottom)
+            lineTo(left, chamberBottom)
+            lineTo(cx - neckHalf, neckY)
+            close()
+        }
 
-        // Top sand: a trapezoid whose height follows the time left.
+        canvas.save()
+        canvas.clipPath(glass)
+
+        // Top sand: a trapezoid whose height follows the time left. Its
+        // top edge width follows the bulb width at that height.
         val topSandH = (neckY - chamberTop) * fraction
-        if (topSandH > 1f) {
+        if (topSandH > 0.5f) {
             val sandTopY = neckY - topSandH
-            val t = (sandTopY - chamberTop) / (neckY - chamberTop)
-            val halfAtSandTop = (right - left) / 2f * (1f - t) + neckHalf * t
+            val halfAtSandTop = neckHalf + (halfW - neckHalf) * fraction
             val path = Path().apply {
                 moveTo(cx - halfAtSandTop, sandTopY)
                 lineTo(cx + halfAtSandTop, sandTopY)
@@ -700,15 +860,16 @@ class HourglassView(context: Context) : View(context) {
             canvas.drawPath(path, sandPaint)
         }
 
-        // Bottom sand: a pile that grows as the top empties.
+        // Bottom sand: a pile that grows as the top empties. The pile's
+        // top width follows the bulb width at the pile's own height —
+        // narrow when the pile is small, wide only when it is tall.
         val bottomSandH = (chamberBottom - neckY) * (1f - fraction)
-        if (bottomSandH > 1f) {
-            val pileTopY = chamberBottom - bottomSandH
-            val t = (chamberBottom - pileTopY) / (chamberBottom - neckY)
-            val halfAtPileTop = (right - left) / 2f * t + neckHalf * (1f - t)
+        val pileTopY = chamberBottom - bottomSandH
+        if (bottomSandH > 0.5f) {
+            val halfAtPileTop = neckHalf + (halfW - neckHalf) * fraction
             val path = Path().apply {
-                moveTo(cx - (right - left) / 2f, chamberBottom)
-                lineTo(cx + (right - left) / 2f, chamberBottom)
+                moveTo(left, chamberBottom)
+                lineTo(right, chamberBottom)
                 lineTo(cx + halfAtPileTop, pileTopY)
                 quadTo(cx, pileTopY - bottomSandH * 0.25f, cx - halfAtPileTop, pileTopY)
                 close()
@@ -718,30 +879,23 @@ class HourglassView(context: Context) : View(context) {
 
         // Falling stream + grains while time is actually running.
         if ((mode == Mode.FOCUS || mode == Mode.BREAK) && fraction > 0.001f) {
-            val pileTopY = chamberBottom - bottomSandH
-            canvas.drawLine(cx, neckY, cx, pileTopY, streamPaint)
+            val streamBottom = pileTopY - bottomSandH * 0.25f
+            canvas.drawLine(cx, neckY, cx, streamBottom, streamPaint)
             for (i in 0 until 3) {
                 val p = (phase + i / 3f) % 1f
-                val gy = neckY + (pileTopY - neckY) * p
-                canvas.drawCircle(cx, gy, 2.2f, sandPaint)
+                val gy = neckY + (streamBottom - neckY) * p
+                canvas.drawCircle(cx, gy, 1.6f, sandPaint)
             }
         }
+        canvas.restore()
 
-        // Glass outline: two triangles meeting at the neck.
-        val glass = Path().apply {
-            moveTo(left, chamberTop)
-            lineTo(right, chamberTop)
-            lineTo(cx + neckHalf, neckY)
-            lineTo(right, chamberBottom)
-            lineTo(left, chamberBottom)
-            lineTo(cx - neckHalf, neckY)
-            close()
-        }
+        // Caps and glass outline over the clipped sand.
+        canvas.drawRoundRect(RectF(left, topY, right, topY + capH), capH / 2, capH / 2, capPaint)
+        canvas.drawRoundRect(
+            RectF(left, bottomY - capH, right, bottomY), capH / 2, capH / 2, capPaint
+        )
         canvas.drawPath(glass, glassPaint)
 
-        if (label.isNotEmpty()) {
-            labelPaint.textSize = labelH * 0.78f
-            canvas.drawText(label, cx, h - labelH * 0.18f, labelPaint)
-        }
+        drawLabel(canvas, w, h, labelH)
     }
 }

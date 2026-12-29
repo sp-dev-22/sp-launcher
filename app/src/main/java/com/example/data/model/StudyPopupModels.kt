@@ -28,8 +28,20 @@ data class StudyPopupSettings(
     /** Gap between two cards, in minutes. */
     val intervalMinutes: Int = 10,
     /** Decks switched off — the popups skip these. Empty means "every deck is active". */
-    val disabledDecks: List<String> = emptyList()
-)
+    val disabledDecks: List<String> = emptyList(),
+    /**
+     * How a due card reaches the user (v1.43.0): "notification" (the
+     * original way, and the default) or "overlay" (a small transparent
+     * window over other apps; falls back to a notification when the
+     * over-other-apps permission is missing).
+     */
+    val delivery: String = DELIVERY_NOTIFICATION
+) {
+    companion object {
+        const val DELIVERY_NOTIFICATION = "notification"
+        const val DELIVERY_OVERLAY = "overlay"
+    }
+}
 
 /** Small snapshot for the Home progress line. */
 data class CardStats(

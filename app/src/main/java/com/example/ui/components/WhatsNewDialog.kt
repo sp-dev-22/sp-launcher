@@ -44,7 +44,7 @@ fun WhatsNewDialog(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                WHAT_S_NEW_1_42_0.forEach { line ->
+                WHAT_S_NEW_1_43_0.forEach { line ->
                     Text("- $line", fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -67,6 +67,12 @@ fun WhatsNewDialog(
         }
     )
 }
+
+private val WHAT_S_NEW_1_43_0 = listOf(
+    "Focus clock, your choice ⏳🕐: the floating timer now comes in three faces — Hourglass, Digital Clock and Analog Clock. Pick in Focus > FOCUS CLOCK; the same notification (Show/Hide, Close, Change breaks), drag and battery-saving Hide work for all three, and changing style never disturbs a running session",
+    "The hourglass is half the size now and its sand stays inside the glass — no more sand spilling over the whole floating area. Vibration is gone completely: breaks and session end are silent",
+    "Study Popups, two ways 📚: cards can now float over other apps in a small transparent window (Study Popups > DELIVERY > Overlay Window) — Show reveals the answer, True/False mark it, ✕ closes without marking, and it never shows on the lock screen. Notification delivery stays the default, exactly as before"
+)
 
 private val WHAT_S_NEW_1_42_0 = listOf(
     "🎉 2027 Special: 27 brand-new premium wallpapers, made only for 2027 — one applies itself after this update (your old wallpaper stays safe in Downloaded), the other 26 wait in Settings > Wallpapers. The old 30 Premium leave the download list only; everything you already downloaded stays exactly as it is",

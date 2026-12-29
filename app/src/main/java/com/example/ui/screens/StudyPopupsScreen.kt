@@ -2,6 +2,11 @@ package com.example.ui.screens
 
 import android.app.TimePickerDialog
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -217,6 +222,91 @@ fun StudyPopupsScreen(
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
                 )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // ---- delivery route (v1.43.0): notification or overlay ----
+        Text("DELIVERY", fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 1.sp)
+        Spacer(modifier = Modifier.height(6.dp))
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val overlayChosen =
+                        settings.delivery == com.example.data.model.StudyPopupSettings.DELIVERY_OVERLAY
+                    if (overlayChosen) {
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.setPopupDelivery(
+                                    com.example.data.model.StudyPopupSettings.DELIVERY_NOTIFICATION
+                                )
+                            },
+                            modifier = Modifier.testTag("popups_delivery_notification")
+                        ) { Text("Notification", fontSize = 12.sp) }
+                        Button(onClick = {}, modifier = Modifier.testTag("popups_delivery_overlay")) {
+                            Text("Overlay Window", fontSize = 12.sp)
+                        }
+                    } else {
+                        Button(onClick = {}, modifier = Modifier.testTag("popups_delivery_notification")) {
+                            Text("Notification", fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.setPopupDelivery(
+                                    com.example.data.model.StudyPopupSettings.DELIVERY_OVERLAY
+                                )
+                            },
+                            modifier = Modifier.testTag("popups_delivery_overlay")
+                        ) { Text("Overlay Window", fontSize = 12.sp) }
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Notification is the original way. Overlay Window floats " +
+                        "the card over other apps in a small transparent window — " +
+                        "Show reveals the answer, True/False mark it, ✕ closes it " +
+                        "without marking. It never shows on the lock screen.",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f)
+                )
+                val overlayChosen =
+                    settings.delivery == com.example.data.model.StudyPopupSettings.DELIVERY_OVERLAY
+                val canOverlay = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+                    Settings.canDrawOverlays(context)
+                if (overlayChosen && !canOverlay) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "\"Display over other apps\" permission is off, so cards " +
+                            "will come as notifications until you allow it.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = {
+                            try {
+                                context.startActivity(
+                                    Intent(
+                                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                        Uri.parse("package:" + context.packageName)
+                                    )
+                                )
+                            } catch (_: Exception) {
+                                Toast.makeText(
+                                    context,
+                                    "Permission screen could not open",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        },
+                        modifier = Modifier.testTag("popups_overlay_permission_btn")
+                    ) { Text("Allow display over other apps", fontSize = 12.sp) }
+                }
             }
         }
 

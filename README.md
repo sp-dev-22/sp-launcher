@@ -73,10 +73,12 @@ offline and never leaves your phone.
   [website gallery](https://sp-dev-22.github.io/wallpapers), plus your own gallery photos
   (single or multi-import). Downloaded wallpapers can be deleted by hand (never
   automatically). Auto Change Wallpaper rotates your downloads hourly or daily.
-- **Focus hourglass** — a floating sand hourglass over other apps while a Focus
-  session runs (drag it anywhere, double-tap to spin), with Show/Hide, Close and
-  Short/Long break controls in its fixed notification. The timer is saved, so it
-  survives the app being killed.
+- **Focus clock** — a floating timer over other apps while a Focus session runs,
+  in three faces: sand hourglass, digital clock or analog clock (drag it anywhere;
+  double-tap spins the hourglass). Show/Hide, Close and Short/Long break controls
+  live in its fixed notification. The timer is saved, so it survives the app being
+  killed. Study Popups cards can also float in a small transparent overlay window
+  instead of a notification, if you choose that delivery route.
 - **System Widgets** — add Android system widgets (Clock, Calendar, Weather and more) to
   Home from Settings > System Widgets, alongside the launcher's own eight Home widgets.
 - **QR Scanner** — scan with the camera (no CAMERA permission needed) or from a gallery

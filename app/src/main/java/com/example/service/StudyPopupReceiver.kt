@@ -15,6 +15,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.data.model.FlashcardItem
+import com.example.data.model.StudyPopupSettings
 import com.example.data.repository.LauncherPreferences
 import com.example.util.SpacedRepetition
 
@@ -45,7 +46,7 @@ class StudyPopupReceiver : BroadcastReceiver() {
         if (!settings.enabled) return
 
         // Never on the lock screen / a locked phone.
-        if (isLocked(context) || !canNotify(context)) {
+        if (isLocked(context)) {
             StudyPopupScheduler.reschedule(context, settings)
             return
         }
@@ -55,8 +56,15 @@ class StudyPopupReceiver : BroadcastReceiver() {
             !it.locked && isDue(it) && !disabled.contains(it.deck.ifBlank { "Ungrouped" })
         }
         if (card != null) {
-            ensureChannel(context)
-            showFront(context, card)
+            // v1.43.0: two delivery routes. Overlay window when chosen
+            // and the over-other-apps permission is there; otherwise the
+            // original notification — the card is never lost either way.
+            val overlayShown = settings.delivery == StudyPopupSettings.DELIVERY_OVERLAY &&
+                StudyPopupOverlay.show(context, card)
+            if (!overlayShown && canNotify(context)) {
+                ensureChannel(context)
+                showFront(context, card)
+            }
         }
         StudyPopupScheduler.reschedule(context, settings)
     }

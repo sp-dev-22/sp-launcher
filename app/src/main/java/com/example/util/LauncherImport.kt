@@ -348,7 +348,14 @@ object LauncherImport {
                     .coerceIn(1, 24 * 60),
                 disabledDecks = decks?.let { arr ->
                     (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
-                } ?: emptyList()
+                } ?: emptyList(),
+                delivery = if (
+                    settingsObj.optString("delivery") == StudyPopupSettings.DELIVERY_OVERLAY
+                ) {
+                    StudyPopupSettings.DELIVERY_OVERLAY
+                } else {
+                    StudyPopupSettings.DELIVERY_NOTIFICATION
+                }
             )
             applied = true
         }

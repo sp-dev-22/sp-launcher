@@ -826,6 +826,15 @@ class LauncherPreferences private constructor(context: Context) {
         MutableStateFlow(prefs.getBoolean(KEY_HOURGLASS_SHOW_TIME, true))
     val hourglassShowTime: StateFlow<Boolean> = _hourglassShowTime.asStateFlow()
 
+    /**
+     * Floating Focus clock style (v1.43.0): "hourglass", "digital" or
+     * "analog" — one overlay system, three faces. Remembered between
+     * sessions; changing it never touches the running timer.
+     */
+    private val _focusClockStyle =
+        MutableStateFlow(prefs.getString(KEY_FOCUS_CLOCK_STYLE, "hourglass") ?: "hourglass")
+    val focusClockStyle: StateFlow<String> = _focusClockStyle.asStateFlow()
+
     private val _hero2027Applied =
         MutableStateFlow(prefs.getBoolean(KEY_HERO_2027_APPLIED, false))
     val hero2027Applied: StateFlow<Boolean> = _hero2027Applied.asStateFlow()
@@ -1381,6 +1390,12 @@ class LauncherPreferences private constructor(context: Context) {
     fun setHourglassShowTime(show: Boolean) {
         prefs.edit().putBoolean(KEY_HOURGLASS_SHOW_TIME, show).apply()
         _hourglassShowTime.value = show
+    }
+
+    fun setFocusClockStyle(style: String) {
+        val safe = if (style in setOf("hourglass", "digital", "analog")) style else "hourglass"
+        prefs.edit().putString(KEY_FOCUS_CLOCK_STYLE, safe).apply()
+        _focusClockStyle.value = safe
     }
 
     /** Saved overlay position in pixels; -1 = never placed (use a corner). */
@@ -2798,6 +2813,7 @@ class LauncherPreferences private constructor(context: Context) {
             put("start", s.startMinutes)
             put("stop", s.stopMinutes)
             put("interval", s.intervalMinutes)
+            put("delivery", s.delivery)
             val decks = JSONArray(); s.disabledDecks.forEach { decks.put(it) }
             put("disabledDecks", decks)
         }.toString()).apply()
@@ -2848,7 +2864,12 @@ class LauncherPreferences private constructor(context: Context) {
                 startMinutes = o.optInt("start", 9 * 60),
                 stopMinutes = o.optInt("stop", 21 * 60),
                 intervalMinutes = o.optInt("interval", 10),
-                disabledDecks = decks
+                disabledDecks = decks,
+                delivery = if (o.optString("delivery") == StudyPopupSettings.DELIVERY_OVERLAY) {
+                    StudyPopupSettings.DELIVERY_OVERLAY
+                } else {
+                    StudyPopupSettings.DELIVERY_NOTIFICATION
+                }
             )
         } catch (_: Exception) { StudyPopupSettings() }
     }
@@ -3124,6 +3145,7 @@ class LauncherPreferences private constructor(context: Context) {
         _hourglassOn.value = prefs.getBoolean(KEY_HOURGLASS_ON, false)
         _hourglassLarge.value = prefs.getBoolean(KEY_HOURGLASS_LARGE, false)
         _hourglassShowTime.value = prefs.getBoolean(KEY_HOURGLASS_SHOW_TIME, true)
+        _focusClockStyle.value = prefs.getString(KEY_FOCUS_CLOCK_STYLE, "hourglass") ?: "hourglass"
         _hero2027Applied.value = prefs.getBoolean(KEY_HERO_2027_APPLIED, false)
         _greeting2027Shown.value = prefs.getBoolean(KEY_GREETING_2027_SHOWN, false)
         _cyber2027Notified.value = prefs.getBoolean(KEY_CYBER_2027_NOTIFIED, false)
@@ -3244,6 +3266,7 @@ class LauncherPreferences private constructor(context: Context) {
         private const val KEY_HOURGLASS_ON = "hourglass_on_v142"
         private const val KEY_HOURGLASS_LARGE = "hourglass_large_v142"
         private const val KEY_HOURGLASS_SHOW_TIME = "hourglass_show_time_v142"
+        private const val KEY_FOCUS_CLOCK_STYLE = "focus_clock_style_v143"
         private const val KEY_HOURGLASS_X = "hourglass_x_v142"
         private const val KEY_HOURGLASS_Y = "hourglass_y_v142"
         private const val KEY_HERO_2027_APPLIED = "hero_2027_applied_v142"

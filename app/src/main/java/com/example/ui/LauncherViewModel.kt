@@ -2274,6 +2274,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun setPopupInterval(minutes: Int) =
         savePopupSettings(preferences.popupSettings.value.copy(intervalMinutes = minutes))
 
+    /** Study Popups delivery (v1.43.0): notification or overlay window. */
+    fun setPopupDelivery(delivery: String) =
+        savePopupSettings(preferences.popupSettings.value.copy(delivery = delivery))
+
     /** Reads one or more card files (JSON) and adds every card it finds. */
     fun importCardFiles(uris: List<Uri>) {
         viewModelScope.launch {
@@ -2624,10 +2628,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val hourglassOn = preferences.hourglassOn
     val hourglassLarge = preferences.hourglassLarge
     val hourglassShowTime = preferences.hourglassShowTime
+    val focusClockStyle = preferences.focusClockStyle
 
     fun setHourglassLarge(large: Boolean) = preferences.setHourglassLarge(large)
 
     fun setHourglassShowTime(show: Boolean) = preferences.setHourglassShowTime(show)
+
+    /** Floating Focus clock face (v1.43.0): hourglass / digital / analog. */
+    fun setFocusClockStyle(style: String) = preferences.setFocusClockStyle(style)
 
     /** Turns the floating hourglass on (permission checked by the screen). */
     fun startHourglass() {
