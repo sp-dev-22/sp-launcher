@@ -56,6 +56,17 @@
          the fingerprint option, and the PIN always stays available. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
+    <!-- Focus hourglass (v1.42.0): the floating hourglass over other apps.
+         Asked lazily, only when the user taps "Show hourglass" in Focus;
+         without it the hourglass simply lives inside the Focus screen.
+         The foreground service carries the one fixed control notification
+         (Show/Hide, Close, Change) while a session runs. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Break-end / session-complete buzz from the hourglass. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -251,6 +262,19 @@
                 <data android:scheme="package" />
             </intent-filter>
         </receiver>
+
+        <!-- Focus hourglass (v1.42.0): floating overlay + fixed control
+             notification while a Focus session runs. Started only from the
+             Focus screen; specialUse because a study timer overlay fits no
+             standard foreground-service type. -->
+        <service
+            android:name=".service.FocusHourglassService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Floating Focus hourglass timer overlay with its control notification, started by the user from the Focus screen" />
+        </service>
 
         <!-- Notification badges (v1.18.0): counts unread notifications per app
              for the drawer and favourites-bar badges. Counts only — the service

@@ -49,6 +49,8 @@ import com.example.ui.components.FavoritesScreen
 import com.example.ui.components.UndoBar
 import com.example.ui.components.WebAppDataMigration
 import com.example.ui.components.ImageWallpaperBackground
+import com.example.ui.components.CyberSecurityAlertDialog
+import com.example.ui.components.Greeting2027Dialog
 import com.example.ui.components.WhatsNewDialog
 import com.example.ui.components.scrollablePopupContent
 import com.example.ui.screens.AlertsScreen
@@ -228,6 +230,9 @@ fun MainScreen(
 
     // What's New popup (v1.17.0).
     val showWhatsNew by viewModel.showWhatsNew.collectAsState()
+    // 2027 Special (v1.42.0): greeting letter + Cyber Security Alert.
+    val showGreeting2027 by viewModel.showGreeting2027.collectAsState()
+    val showCyberAlert by viewModel.showCyberAlert.collectAsState()
 
     // Notification badges (v1.18.0): unread counts per package, plus whether
     // the user has granted Notification access at all.
@@ -371,6 +376,8 @@ fun MainScreen(
                             onOpenFocus = { viewModel.setShowFocus(true) },
                             // v1.27.0: What's New reopen and the two offline apps.
                             onOpenWhatsNew = { viewModel.showWhatsNewAgain() },
+                            onOpenGreeting2027 = { viewModel.openGreeting2027() },
+                            onOpenCyberAlert = { viewModel.openCyberAlert() },
                             onOpenRechargeManager = { viewModel.setShowRechargeManager(true) },
                             onOpenExpenseManager = { viewModel.setShowExpenseManager(true) },
                             // v1.26.0: Add to Favorites from the Apps tab.
@@ -949,9 +956,28 @@ fun MainScreen(
         )
     }
 
+    // 2027 Special (v1.42.0): the greeting letter comes first in January;
+    // What's New waits behind it. The cyber alert opens from the greeting,
+    // its notification, or Settings — never stacked under the greeting.
+    if (showGreeting2027) {
+        Greeting2027Dialog(
+            onDismiss = { viewModel.dismissGreeting2027() },
+            onOpenCyberAlert = {
+                viewModel.dismissGreeting2027()
+                viewModel.openCyberAlert()
+            },
+            onOpenWallpapers = {
+                viewModel.dismissGreeting2027()
+                viewModel.setShowWallpapers(true)
+            }
+        )
+    } else if (showCyberAlert) {
+        CyberSecurityAlertDialog(onDismiss = { viewModel.dismissCyberAlert() })
+    }
+
     // What's New (v1.17.0): once after an update. Dismissing by any means
     // records the version, so it never shows again for this version.
-    if (showWhatsNew) {
+    if (showWhatsNew && !showGreeting2027 && !showCyberAlert) {
         WhatsNewDialog(
             versionName = BuildConfig.VERSION_NAME,
             cleanupNote = cleanupNote.ifBlank { null },

@@ -51,10 +51,17 @@ data class FocusSession(
 )
 
 /**
- * A session that is running right now (v1.25.0). Lives in the ViewModel, not
- * in storage: if the app is killed mid-session the timer is gone, and the
- * session is simply not recorded — a half-finished session the user never
- * stopped is not progress.
+ * A session that is running right now. Since v1.42.0 it is persisted in
+ * LauncherPreferences (key "active_focus_session_v142"), so killing the app
+ * mid-session no longer loses the timer: on the next launch the session is
+ * restored, or recorded as completed if its time already ran out.
+ *
+ * Time accounting (v1.42.0, with breaks): [accumulatedMillis] is focus time
+ * banked before the current running segment; [segmentStartedAtMillis] is
+ * when the current running segment began (0 while paused or on a break).
+ * Break time never counts as focus time. While on a break the focus timer
+ * is paused ([pausedRemainingMillis] holds the focus time left) and
+ * [breakEndsAtMillis] says when the break ends.
  */
 data class ActiveFocusSession(
     val presetId: String? = null,
@@ -63,10 +70,38 @@ data class ActiveFocusSession(
     val topic: String = "",
     val totalMinutes: Int,
     val startedAtMillis: Long = System.currentTimeMillis(),
-    /** When the timer hits zero (recomputed on resume after a pause). */
+    /** When the focus timer hits zero (recomputed on resume after a pause/break). */
     val endsAtMillis: Long,
-    /** Set while paused: the seconds left when the user paused. */
-    val pausedRemainingMillis: Long? = null
+    /** Set while paused or on a break: the focus time left at that point. */
+    val pausedRemainingMillis: Long? = null,
+    /** Focus milliseconds banked before the current running segment. */
+    val accumulatedMillis: Long = 0L,
+    /** When the current running focus segment began; 0 = not running. */
+    val segmentStartedAtMillis: Long = 0L,
+    /** When the current break ends; 0 = not on a break. */
+    val breakEndsAtMillis: Long = 0L,
+    /** Length of the current break in minutes (5 or 10); 0 = no break. */
+    val breakTotalMinutes: Int = 0
 ) {
-    val isPaused: Boolean get() = pausedRemainingMillis != null
+    val isBreak: Boolean get() = breakEndsAtMillis > 0L
+    val isPaused: Boolean get() = pausedRemainingMillis != null && !isBreak
+    val isRunning: Boolean get() = pausedRemainingMillis == null && !isBreak
+
+    /** Focus time left, in milliseconds, at [now]. */
+    fun focusRemainingMillis(now: Long): Long = when {
+        isBreak || pausedRemainingMillis != null -> (pausedRemainingMillis ?: 0L).coerceAtLeast(0L)
+        else -> (endsAtMillis - now).coerceAtLeast(0L)
+    }
+
+    /** Break time left, in milliseconds, at [now] (0 when not on a break). */
+    fun breakRemainingMillis(now: Long): Long =
+        if (isBreak) (breakEndsAtMillis - now).coerceAtLeast(0L) else 0L
+
+    /** Focus milliseconds actually spent so far (breaks and pauses excluded). */
+    fun focusElapsedMillis(now: Long): Long {
+        val segment = if (isRunning && segmentStartedAtMillis > 0L) {
+            (now - segmentStartedAtMillis).coerceAtLeast(0L)
+        } else 0L
+        return (accumulatedMillis + segment).coerceAtMost(totalMinutes * 60_000L)
+    }
 }

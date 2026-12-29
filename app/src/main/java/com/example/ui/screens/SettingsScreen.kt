@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Celebration
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Flag
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Widgets
@@ -72,6 +74,7 @@ import com.example.BuildConfig
 import com.example.data.model.FavoriteSlots
 import com.example.data.model.LauncherApps
 import com.example.util.FileIo
+import com.example.util.NewYear2027
 import com.example.util.LauncherExport
 
 /**
@@ -126,6 +129,9 @@ fun SettingsScreen(
     onOpenFocus: () -> Unit = {},
     // v1.27.0: the What's New popup reopen and the two offline apps.
     onOpenWhatsNew: () -> Unit = {},
+    // v1.42.0 2027 Special: greeting reopen (January only) + cyber alert.
+    onOpenGreeting2027: () -> Unit = {},
+    onOpenCyberAlert: () -> Unit = {},
     onOpenRechargeManager: () -> Unit = {},
     onOpenExpenseManager: () -> Unit = {},
     // v1.29.0: QR Scanner — a Launcher app, no widget, no drawer entry.
@@ -625,6 +631,43 @@ fun SettingsScreen(
                     },
                     onClick = onOpenWhatsNew,
                     testTag = "settings_whats_new"
+                )
+
+                // 2027 Greeting (v1.42.0): reopen the New Year letter —
+                // January 2027 only, gone from February.
+                if (NewYear2027.isJanuary2027()) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    SettingsItemRow(
+                        title = "2027 Greeting",
+                        subtitle = "The New Year letter from SP DEV 22 — read it again",
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Default.Celebration,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        },
+                        onClick = onOpenGreeting2027,
+                        testTag = "settings_greeting_2027"
+                    )
+                }
+
+                // Cyber Security Alert (v1.42.0): permanent, all year.
+                Spacer(modifier = Modifier.height(16.dp))
+                SettingsItemRow(
+                    title = "Cyber Security Alert",
+                    subtitle = "Stay safe from OTP, UPI and fake-call fraud",
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.Security,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    },
+                    onClick = onOpenCyberAlert,
+                    testTag = "settings_cyber_alert"
                 )
 
                 Spacer(modifier = Modifier.height(24.dp))

@@ -68,11 +68,15 @@ offline and never leaves your phone.
 - **Wallpaper colours** — no fixed themes. The launcher's Dark / Lite / Lighter colour
   roles are read from your current wallpaper, so the whole launcher re-colours itself
   whenever the wallpaper changes. No wallpaper means neutral colours.
-- **Wallpapers** — only the 30 Premium photographic wallpapers in the app, chosen from the
-  300 photographic wallpapers on the
+- **Wallpapers** — the 27 wallpapers of the 2027 Special in the app (v1.42.0), plus the
+  377 photographic wallpapers on the
   [website gallery](https://sp-dev-22.github.io/wallpapers), plus your own gallery photos
   (single or multi-import). Downloaded wallpapers can be deleted by hand (never
   automatically). Auto Change Wallpaper rotates your downloads hourly or daily.
+- **Focus hourglass** — a floating sand hourglass over other apps while a Focus
+  session runs (drag it anywhere, double-tap to spin), with Show/Hide, Close and
+  Short/Long break controls in its fixed notification. The timer is saved, so it
+  survives the app being killed.
 - **System Widgets** — add Android system widgets (Clock, Calendar, Weather and more) to
   Home from Settings > System Widgets, alongside the launcher's own eight Home widgets.
 - **QR Scanner** — scan with the camera (no CAMERA permission needed) or from a gallery

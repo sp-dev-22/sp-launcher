@@ -88,6 +88,10 @@ open class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.refreshApps()
+        // v1.42.0: January 2027 greeting, even if this process stayed
+        // alive across New Year.
+        viewModel.restoreFocusOnResume()
+        viewModel.check2027Special()
     }
 
     override fun onNewIntent(intent: Intent) {

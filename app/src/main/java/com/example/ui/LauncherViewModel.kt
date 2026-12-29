@@ -53,6 +53,7 @@ import com.example.data.model.StudyPopupSettings
 import com.example.service.AlertReminderScheduler
 import com.example.service.AutoBackupScheduler
 import com.example.service.BadgeListenerService
+import com.example.service.FocusHourglassService
 import com.example.service.LowBatteryScheduler
 import com.example.service.RechargeValidityWorker
 import com.example.service.TaskReminderScheduler
@@ -69,6 +70,8 @@ import com.example.util.AutoBackup
 import com.example.util.BackupSupport
 import com.example.util.CardFileParser
 import com.example.util.DownloadedWallpapers
+import com.example.util.FocusTimerController
+import com.example.util.NewYear2027
 import com.example.util.WallpaperBackup
 import com.example.ui.theme.ThemeShades
 import com.example.ui.theme.WallpaperThemeColors
@@ -794,6 +797,57 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _showWhatsNew.value = true
     }
 
+    // 2027 Special (v1.42.0): greeting letter + Cyber Security Alert.
+    // The greeting auto-shows once in January 2027 (before What's New —
+    // MainScreen holds What's New back while it is up) and can be reopened
+    // from Settings that month; the cyber alert is permanent in Settings
+    // and opens from its one January notification (deep link "cyber").
+    private val _showGreeting2027 = MutableStateFlow(false)
+    val showGreeting2027: StateFlow<Boolean> = _showGreeting2027.asStateFlow()
+
+    private val _showCyberAlert = MutableStateFlow(false)
+    val showCyberAlert: StateFlow<Boolean> = _showCyberAlert.asStateFlow()
+
+    fun openGreeting2027() {
+        _showGreeting2027.value = true
+    }
+
+    fun dismissGreeting2027() {
+        preferences.setGreeting2027Shown(true)
+        _showGreeting2027.value = false
+    }
+
+    fun openCyberAlert() {
+        _showCyberAlert.value = true
+    }
+
+    fun dismissCyberAlert() {
+        _showCyberAlert.value = false
+    }
+
+    /**
+     * January 2027 greeting + cyber notification, once (v1.42.0). Called
+     * at launch and on every resume, so a launcher process that stays
+     * alive across New Year still greets on the first January open.
+     */
+    /** Settles a persisted Focus session on resume (v1.42.0). */
+    fun restoreFocusOnResume() {
+        if (FocusTimerController.restoreOnLaunch(getApplication()) &&
+            preferences.hourglassOn.value
+        ) {
+            FocusHourglassService.start(getApplication())
+        }
+    }
+
+    fun check2027Special() {
+        if (NewYear2027.isJanuary2027() && !preferences.greeting2027Shown.value &&
+            !_showGreeting2027.value
+        ) {
+            _showGreeting2027.value = true
+            NewYear2027.postCyberNotificationOnce(getApplication(), preferences)
+        }
+    }
+
     private val _showSupport = MutableStateFlow(false)
     val showSupport: StateFlow<Boolean> = _showSupport.asStateFlow()
 
@@ -950,6 +1004,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         RechargeValidityWorker.enqueue(getApplication())
         // v1.34.1: the "Aaj ka Task" morning/evening nudges are gone, so there
         // is nothing to arm here — the focus timer arms its own alarm when it starts.
+        // v1.42.0: restore a persisted Focus session (record it if its
+        // time ran out while the app was dead) and bring the hourglass
+        // back if it was on.
+        if (FocusTimerController.restoreOnLaunch(application) && preferences.hourglassOn.value) {
+            FocusHourglassService.start(application)
+        }
+        // v1.42.0 2027 Special: hero wallpaper applies itself once (IO —
+        // it decodes the bundled asset), the greeting letter auto-shows
+        // once in January 2027, and its one cyber notification goes out.
+        viewModelScope.launch(Dispatchers.IO) {
+            NewYear2027.applyHeroOnce(application, preferences)
+        }
+        check2027Special()
         // What's New popup (v1.17.0): show it once when the app was updated.
         checkWhatsNew()
         // Notification badges (v1.18.0): is the listener granted?
@@ -2545,9 +2612,35 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun deleteFocusPreset(id: String) = preferences.deleteFocusPreset(id)
     fun deleteFocusSession(id: String) = preferences.deleteFocusSession(id)
 
-    /** The session that is running right now, or null when none is. */
-    private val _activeFocus = MutableStateFlow<ActiveFocusSession?>(null)
-    val activeFocus: StateFlow<ActiveFocusSession?> = _activeFocus.asStateFlow()
+    /**
+     * The session that is running right now, or null when none is.
+     * v1.42.0: persisted in preferences and mutated only through
+     * [FocusTimerController], so the Focus screen, the hourglass service
+     * and a process-kill restore all see the same timer.
+     */
+    val activeFocus: StateFlow<ActiveFocusSession?> = preferences.activeFocusSession
+
+    // Hourglass settings/state (v1.42.0), shown in the Focus screen.
+    val hourglassOn = preferences.hourglassOn
+    val hourglassLarge = preferences.hourglassLarge
+    val hourglassShowTime = preferences.hourglassShowTime
+
+    fun setHourglassLarge(large: Boolean) = preferences.setHourglassLarge(large)
+
+    fun setHourglassShowTime(show: Boolean) = preferences.setHourglassShowTime(show)
+
+    /** Turns the floating hourglass on (permission checked by the screen). */
+    fun startHourglass() {
+        if (preferences.activeFocusSession.value == null) return
+        preferences.setHourglassOn(true)
+        FocusHourglassService.start(getApplication())
+    }
+
+    /** Turns the floating hourglass off; the session keeps running. */
+    fun stopHourglass() {
+        preferences.setHourglassOn(false)
+        FocusHourglassService.stop(getApplication())
+    }
 
     /**
      * Starts a focus session. Returns false when one is already running —
@@ -2559,21 +2652,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         minutes: Int,
         studyTaskId: String? = null,
         presetId: String? = null
-    ): Boolean {
-        if (_activeFocus.value != null) return false
-        val safeMinutes = minutes.coerceIn(1, 480)
-        val now = System.currentTimeMillis()
-        _activeFocus.value = ActiveFocusSession(
-            presetId = presetId,
-            studyTaskId = studyTaskId,
-            subject = subject.trim(),
-            topic = topic.trim(),
-            totalMinutes = safeMinutes,
-            startedAtMillis = now,
-            endsAtMillis = now + safeMinutes * 60_000L
-        )
-        return true
-    }
+    ): Boolean = FocusTimerController.start(
+        getApplication(), subject, topic, minutes, studyTaskId, presetId
+    )
 
     /** Starts a session from a preset (its subject/topic ride along). */
     fun startFocusFromPreset(preset: FocusPreset): Boolean =
@@ -2611,54 +2692,26 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
-    fun pauseFocusSession() {
-        val active = _activeFocus.value ?: return
-        if (active.isPaused) return
-        val remaining = (active.endsAtMillis - System.currentTimeMillis()).coerceAtLeast(0L)
-        _activeFocus.value = active.copy(pausedRemainingMillis = remaining)
+    fun startBreakFocus(minutes: Int) =
+        FocusTimerController.startBreak(getApplication(), minutes)
+
+    fun endBreakFocus() {
+        FocusTimerController.endBreak(getApplication())
     }
 
-    fun resumeFocusSession() {
-        val active = _activeFocus.value ?: return
-        val remaining = active.pausedRemainingMillis ?: return
-        _activeFocus.value = active.copy(
-            endsAtMillis = System.currentTimeMillis() + remaining,
-            pausedRemainingMillis = null
-        )
-    }
+    fun pauseFocusSession() = FocusTimerController.pause(getApplication())
+
+    fun resumeFocusSession() = FocusTimerController.resume(getApplication())
 
     /** Stops the running session early and records the minutes actually spent. */
     fun stopFocusSession() {
-        val active = _activeFocus.value ?: return
-        _activeFocus.value = null
-        val elapsedMinutes = ((System.currentTimeMillis() - active.startedAtMillis) / 60_000L).toInt()
-        if (elapsedMinutes < 1) return
-        recordFocusSession(active, elapsedMinutes, completed = false)
+        FocusTimerController.stop(getApplication())
+        FocusHourglassService.stop(getApplication())
     }
 
     /** The timer hit zero: records the full session as completed. */
     fun finishActiveFocus() {
-        val active = _activeFocus.value ?: return
-        _activeFocus.value = null
-        recordFocusSession(active, active.totalMinutes, completed = true)
-    }
-
-    private fun recordFocusSession(active: ActiveFocusSession, minutes: Int, completed: Boolean) {
-        val now = System.currentTimeMillis()
-        preferences.addFocusSession(
-            FocusSession(
-                presetId = active.presetId,
-                studyTaskId = active.studyTaskId,
-                subject = active.subject,
-                topic = active.topic,
-                startedAtMillis = active.startedAtMillis,
-                endedAtMillis = now,
-                durationMinutes = minutes,
-                completed = completed
-            )
-        )
-        // The minutes land on the linked Study Manager entry, subject/topic-wise.
-        active.studyTaskId?.let { preferences.addFocusMinutesToStudyClass(it, minutes) }
+        FocusTimerController.finishIfDue(getApplication())
     }
 
     /**
@@ -2677,6 +2730,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             "popups" -> setShowStudyPopups(true)
             "goals" -> setShowGoals(true)
             "focus" -> setShowFocus(true)
+            "cyber" -> openCyberAlert()
+            "greeting" -> openGreeting2027()
             "recharge" -> setShowRechargeManager(true)
             "expense" -> setShowExpenseManager(true)
             "backup" -> setShowBackupRestore(true)

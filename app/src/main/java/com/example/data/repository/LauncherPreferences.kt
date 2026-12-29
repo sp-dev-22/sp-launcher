@@ -3,6 +3,7 @@ package com.example.data.repository
 import android.content.Context
 import android.content.SharedPreferences
 import com.example.data.model.AlertItem
+import com.example.data.model.ActiveFocusSession
 import com.example.data.model.FocusPreset
 import com.example.data.model.FocusSession
 import com.example.data.model.AppGroup
@@ -810,6 +811,33 @@ class LauncherPreferences private constructor(context: Context) {
     private val _focusSessions = MutableStateFlow(loadFocusSessions())
     val focusSessions: StateFlow<List<FocusSession>> = _focusSessions.asStateFlow()
 
+    // ---- v1.42.0: the live Focus session (persisted), the hourglass
+    // overlay state/settings, and the 2027 Special one-time flags. ----
+    private val _activeFocusSession = MutableStateFlow(loadActiveFocusSession())
+    val activeFocusSession: StateFlow<ActiveFocusSession?> = _activeFocusSession.asStateFlow()
+
+    private val _hourglassOn = MutableStateFlow(prefs.getBoolean(KEY_HOURGLASS_ON, false))
+    val hourglassOn: StateFlow<Boolean> = _hourglassOn.asStateFlow()
+
+    private val _hourglassLarge = MutableStateFlow(prefs.getBoolean(KEY_HOURGLASS_LARGE, false))
+    val hourglassLarge: StateFlow<Boolean> = _hourglassLarge.asStateFlow()
+
+    private val _hourglassShowTime =
+        MutableStateFlow(prefs.getBoolean(KEY_HOURGLASS_SHOW_TIME, true))
+    val hourglassShowTime: StateFlow<Boolean> = _hourglassShowTime.asStateFlow()
+
+    private val _hero2027Applied =
+        MutableStateFlow(prefs.getBoolean(KEY_HERO_2027_APPLIED, false))
+    val hero2027Applied: StateFlow<Boolean> = _hero2027Applied.asStateFlow()
+
+    private val _greeting2027Shown =
+        MutableStateFlow(prefs.getBoolean(KEY_GREETING_2027_SHOWN, false))
+    val greeting2027Shown: StateFlow<Boolean> = _greeting2027Shown.asStateFlow()
+
+    private val _cyber2027Notified =
+        MutableStateFlow(prefs.getBoolean(KEY_CYBER_2027_NOTIFIED, false))
+    val cyber2027Notified: StateFlow<Boolean> = _cyber2027Notified.asStateFlow()
+
     fun setNightMode(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_NIGHT_MODE, enabled).apply()
         _isNightMode.value = enabled
@@ -1286,6 +1314,96 @@ class LauncherPreferences private constructor(context: Context) {
 
     fun deleteFocusSession(id: String) {
         saveFocusSessions(_focusSessions.value.filterNot { it.id == id })
+    }
+
+    // ---- v1.42.0: live Focus session + hourglass + 2027 flags ----
+
+    /** Saves (or clears, when null) the running Focus session. */
+    fun saveActiveFocusSession(session: ActiveFocusSession?) {
+        if (session == null) {
+            prefs.edit().remove(KEY_ACTIVE_FOCUS_SESSION).apply()
+        } else {
+            val o = JSONObject().apply {
+                session.presetId?.let { put("presetId", it) }
+                session.studyTaskId?.let { put("studyTaskId", it) }
+                put("subject", session.subject)
+                put("topic", session.topic)
+                put("totalMinutes", session.totalMinutes)
+                put("startedAtMillis", session.startedAtMillis)
+                put("endsAtMillis", session.endsAtMillis)
+                session.pausedRemainingMillis?.let { put("pausedRemainingMillis", it) }
+                put("accumulatedMillis", session.accumulatedMillis)
+                put("segmentStartedAtMillis", session.segmentStartedAtMillis)
+                put("breakEndsAtMillis", session.breakEndsAtMillis)
+                put("breakTotalMinutes", session.breakTotalMinutes)
+            }
+            prefs.edit().putString(KEY_ACTIVE_FOCUS_SESSION, o.toString()).apply()
+        }
+        _activeFocusSession.value = session
+    }
+
+    private fun loadActiveFocusSession(): ActiveFocusSession? {
+        val raw = prefs.getString(KEY_ACTIVE_FOCUS_SESSION, null) ?: return null
+        return try {
+            val o = JSONObject(raw)
+            val total = o.optInt("totalMinutes", 0)
+            if (total <= 0) return null
+            ActiveFocusSession(
+                presetId = o.optString("presetId", "").ifBlank { null },
+                studyTaskId = o.optString("studyTaskId", "").ifBlank { null },
+                subject = o.optString("subject", ""),
+                topic = o.optString("topic", ""),
+                totalMinutes = total,
+                startedAtMillis = o.optLong("startedAtMillis", 0L),
+                endsAtMillis = o.optLong("endsAtMillis", 0L),
+                pausedRemainingMillis =
+                    if (o.has("pausedRemainingMillis")) o.optLong("pausedRemainingMillis") else null,
+                accumulatedMillis = o.optLong("accumulatedMillis", 0L),
+                segmentStartedAtMillis = o.optLong("segmentStartedAtMillis", 0L),
+                breakEndsAtMillis = o.optLong("breakEndsAtMillis", 0L),
+                breakTotalMinutes = o.optInt("breakTotalMinutes", 0)
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun setHourglassOn(on: Boolean) {
+        prefs.edit().putBoolean(KEY_HOURGLASS_ON, on).apply()
+        _hourglassOn.value = on
+    }
+
+    fun setHourglassLarge(large: Boolean) {
+        prefs.edit().putBoolean(KEY_HOURGLASS_LARGE, large).apply()
+        _hourglassLarge.value = large
+    }
+
+    fun setHourglassShowTime(show: Boolean) {
+        prefs.edit().putBoolean(KEY_HOURGLASS_SHOW_TIME, show).apply()
+        _hourglassShowTime.value = show
+    }
+
+    /** Saved overlay position in pixels; -1 = never placed (use a corner). */
+    fun hourglassPosition(): Pair<Int, Int> =
+        prefs.getInt(KEY_HOURGLASS_X, -1) to prefs.getInt(KEY_HOURGLASS_Y, -1)
+
+    fun saveHourglassPosition(x: Int, y: Int) {
+        prefs.edit().putInt(KEY_HOURGLASS_X, x).putInt(KEY_HOURGLASS_Y, y).apply()
+    }
+
+    fun setHero2027Applied(applied: Boolean) {
+        prefs.edit().putBoolean(KEY_HERO_2027_APPLIED, applied).apply()
+        _hero2027Applied.value = applied
+    }
+
+    fun setGreeting2027Shown(shown: Boolean) {
+        prefs.edit().putBoolean(KEY_GREETING_2027_SHOWN, shown).apply()
+        _greeting2027Shown.value = shown
+    }
+
+    fun setCyber2027Notified(notified: Boolean) {
+        prefs.edit().putBoolean(KEY_CYBER_2027_NOTIFIED, notified).apply()
+        _cyber2027Notified.value = notified
     }
 
     private fun loadFocusSessions(): List<FocusSession> {
@@ -2835,12 +2953,20 @@ class LauncherPreferences private constructor(context: Context) {
         return try {
             val root = JSONObject(json)
             val data = root.optJSONObject("prefs") ?: return false
+            // v1.42.0: device state and one-time 2027 flags are not backup
+            // data — a restore must not resurrect a running timer, re-apply
+            // the hero wallpaper, or re-show the greeting/notification.
+            val preserved = DEVICE_STATE_KEYS.mapNotNull { key ->
+                if (prefs.contains(key)) key to prefs.all[key] else null
+            }
             val editor = prefs.edit().clear()
             val keys = data.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
                 // The Now/Next strip left in v1.18.0: never restore its dead toggle.
                 if (key == LEGACY_NOW_NEXT_KEY) continue
+                // v1.42.0: device state / one-time flags never come from a backup.
+                if (key in DEVICE_STATE_KEYS) continue
                 // v1.33.0: removed-feature keys (bot/AI/notification texts/
                 // banners/countdowns/suggestion) are never restored.
                 if (key in REMOVED_FEATURE_KEYS) continue
@@ -2863,6 +2989,17 @@ class LauncherPreferences private constructor(context: Context) {
                         for (i in 0 until value.length()) set.add(value.getString(i))
                         editor.putStringSet(key, set)
                     }
+                    else -> Unit
+                }
+            }
+            // v1.42.0: put the preserved device state back over whatever
+            // the backup carried for those keys.
+            for ((key, value) in preserved) {
+                when (value) {
+                    is Boolean -> editor.putBoolean(key, value)
+                    is Int -> editor.putInt(key, value)
+                    is Long -> editor.putLong(key, value)
+                    is String -> editor.putString(key, value)
                     else -> Unit
                 }
             }
@@ -2983,6 +3120,13 @@ class LauncherPreferences private constructor(context: Context) {
         // (AI-made content and notification texts left in v1.33.0.)
         _focusPresets.value = loadFocusPresets()
         _focusSessions.value = loadFocusSessions()
+        _activeFocusSession.value = loadActiveFocusSession()
+        _hourglassOn.value = prefs.getBoolean(KEY_HOURGLASS_ON, false)
+        _hourglassLarge.value = prefs.getBoolean(KEY_HOURGLASS_LARGE, false)
+        _hourglassShowTime.value = prefs.getBoolean(KEY_HOURGLASS_SHOW_TIME, true)
+        _hero2027Applied.value = prefs.getBoolean(KEY_HERO_2027_APPLIED, false)
+        _greeting2027Shown.value = prefs.getBoolean(KEY_GREETING_2027_SHOWN, false)
+        _cyber2027Notified.value = prefs.getBoolean(KEY_CYBER_2027_NOTIFIED, false)
         // v1.28.0: the native Recharge / Expense data travels in a backup too.
         // (Smart App Suggestion left in v1.29.0 — nothing to reload.)
         _rechargeMembers.value = loadRechargeMembers()
@@ -3093,6 +3237,25 @@ class LauncherPreferences private constructor(context: Context) {
         // notification texts left in v1.33.0 — see REMOVED_FEATURE_KEYS.)
         private const val KEY_FOCUS_PRESETS = "focus_presets_v125"
         private const val KEY_FOCUS_SESSIONS = "focus_sessions_v125"
+
+        // v1.42.0: persisted live Focus session, hourglass overlay
+        // state/settings/position, and the 2027 Special one-time flags.
+        private const val KEY_ACTIVE_FOCUS_SESSION = "active_focus_session_v142"
+        private const val KEY_HOURGLASS_ON = "hourglass_on_v142"
+        private const val KEY_HOURGLASS_LARGE = "hourglass_large_v142"
+        private const val KEY_HOURGLASS_SHOW_TIME = "hourglass_show_time_v142"
+        private const val KEY_HOURGLASS_X = "hourglass_x_v142"
+        private const val KEY_HOURGLASS_Y = "hourglass_y_v142"
+        private const val KEY_HERO_2027_APPLIED = "hero_2027_applied_v142"
+        private const val KEY_GREETING_2027_SHOWN = "greeting_2027_shown_v142"
+        private const val KEY_CYBER_2027_NOTIFIED = "cyber_2027_notified_v142"
+
+        /** Keys a backup restore must never overwrite (see importAllData). */
+        private val DEVICE_STATE_KEYS = listOf(
+            KEY_ACTIVE_FOCUS_SESSION, KEY_HOURGLASS_ON, KEY_HOURGLASS_X,
+            KEY_HOURGLASS_Y, KEY_HERO_2027_APPLIED, KEY_GREETING_2027_SHOWN,
+            KEY_CYBER_2027_NOTIFIED
+        )
 
         // v1.28.0: the one-time WebView → native migration flag, the
         // forced-on Date/Time widget defaults, and the native Recharge /

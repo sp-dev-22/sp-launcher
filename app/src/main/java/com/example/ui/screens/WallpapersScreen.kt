@@ -5,11 +5,13 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.graphics.BitmapFactory
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -50,6 +52,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -67,6 +71,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.example.data.model.ImageWallpaperSource
 import com.example.data.model.ImageWallpapers
 import com.example.ui.LauncherViewModel
@@ -263,11 +269,11 @@ fun WallpapersScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             // ---- Wallpapers online (v1.34.1) ----
-            // The GitHub Pages gallery — all 300 photographic wallpapers,
+            // The GitHub Pages gallery — all 377 photographic wallpapers,
             // full quality. Opens in the browser (same pattern as
             // SupportScreen's Website link); the in-app download list
-            // below holds only the 30 Premium ones (v1.39.0)
-            // and saves them into the launcher.
+            // below holds only the 27 wallpapers of the 2027 Special
+            // (v1.42.0) and saves them into the launcher.
             Text(
                 text = "Wallpapers online",
                 fontSize = 13.sp,
@@ -518,7 +524,7 @@ fun WallpapersScreen(
                         } else {
                             // Catalogue name, or a readable name from
                             // the file name for older downloads no longer
-                            // in the 30 Premium catalogue.
+                            // in the 2027 Special catalogue.
                             ImageWallpapers.downloadedDisplayName(filename)
                         }
                         DownloadedWallpaperTile(
@@ -568,13 +574,13 @@ fun WallpapersScreen(
         item {
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Download from the website",
+                text = "🎉 2027 Special — 27 new wallpapers",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Full-quality JPG, saved in the launcher — internet needed.",
+                text = "Made only for 2027. Full-quality JPG, saved in the launcher — internet needed.",
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
             )
@@ -605,11 +611,6 @@ fun WallpapersScreen(
                 // (Coil caches it on disk after the first load, so it shows
                 // offline afterwards). A muted box sits behind the image,
                 // so a missing thumb never leaves a broken row.
-                val thumbModel: Any = if (isDownloaded) {
-                    DownloadedWallpapers.file(context, filename)
-                } else {
-                    DownloadedWallpapers.thumbUrl(wallpaper.id)
-                }
                 Box(
                     modifier = Modifier
                         .size(width = 36.dp, height = 64.dp)
@@ -618,12 +619,29 @@ fun WallpapersScreen(
                             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
                         )
                 ) {
-                    AsyncImage(
-                        model = thumbModel,
-                        contentDescription = wallpaper.name,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    if (isDownloaded) {
+                        AsyncImage(
+                            model = DownloadedWallpapers.file(context, filename),
+                            contentDescription = wallpaper.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else if (wallpaper.id.startsWith("ny27_")) {
+                        // 2027 Special thumbs are base64 text on the site;
+                        // fetch + decode, cached in memory per row.
+                        Ny27Thumb(
+                            wallpaperId = wallpaper.id,
+                            contentDescription = wallpaper.name,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        AsyncImage(
+                            model = DownloadedWallpapers.thumbUrl(wallpaper.id),
+                            contentDescription = wallpaper.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.size(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -634,7 +652,8 @@ fun WallpapersScreen(
                     )
                     Text(
                         text = if (isDownloaded) "Saved — tap to apply"
-                        else "sp-dev-22.github.io/wallpapers",
+                        else wallpaper.tags.joinToString(" · ")
+                            .ifBlank { "sp-dev-22.github.io/wallpapers" },
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                     )
@@ -982,5 +1001,39 @@ private fun openUri(context: Context, uri: Uri, failure: String) {
         Toast.makeText(context, failure, Toast.LENGTH_SHORT).show()
     } catch (_: Exception) {
         Toast.makeText(context, failure, Toast.LENGTH_SHORT).show()
+    }
+}
+
+/**
+ * A 2027 Special catalogue thumbnail (v1.42.0): the site hosts these as
+ * base64 text, so the row fetches and decodes the small JPG itself.
+ * Failure simply leaves the muted box behind it — never a crash.
+ */
+@Composable
+private fun Ny27Thumb(
+    wallpaperId: String,
+    contentDescription: String,
+    modifier: Modifier = Modifier
+) {
+    var bitmap by remember(wallpaperId) {
+        mutableStateOf<android.graphics.Bitmap?>(null)
+    }
+    LaunchedEffect(wallpaperId) {
+        val bytes = withContext(Dispatchers.IO) {
+            DownloadedWallpapers.fetchThumbJpeg(wallpaperId)
+        }
+        if (bytes != null) {
+            bitmap = withContext(Dispatchers.Default) {
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }
+        }
+    }
+    bitmap?.let { bmp ->
+        Image(
+            bitmap = bmp.asImageBitmap(),
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+        )
     }
 }

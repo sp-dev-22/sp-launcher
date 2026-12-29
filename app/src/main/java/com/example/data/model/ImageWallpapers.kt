@@ -15,7 +15,9 @@ package com.example.data.model
  */
 data class ImageWallpaper(
     val id: String,
-    val name: String
+    val name: String,
+    /** Search/tag words shown under the name (v1.42.0); no categories. */
+    val tags: List<String> = emptyList()
 )
 
 /**
@@ -49,49 +51,43 @@ object ImageWallpapers {
     const val DOWNLOADED_PREFIX = "downloaded:"
 
     /**
-     * The website wallpaper catalogue (v1.39.0 refresh): only the 30
-     * Premium photographic wallpapers, hand-picked from the website's
-     * 300 photographic wallpapers (2026-12-25; the old drawing-type
-     * wallpapers are gone from the website). The website itself holds
-     * all 300. The id is the file name on the site (without ".jpg") and the
-     * name is what the download list and the Downloaded tiles show.
-     * Wallpapers downloaded earlier that are no longer in this list
-     * keep working: applying, auto-rotation and backup all use the
-     * saved file name, never this catalogue, and
-     * [downloadedDisplayName] falls back to a readable name made from
-     * the file name for their Downloaded tile.
+     * The website wallpaper catalogue (v1.42.0, 2027 Special): exactly 27
+     * brand-new premium wallpapers, hosted under wallpapers/2027-src/ so the
+     * website gallery list itself never changes. The old 30 Premium are
+     * gone from this catalogue only — wallpapers downloaded earlier keep
+     * working: applying, auto-rotation and backup all use the saved file
+     * name, never this catalogue, and [downloadedDisplayName] falls back
+     * to a readable name made from the file name for their Downloaded tile.
+     * Nothing downloaded is ever auto-deleted.
      */
     val WEBSITE_WALLPAPERS: List<ImageWallpaper> = listOf(
-        ImageWallpaper("wp_001_fox", "Fox"),
-        ImageWallpaper("wp_015_rattray-head-lighthouse", "Rattray Head Lighthouse"),
-        ImageWallpaper("wp_021_leopard", "Leopard"),
-        ImageWallpaper("wp_029_magic-hour-milky-way", "Magic Hour Milky Way"),
-        ImageWallpaper("wp_040_lofoten-islands-norway", "Lofoten Islands Norway"),
-        ImageWallpaper("wp_058_jellyfish", "Jellyfish"),
-        ImageWallpaper("wp_067_eagle", "Eagle"),
-        ImageWallpaper("wp_080_nant-d-ant-waterfall", "Nant d'Ant Waterfall"),
-        ImageWallpaper("wp_083_main-gopuram-with-temple-s-sacred-flagpole", "Main Gopuram with temple s sacred flagpole"),
-        ImageWallpaper("wp_092_lake-saussat", "Lake Saussat"),
-        ImageWallpaper("wp_098_ankara-lightning", "Ankara Lightning"),
-        ImageWallpaper("wp_101_fox-in-snow", "Fox in Snow"),
-        ImageWallpaper("wp_119_earth-viewed-from-space", "Earth viewed from space"),
-        ImageWallpaper("wp_125_skyline-di-milano-visto-dal-tetto", "Skyline di Milano, visto dal tetto"),
-        ImageWallpaper("wp_145_water-droplets-3", "Water Droplets 3"),
-        ImageWallpaper("wp_164_darjeeling-tea-estate", "Darjeeling Tea Estate"),
-        ImageWallpaper("wp_173_lava-flow", "Lava Flow"),
-        ImageWallpaper("wp_179_andromeda-galaxy-wide-field", "Andromeda Galaxy wide field"),
-        ImageWallpaper("wp_182_coral-reef-blue", "Coral Reef Blue"),
-        ImageWallpaper("wp_191_ice-crystal", "Ice Crystal"),
-        ImageWallpaper("wp_205_bangkok-thailand-jasmine-phuang-malai", "Bangkok, Thailand, Jasmine phuang malai"),
-        ImageWallpaper("wp_217_longji-rice-terraces", "Longji Rice Terraces"),
-        ImageWallpaper("wp_232_bicycle-in-amsterdam", "Bicycle in Amsterdam"),
-        ImageWallpaper("wp_237_everest-and-nuptse-himalayas", "Everest and Nuptse Himalayas"),
-        ImageWallpaper("wp_252_dragonfly-3", "Dragonfly 3"),
-        ImageWallpaper("wp_264_kerala-backwater-scene", "Kerala backwater scene"),
-        ImageWallpaper("wp_274_milky-way-over-observatory", "Milky Way over Observatory"),
-        ImageWallpaper("wp_282_ama-dablam-nepal", "Ama Dablam Nepal"),
-        ImageWallpaper("wp_291_aurora-over-lucim", "Aurora over Lucim"),
-        ImageWallpaper("wp_300_aurora-and-perseids", "Aurora and Perseids")
+        ImageWallpaper("ny27_01_aurora-dance", "Aurora Dance", listOf("aurora", "night sky", "green", "stars", "new year")),
+        ImageWallpaper("ny27_02_lake-louise-sunrise", "Lake Louise Sunrise", listOf("sunrise", "mountains", "lake", "reflection", "golden")),
+        ImageWallpaper("ny27_03_karon-beach", "Karon Beach", listOf("ocean", "beach", "turquoise", "sand", "sky")),
+        ImageWallpaper("ny27_04_mealt-waterfall", "Mealt Waterfall", listOf("waterfall", "cliff", "sea", "green", "skye")),
+        ImageWallpaper("ny27_05_orange-dune", "Orange Dune", listOf("desert", "dune", "sand", "orange", "minimal")),
+        ImageWallpaper("ny27_06_snowy-barn-peak", "Snowy Barn Peak", listOf("snow", "mountain", "barn", "winter", "peak")),
+        ImageWallpaper("ny27_07_foggy-lake-tree", "Foggy Lake Tree", listOf("lake", "fog", "tree", "calm", "minimal")),
+        ImageWallpaper("ny27_08_manhattan-night", "Manhattan Night", listOf("city", "skyline", "night", "lights", "new york")),
+        ImageWallpaper("ny27_09_glass-towers", "Glass Towers", listOf("architecture", "glass", "building", "sky", "geometric")),
+        ImageWallpaper("ny27_10_dew-flower", "Dew Flower", listOf("flower", "dew", "pink", "macro", "night")),
+        ImageWallpaper("ny27_11_blue-bird", "Blue Bird", listOf("bird", "blue", "wildlife", "branch", "colorful")),
+        ImageWallpaper("ny27_12_bengal-tiger", "Bengal Tiger", listOf("tiger", "wildlife", "portrait", "orange", "jungle")),
+        ImageWallpaper("ny27_13_carina-nebula", "Carina Nebula", listOf("space", "nebula", "stars", "galaxy", "cosmos")),
+        ImageWallpaper("ny27_14_laser-wheel", "Laser Wheel", listOf("abstract", "light", "laser", "colorful", "night")),
+        ImageWallpaper("ny27_15_autumn-path", "Autumn Path", listOf("autumn", "leaves", "forest", "path", "golden")),
+        ImageWallpaper("ny27_16_palm-beach", "Palm Beach", listOf("island", "palm", "beach", "tropical", "green")),
+        ImageWallpaper("ny27_17_grand-canyon-sunset", "Grand Canyon Sunset", listOf("canyon", "sunset", "rock", "valley", "golden")),
+        ImageWallpaper("ny27_18_blue-icebergs", "Blue Icebergs", listOf("glacier", "iceberg", "blue", "sea", "arctic")),
+        ImageWallpaper("ny27_19_lavender-sunset", "Lavender Sunset", listOf("lavender", "field", "purple", "sunset", "flowers")),
+        ImageWallpaper("ny27_20_bamboo-forest", "Bamboo Forest", listOf("bamboo", "forest", "path", "green", "japan")),
+        ImageWallpaper("ny27_21_cherry-blossom-tracks", "Cherry Blossom Tracks", listOf("cherry blossom", "spring", "pink", "railway", "trees")),
+        ImageWallpaper("ny27_22_lighthouse-sunset", "Lighthouse Sunset", listOf("lighthouse", "sunset", "ocean", "coast", "sky")),
+        ImageWallpaper("ny27_23_coneflower-meadow", "Coneflower Meadow", listOf("meadow", "flowers", "pink", "green", "bee")),
+        ImageWallpaper("ny27_24_li-river-karst", "Li River Karst", listOf("river", "karst", "mountains", "green", "valley")),
+        ImageWallpaper("ny27_25_sand-lagoons", "Sand Lagoons", listOf("aerial", "sand", "lagoon", "green", "pattern")),
+        ImageWallpaper("ny27_26_milky-way-lake", "Milky Way Lake", listOf("milky way", "stars", "lake", "night", "reflection")),
+        ImageWallpaper("ny27_27_peak-in-clouds", "Peak in Clouds", listOf("mountain", "clouds", "peak", "mist", "karst"))
     )
 
     /** The selection string to store for a gallery picture. */

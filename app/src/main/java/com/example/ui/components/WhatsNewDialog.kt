@@ -44,7 +44,7 @@ fun WhatsNewDialog(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                WHAT_S_NEW_1_41_0.forEach { line ->
+                WHAT_S_NEW_1_42_0.forEach { line ->
                     Text("- $line", fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -67,6 +67,13 @@ fun WhatsNewDialog(
         }
     )
 }
+
+private val WHAT_S_NEW_1_42_0 = listOf(
+    "🎉 2027 Special: 27 brand-new premium wallpapers, made only for 2027 — one applies itself after this update (your old wallpaper stays safe in Downloaded), the other 26 wait in Settings > Wallpapers. The old 30 Premium leave the download list only; everything you already downloaded stays exactly as it is",
+    "Focus hourglass ⏳: start a Focus session and tap Show hourglass — a small sand hourglass floats over other apps, draining with your timer. Drag it anywhere, double-tap to spin it, tap it to return to Focus. Its fixed notification has Show/Hide, Close and Change; Change gives Short (5m) and Long (10m) breaks that pause your focus and resume it automatically",
+    "Your Focus timer now survives the app being killed: reopen SP Launcher and the session is still there — or already recorded if its time ran out. Break time never counts as study time",
+    "🛡️ Cyber Security Alert: a short stay-safe guide against OTP, UPI and fake-call fraud — always in Settings, below What's New. In January 2027 a greeting letter from SP DEV 22 also greets you once"
+)
 
 private val WHAT_S_NEW_1_41_0 = listOf(
     "Every app icon now shows in the drawer: if an app has two icons (like SP WEB OS and SP Browser), both appear, and each opens its own screen. Favorites, groups, custom tabs, App Lock and search all know the two icons apart — your old favorites and tabs stay on the same icon as before",

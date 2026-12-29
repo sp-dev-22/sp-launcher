@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Base64
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileOutputStream
@@ -18,8 +19,9 @@ import java.net.URL
 
 /**
  * Website wallpapers (v1.34.1, §6): the launcher's own GitHub Pages gallery
- * at https://sp-dev-22.github.io/wallpapers/ — 300 photographic wallpapers on the site,
- * of which the in-app catalogue lists only the 30 Premium ones (v1.39.0; v1.34.2:
+ * at https://sp-dev-22.github.io/wallpapers/ — 377 photographic wallpapers on the site,
+ * of which the in-app catalogue lists only the 27 of the 2027 Special
+ * (v1.42.0, hosted under wallpapers/2027-src/ as base64 text; v1.39.0 listed 30 Premium; v1.34.2:
  * the bundled pre-sets are gone, website-only now), plus whatever is
  * added to the site later.
  *
@@ -51,11 +53,56 @@ object DownloadedWallpapers {
     /** A wallpaper JPG is ~100–300 KB; anything over 10 MB is not a wallpaper. */
     const val MAX_BYTES = 10L * 1024 * 1024
 
-    /** Full download URL for a wallpaper id, e.g. ".../images/img_01_bubbles_blue.jpg". */
-    fun imageUrl(wallpaperId: String): String = WEBSITE_IMAGES_URL + wallpaperId + ".jpg"
+    /**
+     * Full download URL for a wallpaper id. The 2027 Special set (v1.42.0,
+     * ids starting "ny27_") lives in its own wallpapers/2027-src/ folder
+     * so the website gallery list stays untouched. Those files are base64
+     * text (the GitHub connector cannot push binary JPGs and the app
+     * installation has no workflows permission to decode them server-side),
+     * so [download] base64-decodes them back into the exact JPG. Older ids
+     * keep the original images/ path.
+     */
+    fun imageUrl(wallpaperId: String): String =
+        if (wallpaperId.startsWith("ny27_")) {
+            WEBSITE_URL + "2027-src/images/" + wallpaperId + ".b64"
+        } else {
+            WEBSITE_IMAGES_URL + wallpaperId + ".jpg"
+        }
 
-    /** Thumbnail URL for a wallpaper id, e.g. ".../thumbs/img_01_bubbles_blue.jpg" (v1.34.2). */
-    fun thumbUrl(wallpaperId: String): String = WEBSITE_THUMBS_URL + wallpaperId + ".jpg"
+    /** Thumbnail URL for a wallpaper id (same folder rule as [imageUrl]). */
+    fun thumbUrl(wallpaperId: String): String =
+        if (wallpaperId.startsWith("ny27_")) {
+            WEBSITE_URL + "2027-src/thumbs/" + wallpaperId + ".b64"
+        } else {
+            WEBSITE_THUMBS_URL + wallpaperId + ".jpg"
+        }
+
+    /**
+     * Fetches and base64-decodes a 2027 Special thumbnail (blocking IO).
+     * Returns JPEG bytes, or null on any failure.
+     */
+    fun fetchThumbJpeg(wallpaperId: String): ByteArray? {
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = URL(thumbUrl(wallpaperId)).openConnection() as HttpURLConnection
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 30_000
+            connection.setRequestProperty("User-Agent", "SP-Launcher")
+            connection.connect()
+            if (connection.responseCode != HttpURLConnection.HTTP_OK) return null
+            val text = connection.inputStream.bufferedReader().use { it.readText() }
+            val bytes = Base64.decode(text, Base64.DEFAULT)
+            if (bytes.size < 512 || bytes[0] != 0xFF.toByte() || bytes[1] != 0xD8.toByte()) {
+                null
+            } else {
+                bytes
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            try { connection?.disconnect() } catch (_: Exception) { }
+        }
+    }
 
     /** The file name a download is saved under (same name as on the website). */
     fun filename(wallpaperId: String): String = "$wallpaperId.jpg"
@@ -88,8 +135,23 @@ object DownloadedWallpapers {
             connection.connect()
             if (connection.responseCode != HttpURLConnection.HTTP_OK) return null
             val contentType = connection.contentType
-            if (contentType != null && !contentType.startsWith("image/")) return null
+            if (!wallpaperId.startsWith("ny27_") &&
+                contentType != null && !contentType.startsWith("image/")
+            ) return null
             dir(context).mkdirs()
+            if (wallpaperId.startsWith("ny27_")) {
+                // 2027 Special files are base64 text on the site (see
+                // imageUrl); decode back into the exact JPG.
+                val text = connection.inputStream.bufferedReader().use { it.readText() }
+                if (text.length > MAX_BYTES * 2) return null
+                val bytes = Base64.decode(text, Base64.DEFAULT)
+                if (bytes.size < 1024 || bytes.size > MAX_BYTES) return null
+                FileOutputStream(tmp).use { output -> output.write(bytes) }
+                if (!isJpeg(tmp)) return null
+                if (dest.exists()) dest.delete()
+                if (!tmp.renameTo(dest)) return null
+                return dest
+            }
             var total = 0L
             connection.inputStream.use { input ->
                 FileOutputStream(tmp).use { output ->

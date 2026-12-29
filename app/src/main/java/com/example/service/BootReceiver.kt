@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.example.data.repository.LauncherPreferences
+import com.example.util.FocusTimerController
 import com.example.util.LowBatteryMode
 
 /** Re-arms Study Manager, Alert and Task reminders after a reboot or app update. */
@@ -28,6 +29,11 @@ class BootReceiver : BroadcastReceiver() {
                 // re-arm the time-window edge alarm.
                 LowBatteryMode.evaluate(context, prefs)
                 LowBatteryScheduler.reschedule(context, prefs)
+                // v1.42.0: a persisted Focus session settles after reboot /
+                // update too — recorded if its time ran out, break resumed
+                // if the break ended. The hourglass itself returns when
+                // the launcher next opens (foreground-service rules).
+                FocusTimerController.restoreOnLaunch(context)
                 val focusEnd = prefs.focusEndsAtMillis.value
                 if (prefs.focusTaskId.value != null && focusEnd > System.currentTimeMillis()) {
                     TodayReminderScheduler.scheduleFocusEnd(context, focusEnd)
